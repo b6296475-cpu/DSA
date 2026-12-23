@@ -1,0 +1,25 @@
+# Target build Rust
+/target/
+
+# Hasil jalankan aplikasi dari dalam folder repo
+/update/
+/backup/
+/error-log.txt
+/index.html
+/config.json
+/test-config.json
+/bli-data/
+/installed-files.json
+
+# Folder terpasang Bli\ (exe + hasil jalankan aplikasi: update\, backup\,
+# config.json, dsb.) - tidak perlu di repo karena paket pembaruan lengkap
+# sudah tersedia di dist/Bli-update.zip
+/Bli/
+
+# Sementara
+*.tmp
+*.log
+
+# dist/ TIDAK diabaikan (v1.74): berisi VERSION.txt + Bli-update.zip yang
+# dibuat GitHub Actions dan DIKOMIT ke repo agar aplikasi bisa mengambil
+# pembaruan langsung dari repo (raw.githubusercontent.com) tanpa login.

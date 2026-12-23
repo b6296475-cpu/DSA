@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Uji integrasi lengkap API Bli terhadap perilaku yang diharapkan index.html.
+set -u
+
+cd "$(cd "$(dirname "$0")" && pwd)"
+if [ -d /home/z/my-project/work/rustup ]; then export RUSTUP_HOME=/home/z/my-project/work/rustup CARGO_HOME=/home/z/my-project/work/cargo PATH="/home/z/my-project/work/cargo/bin:$PATH"; fi
+cargo build 2>/dev/null || { echo "BUILD GAGAL"; exit 1; }
+
+PORT=39871
+BASE="http://127.0.0.1:$PORT"
+TESTDIR=$(mktemp -d /tmp/blitest.XXXXXX)
+APPDIR="$TESTDIR/app"
+MAINDIR="$TESTDIR/maindata"
+mkdir -p "$APPDIR" "$MAINDIR"
+export BLI_APP_DIR="$APPDIR"
+export BLI_CONFIG="$TESTDIR/config.json"
+export BLI_TEST_PICK_DIR="$MAINDIR"
+
+./target/debug/Bli $PORT > "$TESTDIR/server.log" 2>&1 &
+SRV=$!
+sleep 1.2
+
+TOKEN=$(rg -o 'token : ([0-9a-f]+)' -r '$1' "$TESTDIR/server.log" | head -1)
+if [ -z "$TOKEN" ]; then echo "FATAL: server tidak jalan / token tidak ketemu"; cat "$TESTDIR/server.log"; kill $SRV; exit 1; fi
+
+PASS=0; FAIL=0
+ok()  { PASS=$((PASS+1)); echo "  ok   - $1"; }
+bad() { FAIL=$((FAIL+1)); echo "  GAGAL- $1"; }
+
+jpost() { curl -s -X POST "$BASE/api/$1" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d "$2"; }
+jcode() { curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/$1" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d "$2"; }
+
+echo "== 1. Halaman utama =="
+curl -s "$BASE/" -o "$TESTDIR/page.html"
+if rg -q 'npb-version' "$TESTDIR/page.html" && [ $(stat -c%s "$TESTDIR/page.html") -gt 100000 ]; then ok "GET / menyajikan index.html lengkap"; else bad "GET /"; fi
+if curl -s -o /dev/null -w '%{http_code}' "$BASE/" | rg -q '^200$'; then ok "status 200"; else bad "status halaman"; fi
+CT=$(curl -s -o /dev/null -w '%{content_type}' "$BASE/")
+if echo "$CT" | rg -q 'text/html'; then ok "content-type html ($CT)"; else bad "content-type: $CT"; fi
+
+echo "== 2. ping & focus (tanpa token) =="
+R=$(curl -s "$BASE/api/ping")
+echo "$R" | rg -q 'bli-host' && ok "ping = $R" || bad "ping = $R"
+R=$(curl -s -X POST "$BASE/api/focus")
+[ "$R" = "{}" ] && ok "focus = $R" || bad "focus = $R"
+
+echo "== 3. Proteksi token =="
+C=$(jcode config '{}' -H "x: y")
+C=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/config" -H "Content-Type: application/json" -d '{}')
+[ "$C" = "401" ] && ok "tanpa token -> 401" || bad "tanpa token -> $C"
+
+echo "== 4. config awal (belum ada folder) =="
+R=$(jpost config '{}')
+echo "$R" | rg -q '"folder":""' && echo "$R" | rg -q '"available":true' && ok "config kosong = $R" || bad "config awal = $R"
+
+echo "== 5. pick src (folder aplikasi, tanpa dialog) =="
+R=$(jpost pick '{"purpose":"src"}')
+echo "$R" | rg -q '"cancel":false' && echo "$R" | rg -q '"root":"src"' && ok "pick src = $R" || bad "pick src = $R"
+
+echo "== 6. pick main (dialog tersimulasi BLI_TEST_PICK_DIR) + config tersimpan =="
+R=$(jpost pick '{"purpose":"main"}')
+echo "$R" | rg -q '"cancel":false' && echo "$R" | rg -q '"root":"main"' && echo "$R" | rg -q '"name":"maindata"' && ok "pick main = $R" || bad "pick main = $R"
+R=$(jpost config '{}')
+echo "$R" | rg -q '"folder":"' && echo "$R" | rg -q '"name":"maindata"' && echo "$R" | rg -q '"available":true' && ok "config setelah pilih = $R" || bad "config setelah pilih = $R"
+# config harus tersimpan ke file (permanen)
+rg -q 'maindata' "$TESTDIR/config.json" && ok "config.json tersimpan di disk" || bad "config.json"
+
+echo "== 7. fs: mkdir, touch, stat, write, read, list, remove =="
+R=$(jpost fs/mkdir '{"root":"main","path":"Hasil_Proses"}')
+[ "$R" = "{}" ] && ok "mkdir = $R" || bad "mkdir = $R"
+R=$(jpost fs/touch '{"root":"main","path":"data/kosong.txt"}')
+[ "$R" = "{}" ] && ok "touch (buat folder data sekaligus) = $R" || bad "touch = $R"
+R=$(jpost fs/stat '{"root":"main","path":"Hasil_Proses"}')
+echo "$R" | rg -q '"exists":true' && echo "$R" | rg -q '"kind":"directory"' && ok "stat folder = $R" || bad "stat folder = $R"
+R=$(jpost fs/stat '{"root":"main","path":"tidak-ada.txt"}')
+echo "$R" | rg -q '"exists":false' && ok "stat hilang = $R" || bad "stat hilang = $R"
+# PUT fs/write dengan query param ter-encode (persis seperti jembatan NPB)
+printf 'kolom1,kolom2\nA,1\nB,2\n' > "$TESTDIR/expected.csv"
+curl -s -X PUT "$BASE/api/fs/write?root=main&path=Hasil_Proses%2Fhasil.csv" -H "X-NPB-Token: $TOKEN" --data-binary @"$TESTDIR/expected.csv" > /dev/null
+R=$(jpost fs/read '{"root":"main","path":"Hasil_Proses/hasil.csv"}' -o "$TESTDIR/got.csv")
+curl -s -X POST "$BASE/api/fs/read" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d '{"root":"main","path":"Hasil_Proses/hasil.csv"}' -D "$TESTDIR/hdr.txt" -o "$TESTDIR/got.csv"
+if cmp -s "$TESTDIR/expected.csv" "$TESTDIR/got.csv"; then ok "fs/write + fs/read isi identik"; else bad "write/read mismatch"; fi
+rg -qi 'x-mtime: [0-9]+' "$TESTDIR/hdr.txt" && ok "header X-Mtime ada" || bad "header X-Mtime"
+R=$(jpost fs/list '{"root":"main","path":""}')
+echo "$R" | rg -q '"Hasil_Proses"' && echo "$R" | rg -q '"data"' && echo "$R" | rg -q '"kind":"directory"' && ok "list root = $R" || bad "list root = $R"
+R=$(jpost fs/list '{"root":"main","path":"Hasil_Proses"}')
+echo "$R" | rg -q '"name":"hasil.csv"' && echo "$R" | rg -q '"kind":"file"' && ok "list sub = $R" || bad "list sub = $R"
+# tulis file berspasi + unicode
+curl -s -X PUT "$BASE/api/fs/write?root=main&path=data%2Flaporan%20penjualan%20desember.csv" -H "X-NPB-Token: $TOKEN" --data-binary 'tanggal,nilai' -o /dev/null
+R=$(jpost fs/stat '{"root":"main","path":"data/laporan penjualan desember.csv"}')
+echo "$R" | rg -q '"exists":true' && ok "nama file spasi+unicode" || bad "nama file spasi = $R"
+# remove non-recursive folder berisi -> error InvalidModificationError
+C=$(curl -s -o "$TESTDIR/r.json" -w '%{http_code}' -X POST "$BASE/api/fs/remove" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d '{"root":"main","path":"Hasil_Proses","recursive":false}')
+rg -q 'InvalidModificationError' "$TESTDIR/r.json" && [ "$C" = "409" ] && ok "remove non-rekursif berisi -> $C" || bad "remove non-rekursif = $C $(cat $TESTDIR/r.json)"
+R=$(jpost fs/remove '{"root":"main","path":"data/kosong.txt","recursive":false}')
+[ "$R" = "{}" ] && ok "remove file = $R" || bad "remove file = $R"
+
+echo "== 8. keamanan jalur (path traversal) =="
+C=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/fs/read" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d '{"root":"main","path":"../../../etc/passwd"}')
+[ "$C" = "403" ] && ok "traversal .. -> 403" || bad "traversal = $C"
+C=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/fs/read" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d '{"root":"main","path":"C:\\Windows\\system32"}')
+[ "$C" = "403" ] && ok "drive absolut -> 403" || bad "absolut = $C"
+C=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/fs/list" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d '{"root":"hacker","path":""}')
+[ "$C" = "404" ] && ok "root tak dikenal -> 404" || bad "root tak dikenal = $C"
+
+echo "== 9. release (lupakan folder) =="
+R=$(jpost release '{}')
+[ "$R" = "{}" ] && ok "release = $R" || bad "release = $R"
+R=$(jpost config '{}')
+echo "$R" | rg -q '"folder":""' && ok "config kosong lagi = $R" || bad "config setelah release = $R"
+# pilih lagi untuk uji update berikutnya
+jpost pick '{"purpose":"main"}' > /dev/null
+
+echo "== 10. log =="
+R=$(jpost log '{"level":"warn","msg":"uji coba log"}')
+[ "$R" = "{}" ] && ok "log = $R" || bad "log = $R"
+rg -q 'uji coba log' "$APPDIR/error-log.txt" && ok "error-log.txt terisi" || bad "error-log.txt"
+
+echo "== 11. versions (belum ada pembaruan) =="
+R=$(jpost versions '{}')
+echo "$R" | rg -q '"current":"v1\.[0-9]+"' && echo "$R" | rg -q '"builtin":"v1\.[0-9]+"' && echo "$R" | rg -q '"custom":false' && echo "$R" | rg -q '"updateDir"' && ok "versions = $(echo $R | head -c 120)..." || bad "versions = $R"
+
+echo "== 12. update/apply: tidak ada file =="
+R=$(jpost update/apply '{}')
+echo "$R" | rg -q '"status":"none"' && ok "apply tanpa file = $R" || bad "apply tanpa file = $R"
+
+echo "== 13. update/apply: pasang versi baru (.html) =="
+mkdir -p "$APPDIR/update"
+sed 's/content="v1.71"/content="v1.99"/' /home/z/my-project/upload/index_extracted/index.html > "$APPDIR/update/pembaruan-v1.99.html"
+sleep 1.1
+R=$(jpost update/apply '{}')
+echo "$R" | rg -q '"status":"installed"' && echo "$R" | rg -q '"oldVersion":"v1.71"' && echo "$R" | rg -q '"newVersion":"v1.99"' && ok "apply terpasang = $R" || bad "apply = $R"
+[ -f "$APPDIR/index.html" ] && rg -q 'v1.99' "$APPDIR/index.html" && ok "index.html baru aktif" || bad "index.html baru"
+ls "$APPDIR/backup" | rg -q '^app-' && ok "cadangan app- dibuat" || bad "cadangan app-"
+ls "$APPDIR/backup" | rg -q '^update-terpasang-' && ok "paket update-terpasang- disalin" || bad "paket terpasang"
+[ ! -f "$APPDIR/update/pembaruan-v1.99.html" ] && ok "file pembaruan dikonsumsi" || bad "file pembaruan masih ada"
+curl -s "$BASE/" | rg -q 'v1.99' && ok "halaman tersaji versi baru" || bad "halaman masih versi lama"
+R=$(jpost versions '{}')
+echo "$R" | rg -q '"current":"v1.99"' && echo "$R" | rg -q '"custom":true' && echo "$R" | rg -q '"version":"v1.71"' && ok "versions setelah pasang" || bad "versions setelah pasang = $R"
+
+echo "== 14. update/apply: versi sama ditolak =="
+sed 's/content="v1.71"/content="v1.99"/' /home/z/my-project/upload/index_extracted/index.html > "$APPDIR/update/duplikat.html"
+R=$(jpost update/apply '{}')
+echo "$R" | rg -q '"status":"rejected"' && echo "$R" | rg -q 'versi sama' && ok "versi sama ditolak = $R" || bad "versi sama = $R"
+[ -f "$APPDIR/update/ditolak/duplikat.html" ] && ok "file ditolak dipindah ke update/ditolak" || bad "file ditolak hilang"
+
+echo "== 15. rollback ke bawaan =="
+R=$(jpost rollback '{"name":"__bawaan__"}')
+[ "$R" = "{}" ] && ok "rollback bawaan = $R" || bad "rollback bawaan = $R"
+R=$(jpost versions '{}')
+echo "$R" | rg -q '"current":"v1.71"' && echo "$R" | rg -q '"custom":false' && ok "kembali ke versi bawaan" || bad "versions setelah rollback = $R"
+
+echo "== 16. rollback ke cadangan bernama =="
+NAME=$(ls "$APPDIR/backup" | rg '^app-' | tail -1)
+R=$(jpost rollback "{\"name\":\"$NAME\"}")
+[ "$R" = "{}" ] && ok "rollback $NAME = $R" || bad "rollback $NAME = $R"
+curl -s "$BASE/" | rg -q 'v1.99' && ok "versi cadangan aktif lagi" || bad "versi cadangan tidak aktif"
+C=$(jpost rollback '{"name":"..\/jahat"}' > /dev/null; curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/rollback" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d "{\"name\":\"../jahat\"}")
+[ "$C" = "400" ] && ok "nama cadangan jahat -> 400" || bad "nama jahat = $C"
+
+echo "== 17. restart (mode uji: hanya dicatat) =="
+R=$(jpost restart '{}')
+[ "$R" = "{}" ] && ok "restart = $R" || bad "restart = $R"
+rg -q 'restart' "$APPDIR/error-log.txt" && ok "restart tercatat di log" || bad "log restart"
+
+echo "== 18. pemangkasan cadangan (install baru memicu prune -> 10 terbaru) =="
+for i in 1 2 3 4 5 6 7 8 9 10 11; do
+  D="$APPDIR/backup/app-2000010$(printf '%02d' $i)-000000-cadangan$i"
+  mkdir -p "$D"; cp "$APPDIR/index.html" "$D/index.html"
+  printf '{"version":"v0.%d","time":"uji %d"}' $i $i > "$D/meta.json"
+done
+SEBELUM=$(ls "$APPDIR/backup" | rg -c '^app-' || true)
+sed 's/content="v1.71"/content="v2.00"/' /home/z/my-project/upload/index_extracted/index.html > "$APPDIR/update/pembaruan-v2.00.html"
+R=$(jpost update/apply '{}')
+echo "$R" | rg -q '"status":"installed"' && echo "$R" | rg -q '"newVersion":"v2.00"' && ok "pembaruan v2.00 terpasang" || bad "apply v2.00 = $R"
+SESUDAH=$(ls "$APPDIR/backup" | rg -c '^app-' || true)
+if [ "$SESUDAH" = "10" ]; then ok "cadangan dipangkas $SEBELUM -> $SESUDAH (10 terbaru)"; else bad "cadangan: $SEBELUM -> $SESUDAH (harus 10)"; fi
+R=$(jpost versions '{}')
+echo "$R" | rg -q '"current":"v2.00"' && ok "versi terakhir aktif" || bad "versi terakhir = $R"
+
+echo
+echo "HASIL: $PASS lulus, $FAIL gagal"
+kill $SRV 2>/dev/null
+rm -rf "$TESTDIR"
+[ $FAIL -eq 0 ] && exit 0 || exit 1

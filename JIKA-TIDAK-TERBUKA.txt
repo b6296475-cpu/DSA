@@ -1,0 +1,54 @@
+JIKA push-ke-github.bat TIDAK MAU TERBUKA / JENDELA LANGSUNG TERTUTUP
+======================================================================
+
+SEBAB PALING SERING: file hasil unduhan dianggap "dari internet"
+sehingga DIBLOKIR Windows (SmartScreen / antivirus). Coba berurutan:
+
+1. BUKA BLOKIRAN "UNBLOCK":
+   - klik kanan push-ke-github.bat -> Properties
+   - di bagian bawah kotak Properties, bila ada tulisan Security
+     "This file came from another computer..." -> centang kotak
+     UNBLOCK -> tekan OK -> jalankan lagi filenya.
+   - Bila file ZIP yang ditolak: lakukan hal yang sama pada
+     Bli-perbaikan-push-github.zip SEBELUM diekstrak.
+
+2. BILA MUNCUL JENDELA BIRU "Windows protected your PC":
+   - klik tulisan "More info" / "Info selengkapnya"
+   - tekan tombol "Run anyway" / "Tetap jalankan".
+
+3. BILA ANTIVIRUS MENGHAPUS FILE .BAT:
+   - buka Windows Security -> Protection history / Riwayat proteksi
+   - pilih ancaman pada push-ke-github.bat -> Actions -> Allow.
+
+4. BILA JENDELA MUNCUL SEKEJAP LALU TERTUTUP SENDIRI
+   (atau sekadar ingin membaca pesan error):
+   - tekan tombol Windows, ketik: cmd , tekan Enter
+   - SERET file push-ke-github.bat dari Explorer ke dalam jendela
+     hitam cmd, lepas, lalu tekan Enter
+   - jendela cmd tidak akan tertutup; pesan error terbaca dengan
+     jelas dan bisa disalin.
+   - versi v2 bat ini juga mencatat setiap langkah otomatis ke file
+     push-log.txt di sebelah bat - buka dengan Notepad untuk melihat
+     sampai mana proses berjalan.
+
+5. PASTIKAN FILE DIJALANKAN DARI HASIL EKSTRAKSI:
+   - klik kanan Bli-perbaikan-push-github.zip -> Extract All /
+     Ekstrak Semua
+   - salin SELURUH isinya ke folder aplikasi
+     (\\192.168.44.44\report\NPB TITIP\New folder (5))
+     termasuk folder TERSEMBUNYI .github dan file .gitignore
+     (aktifkan View - Hidden items di Explorer agar kelihatan)
+   - jalankan push-ke-github.bat dari folder aplikasi.
+
+BILA LOGIN BROWSER TIDAK MUNCUL SAAT PUSH:
+git justru menanya Username/Password di jendela hitam? Berarti Git
+Anda dipasang tanpa Git Credential Manager. Solusinya:
+   - unduh dan pasang Git Credential Manager:
+     https://github.com/git-ecosystem/git-credential-manager
+     lalu jalankan push-ke-github.bat lagi, ATAU
+   - pasang ulang Git for Windows (git-scm.com) dengan pilihan
+     default (biarkan tercentang Git Credential Manager).
+
+BILA YANG TIDAK TERBUKA ADALAH FILE ZIP-NYA:
+   - unduh ulang zip dari chat, klik kanan -> Properties ->
+     centang UNBLOCK -> OK -> ekstrak.

@@ -1,0 +1,162 @@
+# Bli — Aplikasi Desktop untuk NPB NYELL
+
+**Bli** adalah aplikasi desktop native berbahasa **Rust** yang menjalankan aplikasi web `index.html` (NPB NYELL) di jendela aplikasinya sendiri — **tanpa membuka browser apa pun**, dengan semua fitur tetap berjalan lancar dan persis seperti yang dirancang.
+
+Aplikasi ini menggantikan peran "host" `NPB NYELL.exe`: menyajikan halaman lewat server lokal `127.0.0.1` dan menyediakan seluruh **API jembatan NPB** (folder data permanen tanpa dialog izin berulang, baca/tulis file, sistem pembaruan & cadangan versi, mulai ulang, dan lainnya).
+
+---
+
+## Cara Pakai (hasil build siap jalan)
+
+1. Ekstrak **seluruh isi ZIP** ke satu folder (misal `D:\Bli`):
+   - `Bli.exe` — aplikasinya
+   - `WebView2Loader.dll` — WAJIB berada di sebelah `Bli.exe`
+2. Klik dua kali `Bli.exe`.
+3. Saat pertama kali dibuka, di halaman login pilih **FOLDER DATA** (folder tempat data JadwalSync disimpan — mis. folder `report\NPB TITIP` di jaringan). Pilihan ini **tersimpan permanen** — tidak ditanya lagi pada pembukaan berikutnya.
+4. Selesai. Semua fitur (login, proses, ekspor Excel/CSV, SUMBER otomatis, dan lainnya) berjalan di dalam aplikasi.
+
+> Prasyarat: Windows 10 (64-bit) yang pernah di-update — memakai **WebView2 Runtime** bawaan sistem. Bila muncul pesan "WebView2 tidak ditemukan", pasang sekali dari: https://developer.microsoft.com/microsoft-edge/webview2/
+
+## Fitur pembaruan manual MENYELURUH
+
+Inti permintaan: *"pembaruan menyeluruh dari index.html sampai file host/fs"* — semua tercakup:
+
+| Jenis paket | Yang diperbarui |
+| --- | --- |
+| `xxx.html` | `index.html` saja (versi aplikasi web) |
+| `xxx.zip` | **Semuanya**: `index.html` + seluruh aset pendukung di dalam ZIP (js/css/gambar/font/file data) + **`Bli.exe` (host/fs) itu sendiri** bila ZIP memuat file bernama `Bli.exe` |
+
+Cara pakai: salin paket ke folder `update\` di sebelah `Bli.exe` → klik tombol **NPB NYELL** (pojok kanan atas aplikasi) → *Pasang pembaruan sekarang* → setuju mulai ulang bila diminta.
+
+Aturan & jaminan:
+- ZIP wajib memuat `index.html` (di akar atau dalam satu folder induk) dengan `npb-version` **naik** dari versi aktif.
+- Jalur terlarang otomatis ditolak: `update\`, `backup\`, `config`, `error-log.txt`, `installed-files.json`, `..`, drive letter.
+- `Bli.exe` pengganti wajib program Windows sah (header MZ) — diganti dengan aman lewat teknik rename (exe berjalan boleh di-rename di Windows), berlaku setelah mulai ulang.
+- Sebelum memasang, kondisi lama **dicadangkan menyeluruh** ke `backup\app-<waktu>-<versi>\` (semua file terpasang + exe bila pernah diganti). Salinan paket disimpan di `backup\update-terpasang-<waktu>\`.
+- **Rollback menyeluruh**: dari dialog versi, pilih cadangan mana pun → SEMUA file (termasuk host exe) dipulihkan; "Versi bawaan exe" membersihkan semua file pembaruan kembali ke versi tertanam.
+- **Transaksi aman**: bila pemasangan gagal di tengah jalan, kondisi otomatis dipulihkan dari cadangan.
+- Aset hasil pembaruan otomatis **tersaji sebagai file statis** (`/aset/app.js`, dll) dengan MIME benar; berkas sistem host (exe/dll/config/log) tidak pernah disajikan; rute tanpa ekstensi jatuh ke halaman utama (dukungan SPA).
+- Cadangan dibatasi **10 terbaru** per jenis, otomatis.
+
+## File & folder yang muncul di sebelah Bli.exe
+
+| Nama | Kegunaan |
+| --- | --- |
+| `index.html` | Versi aplikasi web yang sedang terpasang (muncul setelah pembaruan; bila tidak ada, versi tertanam di dalam exe yang dipakai) |
+| `installed-files.json` | Daftar file yang dipasang pembaruan terakhir (dipakai rollback/pembersihan) |
+| `update\` | Letakkan file pembaruan (`.html` atau `.zip`) di sini |
+| `update\ditolak\` | File pembaruan yang ditolak (versi sama / tidak valid / jalur terlarang) |
+| `backup\` | Cadangan otomatis: `app-<waktu>-<versi>\` (menyeluruh) dan `update-terpasang-<waktu>\` (salinan paket). Dibatasi 10 terbaru otomatis |
+| `error-log.txt` | Catatan galat/kejadian aplikasi (dipakai juga oleh halaman web) |
+
+Pengaturan lokasi folder data tersimpan permanen di `%LOCALAPPDATA%\Bli\config.json`.
+
+## Membandingkan dengan browser biasa
+
+| Hal | Di browser | Di Bli |
+| --- | --- | --- |
+| Folder data | Harus dipilih ulang + izin ulang tiap buka | **Tersambung otomatis** |
+| Dialog pilih folder | Milik browser | **Dialog Windows milik aplikasi** |
+| Tombol versi & pembaruan | Tidak berfungsi | **Berfungsi penuh** (pasang menyeluruh, kembalikan versi, mulai ulang) |
+| Alamat & bookmark | Perlu server/port | Sekali klik dari ikon |
+
+---
+
+## Membangun sendiri dari source (Windows)
+
+Kebutuhan sekali saja:
+
+1. **Rust** — pasang dari https://rustup.rs (pilih default: `x86_64-pc-windows-msvc`)
+2. **Visual Studio Build Tools 2022** — komponen *"Desktop development with C++"* — https://visualstudio.microsoft.com/visual-cpp-build-tools/
+
+Lalu:
+
+```bat
+build-windows.bat
+```
+
+atau manual:
+
+```bat
+cargo build --release
+```
+
+Hasilnya: `target\release\Bli.exe` (build MSVC tidak memerlukan `WebView2Loader.dll` — loader tertanam statis di dalam exe).
+
+### Membangun lewat GitHub Actions (tanpa pasang apa pun)
+
+Repo ini sudah memuat workflow `.github/workflows/build.yml`. Setelah di-push ke GitHub, buka tab **Actions** → **Build Bli.exe** → jalankan → unduh artefak `Bli-windows-x64` (berisi `Bli.exe`).
+
+### Pembaruan otomatis dari repo GitHub (v1.74)
+
+Setiap kali workflow Actions selesai, ia juga membuat dan mengkomit folder **`dist/`** ke dalam repo:
+
+- `dist/VERSION.txt` — nomor versi aplikasi web (dibaca dari `assets/index.html`)
+- `dist/Bli-update.zip` — paket pembaruan menyeluruh (`index.html` + `Bli.exe` + `WebView2Loader.dll`)
+
+Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan otomatis dari repo GitHub** → isi alamat repo → **CEK PEMBARUAN GITHUB**. Aplikasi membaca `dist/VERSION.txt` dari repo, membandingkan dengan versi aktif, mengunduh `dist/Bli-update.zip` langsung dari repo (raw.githubusercontent.com), meletakkannya sendiri ke folder `update\`, lalu memasangnya lewat mekanisme pembaruan menyeluruh yang sudah ada (cadangan + rollback + pembatas 10 cadangan tetap berjalan). Repo harus **PUBLIC**.
+
+Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
+
+---
+
+## Struktur proyek
+
+```
+Bli/
+├── assets/index.html      aplikasi web NPB NYELL (tertanam di dalam exe saat build)
+├── src/
+│   ├── main.rs            titik masuk + mode uji (Linux)
+│   ├── winapp.rs          jendela + WebView2 + dialog folder (khusus Windows)
+│   ├── server.rs          server HTTP lokal 127.0.0.1 (tiny_http, 6 thread)
+│   │                      + penyaji file statis hasil pembaruan
+│   ├── api.rs             implementasi endpoint API jembatan NPB
+│   ├── state.rs           keadaan bersama: token, root folder, config, manifest
+│   ├── update.rs          sistem pembaruan MENYELURUH (zip multi-file + ganti exe,
+│   │                      cadangan, rollback, transaksi aman, pemangkasan)
+│   ├── paths.rs           validasi jalur (anti path-traversal)
+│   └── timefmt.rs         format waktu tanpa dependensi
+├── build-windows.bat      skrip build satu klik (di Windows)
+├── push-ke-github.bat     unggah kode sumber ke repositori GitHub Anda
+├── test-api.sh            50 uji integrasi API (butuh Rust di Linux/macOS/WSL)
+├── test-update.sh         30 uji alur pembaruan menyeluruh
+└── .github/workflows/     build otomatis Bli.exe di GitHub Actions
+```
+
+## Cara kerja singkat
+
+1. Saat dibuka, aplikasi mengikat port **tetap** `127.0.0.1:39271` (agar asal halaman tidak berubah — localStorage/IndexedDB dan izin WebView2 tetap teringat). Bila port dipakai instansi Bli lain, jendela instansi lama difokuskan dan instansi baru menutup sendiri (satu aplikasi saja).
+2. Server lokal menyajikan `index.html` di `http://127.0.0.1:39271/?npb=<port>:<token>` dan menyediakan endpoint API (token acak per-jalannya aplikasi).
+3. Jendela aplikasi memuat URL tersebut dengan **WebView2** (mesin render yang tertanam di dalam aplikasi — bukan browser).
+4. Skrip jembatan `npbNative` di dalam index.html mendeteksi parameter `npb` dan otomatis memakai API aplikasi untuk semua operasi file.
+
+### Endpoint API yang diimplementasikan
+
+| Endpoint | Fungsi |
+| --- | --- |
+| `POST /api/config`, `POST /api/release` | status/lupakan folder data utama |
+| `POST /api/pick` | dialog folder Windows (`main`) / folder aplikasi langsung (`src`) |
+| `POST /api/fs/stat`, `/api/fs/list` | status & daftar isi |
+| `POST /api/fs/read` | baca file (+ header `X-Mtime`) |
+| `PUT /api/fs/write?root=&path=` | tulis file (isi mentah) |
+| `POST /api/fs/mkdir`, `/api/fs/touch`, `/api/fs/remove` | buat folder/file, hapus |
+| `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh |
+| `POST /api/restart` | mulai ulang aplikasi |
+| `POST /api/log` | catat ke `error-log.txt` |
+| `GET /api/ping`, `POST /api/focus` | identifikasi & fokus instansi (tanpa token) |
+| `GET /<file>` | penyaji file statis hasil pembaruan (aset dilindungi blacklist) |
+
+Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/focus) wajib membawa token `X-NPB-Token`, semua jalur file divalidasi (tolak `..`, `:`, jalur absolut), dan file sistem host tidak disajikan ke halaman.
+
+## Pengujian
+
+Tiga lapis uji otomatis (semua lulus):
+- **23 uji unit** (`cargo test`) — parsing versi, validasi jalur, pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ).
+- **50 uji integrasi API** (`test-api.sh`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html.
+- **30 uji pembaruan menyeluruh** (`test-update.sh`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (hash exe asli kembali identik), pembersihan versi bawaan.
+
+Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-gnu` dan berhasil dibangun silang (cross-compile) ke `Bli.exe`.
+
+## Lisensi
+
+Aplikasi web NPB NYELL adalah milik pembuatnya. Kode host Bli dibuat untuk keperluan pengguna aplikasi tersebut.

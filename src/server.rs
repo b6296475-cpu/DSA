@@ -1,0 +1,241 @@
+// Server HTTP lokal (tiny_http) — hanya 127.0.0.1, beberapa thread pekerja
+// agar semua permintaan halaman (file, API, ekspor) berjalan tanpa antre.
+
+use crate::api::{self, Reply};
+use crate::state::AppState;
+use std::io::Read;
+use std::net::TcpListener;
+use std::sync::Arc;
+use tiny_http::{Header, Response};
+
+const WORKERS: usize = 6;
+
+/// Jalankan server pada listener yang sudah dibuat. Mengembalikan port.
+pub fn start(state: Arc<AppState>, listener: TcpListener) -> std::io::Result<u16> {
+    let port = listener.local_addr()?.port();
+    let server = tiny_http::Server::from_listener(listener, None)
+        .map_err(|e| std::io::Error::other(format!("{}", e)))?;
+    let server = Arc::new(server);
+    for _ in 0..WORKERS {
+        let server = Arc::clone(&server);
+        let state = Arc::clone(&state);
+        std::thread::spawn(move || loop {
+            match server.recv() {
+                Ok(req) => handle_request(&state, req),
+                Err(_) => break,
+            }
+        });
+    }
+    Ok(port)
+}
+
+fn handle_request(state: &AppState, mut req: tiny_http::Request) {
+    let method = req.method().as_str().to_string();
+    let raw_url = req.url().to_string();
+
+    let mut token = String::new();
+    for h in req.headers() {
+        if h.field.equiv("X-NPB-Token") {
+            token = h.value.as_str().to_string();
+            break;
+        }
+    }
+
+    // baca isi permintaan (POST/PUT) dengan batas ukuran
+    let mut body: Vec<u8> = Vec::new();
+    if method == "POST" || method == "PUT" {
+        let mut r = req.as_reader().take(api::BODY_LIMIT + 1);
+        let _ = r.read_to_end(&mut body);
+        if body.len() as u64 > api::BODY_LIMIT {
+            let _ = req.respond(too_large());
+            return;
+        }
+    }
+
+    // satu kepanikan di satu endpoint tidak boleh mematikan thread pekerja
+    let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        route(state, &method, &raw_url, &token, &body)
+    }))
+    .unwrap_or_else(|_| {
+        Reply::Json(500, serde_json::json!({ "error": "Kesalahan internal", "code": "UnknownError" }))
+    });
+
+    let _ = req.respond(build_response(reply));
+}
+
+fn too_large() -> Response<std::io::Cursor<Vec<u8>>> {
+    let v = serde_json::json!({ "error": "Isi permintaan terlalu besar", "code": "UnknownError" });
+    Response::from_data(serde_json::to_vec(&v).unwrap_or_default())
+        .with_status_code(413u16)
+        .with_header(content_type("application/json"))
+}
+
+fn route(state: &AppState, method: &str, raw_url: &str, token: &str, body: &[u8]) -> Reply {
+    use percent_encoding::percent_decode_str;
+    let (path, query) = match raw_url.split_once('?') {
+        Some((p, q)) => (p.to_string(), q.to_string()),
+        None => (raw_url.to_string(), String::new()),
+    };
+    let path = percent_decode_str(&path).decode_utf8_lossy().to_string();
+
+    match (method, path.as_str()) {
+        // halaman utama — HTML aktif (versi terpasang / bawaan exe)
+        ("GET", "/") | ("GET", "/index.html") | ("GET", "/index.htm") => {
+            let html = state.active_html();
+            Reply::Raw {
+                status: 200,
+                data: html,
+                content_type: "text/html; charset=utf-8".into(),
+                headers: vec![("Cache-Control".into(), "no-store".into())],
+            }
+        }
+        // file statis hasil pembaruan menyeluruh (aset js/css/gambar/dll)
+        ("GET", p) if !p.starts_with("/api/") => serve_static(state, p),
+        // identifikasi instansi (tanpa token) — dipakai deteksi aplikasi kembar
+        ("GET", "/api/ping") => Reply::ok_json(serde_json::json!({ "app": "bli-host" })),
+        // fokuskan jendela (tanpa token) — dipakai saat aplikasi dibuka kedua kali
+        ("POST", "/api/focus") => {
+            focus_window(state);
+            Reply::ok_json(serde_json::json!({}))
+        }
+        _ => {
+            if token != state.token {
+                return Reply::Json(
+                    401,
+                    serde_json::json!({ "error": "Token tidak valid", "code": "UnauthorizedError" }),
+                );
+            }
+            api::handle_api(state, method, &path, &query, body)
+        }
+    }
+}
+
+/// Jalur statis yang tidak boleh disajikan ke halaman (berkas sistem host).
+fn blocked_static(rel: &str) -> bool {
+    let first = rel.split('/').find(|s| !s.is_empty()).unwrap_or("");
+    let lower = rel.to_ascii_lowercase();
+    let first_l = first.to_ascii_lowercase();
+    first_l == "update"
+        || first_l == "backup"
+        || first_l == ".git"
+        || first_l.starts_with(".webview")
+        || lower == "error-log.txt"
+        || lower == "installed-files.json"
+        || lower == "config.json"
+        || lower == "test-config.json"
+        || lower.ends_with(".exe")
+        || lower.ends_with(".dll")
+        || lower.ends_with(".tmp")
+        || lower.ends_with(".baru")
+        || lower.ends_with(".npbtmp")
+}
+
+/// Tipe isi (MIME) menurut ekstensi file.
+fn mime_for(rel: &str) -> &'static str {
+    let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" | "map" => "application/json; charset=utf-8",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "eot" => "application/vnd.ms-fontobject",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "pdf" => "application/pdf",
+        "csv" => "text/csv; charset=utf-8",
+        "txt" => "text/plain; charset=utf-8",
+        "xml" => "application/xml; charset=utf-8",
+        "wasm" => "application/wasm",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Sajikan file statis dari folder aplikasi (hasil pembaruan menyeluruh).
+/// Berkas sistem host (exe/dll/config/log/update/backup) tidak disajikan;
+/// jalur tanpa ekstensi yang tidak ada jatuh kembali ke halaman utama (SPA).
+fn serve_static(state: &AppState, path: &str) -> Reply {
+    use crate::paths::sanitize_rel_path;
+    let rel = match sanitize_rel_path(path) {
+        Ok(r) => r,
+        Err(_) => return Reply::Json(404, serde_json::json!({ "error": "Tidak ditemukan", "code": "NotFoundError" })),
+    };
+    let rel_str = rel.to_string_lossy().to_string();
+    if rel_str.is_empty() || blocked_static(&rel_str) {
+        return Reply::Json(404, serde_json::json!({ "error": "Tidak ditemukan", "code": "NotFoundError" }));
+    }
+    let full = state.app_dir.join(&rel);
+    if full.is_file() {
+        if let Ok(data) = std::fs::read(&full) {
+            return Reply::Raw {
+                status: 200,
+                data,
+                content_type: mime_for(&rel_str).into(),
+                headers: vec![("Cache-Control".into(), "no-store".into())],
+            };
+        }
+    }
+    // fallback SPA: jalur tanpa ekstensi -> halaman utama
+    let has_ext = rel.extension().is_some();
+    if !has_ext {
+        return Reply::Raw {
+            status: 200,
+            data: state.active_html(),
+            content_type: "text/html; charset=utf-8".into(),
+            headers: vec![("Cache-Control".into(), "no-store".into())],
+        };
+    }
+    Reply::Json(404, serde_json::json!({ "error": "Tidak ditemukan", "code": "NotFoundError" }))
+}
+
+fn focus_window(state: &AppState) {
+    #[cfg(windows)]
+    {
+        if let Ok(guard) = state.proxy.lock() {
+            if let Some(proxy) = guard.as_ref() {
+                let _ = proxy.send_event(crate::winapp::UserEvent::Focus);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = state;
+    }
+}
+
+fn content_type(ct: &str) -> Header {
+    Header::from_bytes(&b"Content-Type"[..], ct.as_bytes()).expect("header valid")
+}
+
+fn build_response(reply: Reply) -> Response<std::io::Cursor<Vec<u8>>> {
+    let (status, data, ct, headers) = match reply {
+        Reply::Json(s, v) => (
+            s,
+            serde_json::to_vec(&v).unwrap_or_default(),
+            "application/json".to_string(),
+            Vec::new(),
+        ),
+        Reply::Raw { status, data, content_type, headers } => (status, data, content_type, headers),
+    };
+    let mut resp = Response::from_data(data).with_status_code(status);
+    resp = resp.with_header(content_type(&ct));
+    for (k, v) in headers {
+        if let Ok(h) = Header::from_bytes(k.as_bytes(), v.as_bytes()) {
+            resp = resp.with_header(h);
+        }
+    }
+    resp
+}

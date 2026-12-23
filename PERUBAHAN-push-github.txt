@@ -1,0 +1,107 @@
+PERUBAHAN - PERBAIKAN PUSH KE GITHUB + LOGIN AKUN GOOGLE (untuk Bli v1.74)
+==========================================================================
+
+PEMBARUAN PAKET v2 (setelah laporan "push github tidak mau terbuka")
+---------------------------------------------------------------------
+- push-ke-github.bat ditulis ulang dengan gaya TAHAN-BANTING: tidak
+  lagi memakai blok if (...):(...) yang bisa membuat jendela tertutup
+  seketika bila satu baris gagal dibaca. Semua kegagalan kini berhenti
+  di label dengan pesan jelas + pause - jendela selalu tetap terbuka.
+- Setiap langkah otomatis dicatat ke push-log.txt di sebelah bat;
+  bila ada masalah lagi, buka file itu dengan Notepad untuk melihat
+  sampai mana proses berjalan.
+- File baru JIKA-TIDAK-TERBUKA.txt: langkah membuka blokir Windows
+  (UNBLOCK / Run anyway / antivirus) bila bat tidak mau dibuka sama
+  sekali - sebab paling sering karena file diunduh dari internet.
+
+MASALAH YANG MUNCUL SAAT PUSH
+-----------------------------
+1. Pesan "fatal: detected dubious ownership in repository at
+   //192.168.44.44/report/NPB TITIP/New folder (5)" berulang terus.
+   Sebab: Git MENOLAK bekerja di folder jaringan \\server\share.
+   Akibatnya git add / commit / push SEMUANYA gagal - lalu muncul
+   "Push gagal. Periksa URL dan izin akun Anda" - padahal URL dan akun
+   Anda tidak bermasalah.
+2. File TERSEMBUNYI .github\ (workflow build otomatis) dan .gitignore
+   ikut hilang setiap kali folder aplikasi disalin-tempel ke jaringan,
+   sehingga repo tidak pernah mendapat file yang dicari tombol
+   CEK PEMBARUAN GITHUB (dist/VERSION.txt + dist/Bli-update.zip).
+   Bukti: https://raw.githubusercontent.com/b6296475-cpu/DSA/HEAD/dist/VERSION.txt
+   masih kosong/404.
+3. build.yml yang lama punya baris rusak dan menuntut file
+   WebView2Loader.dll yang tidak selalu dihasilkan build - Actions akan
+   gagal saat menyusun paket pembaruan.
+4. Repo DSA sudah berisi file unggahan manual (Bli-source-v1.74.zip +
+   README) - push biasa DITOLAK karena repo tidak kosong.
+
+PERBAIKAN DALAM PAKET INI
+---------------------------------
+A. push-ke-github.bat  (GANTI file lama Anda dengan ini)
+   - otomatis mengizinkan folder jaringan bagi git (safe.directory "*",
+     dijalankan sekali saja) - pesan "dubious ownership" tidak muncul lagi;
+   - identitas commit diisi otomatis bila belum ada;
+   - login lewat jendela browser: pilih "Sign in with your browser",
+     lalu di halaman login GitHub klik "Continue with Google" dan masuk
+     dengan AKUN PEMILIK REPO (mis. b6296475-cpu);
+   - bila push biasa ditolak karena repo sudah berisi file, otomatis
+     diulang satu kali dengan mode PENIMPA (isi repo = isi folder ini;
+     file unggahan manual lama seperti Bli-source-v1.74.zip tergantikan
+     kode sumber lengkap);
+   - dist/VERSION.txt disamakan otomatis dengan nomor versi di
+     assets/index.html sebelum diunggah;
+   - memeriksa dist/VERSION.txt + dist/Bli-update.zip tersedia;
+   - .gitignore dibuat ulang otomatis bila hilang.
+
+B. .github\workflows\build.yml  (SALIN ke folder yang sama - folder ini
+   TERSEMBUNYI! aktifkan "Hidden items" di menu View Explorer)
+   - baris rusak "[Math]::Round" diperbaiki;
+   - paket zip hanya memuat file yang benar-benar ada (dll tidak wajib);
+   - CARA-PAKAI.txt ikut di dalam paket pembaruan, sama seperti paket
+     dist\Bli-update.zip yang sudah ada di folder Anda.
+
+C. .gitignore  (SALIN ke folder yang sama - file ini TERSEMBUNYI!)
+   - dist/ tetap TIDAK diabaikan - wajib masuk repo agar aplikasi bisa
+     mengambil pembaruan;
+   - folder Bli\ hasil jalankan aplikasi (update\, backup\, config.json,
+     dsb.) kini diabaikan supaya repo bersih.
+
+D. PERUBAHAN-push-github.txt - dokumen ini.
+E. JIKA-TIDAK-TERBUKA.txt - langkah membuka blokir Windows bila
+   push-ke-github.bat tidak mau terbuka sama sekali.
+
+CARA MEMASANG
+-------------
+1. Salin SELURUH isi paket ini ke folder aplikasi Anda
+   (\\192.168.44.44\report\NPB TITIP\New folder (5)) - TIMPA
+   push-ke-github.bat yang lama. Di Explorer aktifkan dulu
+   View - Hidden items supaya .github dan .gitignore kelihatan
+   dan benar-benar tersalin.
+2. Jalankan push-ke-github.bat.
+3. Bila muncul jendela login: "Sign in with your browser" ->
+   "Continue with Google" -> masuk akun PEMILIK repo (b6296475-cpu) ->
+   bila muncul "Authorize git-ecosystem" tekan Authorize.
+4. Tunggu selesai (SELESAI). Tab Actions di repo akan membangun exe
+   dan memuat dist/VERSION.txt + dist/Bli-update.zip.
+5. Di aplikasi: tombol NPB NYELL -> "Pembaruan otomatis dari repo
+   GitHub" -> isi https://github.com/b6296475-cpu/DSA -> klik CEK
+   PEMBARUAN GITHUB -> akan tampil versi repo 1.74 (SUDAH PALING BARU,
+   karena aplikasi Anda juga 1.74) - artinya koneksi sudah berjalan.
+   Mulai versi berikutnya (1.75 dst.) tombol yang sama akan menawarkan
+   UNDUH & PASANG otomatis.
+
+TENTANG LOGIN GOOGLE - PENTING DIPAHAMI
+---------------------------------------
+- LOGIN (Google) hanya dibutuhkan saat MENGGAH (push) kode ke GitHub.
+  Saat itu Git menampilkan jendela browser login GitHub - di situ ada
+  tombol "Continue with Google". Gunakan akun Google milik akun repo
+  Anda. Setelah sekali login, Windows mengingatnya - push berikutnya
+  tidak minta login lagi.
+- Untuk MENGAMBIL pembaruan di aplikasi (CEK PEMBARUAN GITHUB),
+  repo PUBLIC sama sekali TIDAK BUTUH LOGIN - sudah diuji: file repo
+  bisa dibaca tanpa akun. Jadi begitu dist/ masuk repo, aplikasi di
+  komputer mana pun bisa memeriksa dan mengunduh pembaruan.
+
+Jika kelak ingin berganti akun login:
+   buka Command Prompt -> jalankan:
+   git credential-manager erase github.com
+   lalu jalankan push-ke-github.bat lagi - akan diminta login baru.

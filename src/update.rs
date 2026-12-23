@@ -1,0 +1,1035 @@
+// Sistem versi, pembaruan (update) MENYELURUH, cadangan (backup), dan
+// pengembalian (rollback) — implementasi endpoint "versions", "update/apply",
+// "rollback".
+//
+// Pembaruan menyeluruh ("dari index.html sampai file fs"):
+//   - file .html  -> paket satu file: mengganti index.html saja.
+//   - file .zip   -> paket lengkap: SEMUA file di dalamnya dipasang ke folder
+//                    aplikasi (index.html + aset js/css/gambar + file data
+//                    pendukung apa pun), termasuk PENGGANTIAN Bli.exe (host
+//                    / "fs") bila paket memuat file dengan nama yang sama
+//                    dengan exe yang sedang berjalan.
+//
+// Tata letak (di sebelah Bli.exe):
+//   index.html                  versi aktif (hasil pembaruan; bila tidak ada
+//                              -> pakai versi tertanam di dalam exe)
+//   installed-files.json        daftar file yang dipasang pembaruan terakhir
+//   update\                     tempat meletakkan file pembaruan (.html / .zip)
+//   update\ditolak\             file pembaruan yang ditolak
+//   backup\app-<stamp>-<versi>\  cadangan menyeluruh tiap versi
+//                                (index.html + semua file terpasang + meta.json)
+//   backup\update-terpasang-<stamp>\  salinan paket pembaruan yang dipasang
+//
+// Nama cadangan memuat stempel waktu di posisi tetap sehingga urutan nama =
+// urutan waktu (dipakai pembatas "10 terbaru" milik halaman web).
+
+use crate::state::AppState;
+use crate::timefmt;
+use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// Ukuran maksimum paket pembaruan yang dibaca ke memori (128 MB).
+const MAX_UPDATE: u64 = 128 * 1024 * 1024;
+/// Jumlah cadangan yang disimpan per jenis.
+const KEEP: usize = 10;
+
+/// Baca versi dari <meta name="npb-version" content="...">.
+/// Pencarian tidak peka huruf besar/kecil dan menerima tanda kutip ' atau ".
+pub fn parse_version(html: &[u8]) -> Option<String> {
+    let s = String::from_utf8_lossy(html);
+    let hay = s.to_ascii_lowercase(); // panjang byte identik dengan s
+    let bytes = hay.as_bytes();
+    let mut from = 0usize;
+    while let Some(rel) = hay[from..].find("npb-version") {
+        let base = from + rel;
+        let win_end = (base + 300).min(bytes.len());
+        if let Some(crel) = hay[base..win_end].find("content") {
+            let mut i = base + crel + "content".len();
+            while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r') {
+                i += 1;
+            }
+            if i < bytes.len() && bytes[i] == b'=' {
+                i += 1;
+                while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r') {
+                    i += 1;
+                }
+                if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
+                    let quote = bytes[i];
+                    let start = i + 1;
+                    let mut j = start;
+                    while j < bytes.len() && bytes[j] != quote {
+                        j += 1;
+                    }
+                    if j < bytes.len() && j > start {
+                        let val = s[start..j].trim();
+                        if !val.is_empty()
+                            && val.len() <= 40
+                            && !val.contains('<')
+                            && !val.contains('>')
+                            && !val.contains('"')
+                            && !val.contains('\'')
+                        {
+                            return Some(val.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        from = base + "npb-version".len();
+    }
+    None
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct BackupMeta {
+    pub version: String,
+    pub time: String,
+    /// true = kondisi tercadangan adalah versi bawaan exe (tanpa index.html
+    /// custom) — dipakai rollback untuk membersihkan semua file terpasang.
+    #[serde(default)]
+    pub builtin_html: bool,
+}
+
+#[derive(Serialize)]
+pub struct BackupInfo {
+    pub version: String,
+    pub time: String,
+    pub name: String,
+}
+
+#[derive(Serialize)]
+#[allow(non_snake_case)] // "updateDir" = nama field JSON yang dibaca halaman web
+pub struct VersionsInfo {
+    pub current: String,
+    pub builtin: String,
+    pub custom: bool,
+    pub updateDir: String,
+    pub backups: Vec<BackupInfo>,
+}
+
+pub fn versions_info(state: &AppState) -> VersionsInfo {
+    let active = state.active_html();
+    let current = parse_version(&active).unwrap_or_default();
+    let builtin = parse_version(crate::state::builtin_html()).unwrap_or_default();
+    let custom = state.is_custom_active();
+
+    let mut backups = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(state.backup_dir()) {
+        let mut names: Vec<String> = rd
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str().map(|s| s.to_string()))
+            .filter(|n| n.starts_with("app-"))
+            .collect();
+        names.sort();
+        names.reverse(); // terbaru dulu
+        for n in names {
+            let dir = state.backup_dir().join(&n);
+            let version = std::fs::read(dir.join("index.html"))
+                .ok()
+                .and_then(|b| parse_version(&b))
+                .or_else(|| read_meta(&dir).map(|m| m.version))
+                .unwrap_or_default();
+            let time = read_meta(&dir).map(|m| m.time).unwrap_or_default();
+            backups.push(BackupInfo { version, time, name: n });
+        }
+    }
+    VersionsInfo {
+        current,
+        builtin,
+        custom,
+        updateDir: state.update_dir().to_string_lossy().to_string(),
+        backups,
+    }
+}
+
+fn read_meta(dir: &Path) -> Option<BackupMeta> {
+    std::fs::read(dir.join("meta.json")).ok().and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+fn sanitize_version_for_name(v: &str) -> String {
+    let s: String = v
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+        .collect();
+    let s = s.trim_matches('-').to_string();
+    if s.is_empty() {
+        "x".to_string()
+    } else {
+        s
+    }
+}
+
+fn backup_name(version: &str) -> String {
+    format!(
+        "app-{}-{}",
+        timefmt::stamp(timefmt::now_ms()),
+        sanitize_version_for_name(version)
+    )
+}
+
+// ================= manifest file terpasang =================
+
+/// Baca daftar file yang dipasang pembaruan terakhir (fallback: hanya index).
+pub fn read_installed_files(state: &AppState) -> Vec<String> {
+    std::fs::read(state.installed_files_path())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok())
+        .unwrap_or_else(|| {
+            // format lama / belum ada manifest: anggap hanya index.html
+            vec!["index.html".to_string()]
+        })
+}
+
+fn write_installed_files(state: &AppState, files: &[String]) -> std::io::Result<()> {
+    let json = serde_json::to_vec_pretty(files).unwrap_or_default();
+    std::fs::write(state.installed_files_path(), json)
+}
+
+// ================= cadangan menyeluruh =================
+
+/// Salin satu file sumber ke tujuan (buat folder tujuan bila perlu).
+fn copy_into(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::copy(src, dst).map(|_| ())
+}
+
+/// Simpan kondisi terpasang SEKARANG sebagai cadangan menyeluruh:
+/// index.html custom + semua file dalam manifest (termasuk exe bila pernah
+/// diganti pembaruan) + manifest + meta.json.
+fn backup_current(state: &AppState) -> std::io::Result<PathBuf> {
+    let html = state.active_html();
+    let custom = state.is_custom_active();
+    let ver = parse_version(&html).unwrap_or_else(|| "x".into());
+    let dir = state.backup_dir().join(backup_name(&ver));
+    std::fs::create_dir_all(&dir)?;
+
+    let manifest = read_installed_files(state);
+    if custom {
+        std::fs::write(dir.join("index.html"), &html)?;
+    }
+    let exe_name = state.exe_name();
+    for rel in &manifest {
+        if rel == "index.html" {
+            continue;
+        }
+        // "Bli.exe" (atau nama exe saat ini) disalin dari jalur exe asli
+        let src = if rel.eq_ignore_ascii_case(&exe_name) {
+            state.exe_path.clone()
+        } else {
+            state.app_dir.join(rel)
+        };
+        if src.is_file() {
+            let _ = copy_into(&src, &dir.join(rel));
+        }
+    }
+    // simpan juga manifest agar rollback bisa memulihkan daftar file utuh
+    let manifest_json = serde_json::to_vec_pretty(&manifest).unwrap_or_default();
+    let _ = std::fs::write(dir.join("installed-files.json"), manifest_json);
+
+    let meta = BackupMeta {
+        version: ver,
+        time: timefmt::display(timefmt::now_ms()),
+        builtin_html: !custom,
+    };
+    let meta_bytes = serde_json::to_vec_pretty(&meta).unwrap_or_default();
+    std::fs::write(dir.join("meta.json"), meta_bytes)?;
+    Ok(dir)
+}
+
+/// Hapus cadangan terlama hingga tersisa `KEEP` terbaru per jenis.
+/// (Halaman web juga melakukan hal yang sama lewat fs/remove — di sini
+/// dijalankan lagi oleh host agar tetap rapi.)
+pub fn prune_backups(state: &AppState) {
+    if let Ok(rd) = std::fs::read_dir(state.backup_dir()) {
+        let mut apps: Vec<String> = Vec::new();
+        let mut pkgs: Vec<String> = Vec::new();
+        for e in rd.filter_map(|e| e.ok()) {
+            let name = e.file_name().to_string_lossy().to_string();
+            if !e.path().is_dir() {
+                continue;
+            }
+            if name.starts_with("app-") {
+                apps.push(name);
+            } else if name.starts_with("update-terpasang-") {
+                pkgs.push(name);
+            }
+        }
+        apps.sort();
+        apps.reverse();
+        pkgs.sort();
+        pkgs.reverse();
+        for n in apps.into_iter().skip(KEEP) {
+            let _ = std::fs::remove_dir_all(state.backup_dir().join(n));
+        }
+        for n in pkgs.into_iter().skip(KEEP) {
+            let _ = std::fs::remove_dir_all(state.backup_dir().join(n));
+        }
+    }
+}
+
+// ================= paket pembaruan =================
+
+#[derive(Serialize)]
+pub struct UpdateResult {
+    pub status: String, // "installed" | "rejected" | "none"
+    #[serde(rename = "oldVersion")]
+    pub old_version: String,
+    #[serde(rename = "newVersion")]
+    pub new_version: String,
+    pub rejected: Vec<String>,
+    pub error: String,
+    /// true bila paket ini juga mengganti Bli.exe (host/fs) — berlaku
+    /// setelah aplikasi dimulai ulang.
+    #[serde(rename = "exeUpdated")]
+    pub exe_updated: bool,
+}
+
+/// Satu file di dalam paket pembaruan.
+#[derive(Debug)]
+struct PkgFile {
+    rel: String,
+    data: Vec<u8>,
+}
+
+/// Paket pembaruan hasil pembacaan file .html / .zip.
+#[derive(Debug)]
+struct Package {
+    version: String,
+    /// SEMUA file web yang akan dipasang (index.html wajib ada + aset lain).
+    files: Vec<PkgFile>,
+    /// Byte pengganti host exe (nama sama dengan exe berjalan), bila ada.
+    exe: Option<Vec<u8>>,
+}
+
+/// Nama file sampah yang dilewati saat membaca ZIP.
+fn junk_entry(name: &str) -> bool {
+    let base = name.rsplit('/').next().unwrap_or(name);
+    let lower = base.to_ascii_lowercase();
+    lower == ".ds_store"
+        || lower == "thumbs.db"
+        || lower == "desktop.ini"
+        || lower.starts_with("._")
+        || lower.ends_with(".tmp")
+        || lower.ends_with(".baru")
+        || lower.ends_with(".npbtmp")
+}
+
+/// Jalur terlarang di dalam paket (folder sistem aplikasi & berkas host).
+fn protected_entry(rel: &str) -> bool {
+    let first = rel.split('/').find(|s| !s.is_empty()).unwrap_or("");
+    let lower = first.to_ascii_lowercase();
+    lower == "update"
+        || lower == "backup"
+        || lower == "error-log.txt"
+        || lower == "installed-files.json"
+        || lower == "config.json"
+        || lower == "test-config.json"
+        || lower.starts_with(".webview")
+        || lower == ".git"
+}
+
+/// Baca & validasi paket pembaruan (.html = satu file; .zip = menyeluruh).
+fn load_package(path: &Path, fname: &str, exe_name: &str) -> Result<Package, String> {
+    let read_capped = |r: &mut dyn Read| -> Result<Vec<u8>, String> {
+        let mut buf = Vec::new();
+        r.take(MAX_UPDATE + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| format!("gagal membaca ({})", e))?;
+        if buf.len() as u64 > MAX_UPDATE {
+            return Err("file terlalu besar (maksimum 128 MB)".into());
+        }
+        Ok(buf)
+    };
+
+    if !fname.to_lowercase().ends_with(".zip") {
+        // paket satu file HTML
+        let mut f = std::fs::File::open(path).map_err(|e| format!("tidak bisa dibuka ({})", e))?;
+        let data = read_capped(&mut f)?;
+        let version = parse_version(&data)
+            .ok_or_else(|| "bukan file aplikasi NPB (npb-version tidak ditemukan)".to_string())?;
+        return Ok(Package { version, files: vec![PkgFile { rel: "index.html".into(), data }], exe: None });
+    }
+
+    // paket ZIP menyeluruh
+    let f = std::fs::File::open(path).map_err(|e| format!("tidak bisa dibuka ({})", e))?;
+    let mut za = zip::ZipArchive::new(f).map_err(|e| format!("ZIP tidak valid ({})", e))?;
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total: u64 = 0;
+    for i in 0..za.len() {
+        let mut ze = za.by_index(i).map_err(|e| format!("ZIP tidak valid ({})", e))?;
+        if ze.is_dir() {
+            continue;
+        }
+        let raw = ze.name().to_string();
+        let seg_junk = raw
+            .replace('\\', "/")
+            .split('/')
+            .any(|s| s.eq_ignore_ascii_case("__MACOSX"));
+        if seg_junk || junk_entry(&raw) {
+            continue;
+        }
+        total += ze.size();
+        if total > MAX_UPDATE {
+            return Err("paket terlalu besar (maksimum 128 MB)".into());
+        }
+        let data = read_capped(&mut ze)?;
+        entries.push((raw, data));
+    }
+
+    // normalisasi + validasi jalur tiap entri
+    let mut cleaned: Vec<(String, Vec<u8>)> = Vec::new();
+    for (raw, data) in entries {
+        let n = raw.replace('\\', "/");
+        let n = n.trim_start_matches("./").trim_matches('/').to_string();
+        if n.is_empty() {
+            continue;
+        }
+        if n.contains("..") || n.contains(':') || n.starts_with('/') {
+            return Err(format!("berisi jalur tidak sah: {}", raw));
+        }
+        if protected_entry(&n) {
+            return Err(format!(
+                "berisi jalur terlarang (folder sistem aplikasi): {}",
+                raw
+            ));
+        }
+        cleaned.push((n, data));
+    }
+    if cleaned.is_empty() {
+        return Err("ZIP tidak berisi file apa pun".into());
+    }
+
+    // tentukan folder dasar paket: akar, satu folder induk, atau induk dari
+    // index.html yang paling dangkal.
+    let has_root_index = cleaned
+        .iter()
+        .any(|(n, _)| n.eq_ignore_ascii_case("index.html"));
+    let base: Option<String> = if has_root_index {
+        None
+    } else {
+        let firsts: Vec<String> = cleaned
+            .iter()
+            .map(|(n, _)| n.split('/').next().unwrap_or("").to_string())
+            .collect();
+        let single = firsts.iter().all(|f| f == &firsts[0]);
+        let with_index = cleaned.iter().any(|(n, _)| {
+            n.to_ascii_lowercase()
+                .starts_with(&format!("{}/index.html", firsts[0]).to_ascii_lowercase())
+        });
+        if single && with_index {
+            Some(firsts[0].clone())
+        } else {
+            // cari index.html terdangkal sebagai acuan dasar
+            let mut idx: Option<&String> = None;
+            for (n, _) in &cleaned {
+                if n.rsplit('/').next().unwrap_or("").eq_ignore_ascii_case("index.html") {
+                    let depth = n.matches('/').count();
+                    let better = match idx {
+                        None => true,
+                        Some(cur) => depth < cur.matches('/').count(),
+                    };
+                    if better {
+                        idx = Some(n);
+                    }
+                }
+            }
+            idx.map(|n| n.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default())
+        }
+    };
+
+    // buang prefiks folder dasar
+    let mut files: Vec<PkgFile> = Vec::new();
+    if let Some(b) = &base {
+        if !b.is_empty() {
+            let pref = format!("{}/", b);
+            for (n, data) in cleaned {
+                let rel = n
+                    .to_ascii_lowercase()
+                    .starts_with(&pref.to_ascii_lowercase())
+                    .then(|| n[pref.len()..].to_string())
+                    .unwrap_or(n);
+                if !rel.is_empty() {
+                    files.push(PkgFile { rel, data });
+                }
+            }
+        } else {
+            files = cleaned.into_iter().map(|(rel, data)| PkgFile { rel, data }).collect();
+        }
+    } else {
+        files = cleaned.into_iter().map(|(rel, data)| PkgFile { rel, data }).collect();
+    }
+    if files.is_empty() {
+        return Err("ZIP tidak berisi file aplikasi".into());
+    }
+
+    // index.html wajib ada di dasar paket
+    let idx = files
+        .iter()
+        .find(|f| f.rel.eq_ignore_ascii_case("index.html"))
+        .ok_or_else(|| "ZIP tidak berisi index.html aplikasi".to_string())?;
+    let version = parse_version(&idx.data)
+        .ok_or_else(|| "index.html di dalam ZIP tidak memuat npb-version".to_string())?;
+
+    // deteksi pengganti host exe: nama file sama dengan exe yang berjalan
+    let mut exe: Option<Vec<u8>> = None;
+    let mut files_out: Vec<PkgFile> = Vec::new();
+    for f in files {
+        let base_name = f.rel.rsplit('/').next().unwrap_or("");
+        if base_name.eq_ignore_ascii_case(exe_name) && !f.rel.eq_ignore_ascii_case("index.html") {
+            let d = &f.data;
+            if d.len() < 64 || d[0] != b'M' || d[1] != b'Z' {
+                return Err(format!(
+                    "berisi '{}' yang bukan program Windows (MZ) yang sah",
+                    f.rel
+                ));
+            }
+            exe = Some(f.data);
+        } else {
+            files_out.push(f);
+        }
+    }
+
+    Ok(Package { version, files: files_out, exe })
+}
+
+/// Tulis file secara atomik (tmp + rename) dan buat folder tujuannya.
+fn write_file_atomic(target: &Path, data: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = target.with_extension("npbtmp");
+    std::fs::write(&tmp, data)?;
+    match std::fs::rename(&tmp, target) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            // Windows: tujuan read-only / terkunci — coba hapus lalu ulang
+            if target.exists() {
+                let _ = std::fs::remove_file(target);
+                if std::fs::rename(&tmp, target).is_ok() {
+                    return Ok(());
+                }
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Ganti host exe yang sedang berjalan (exe berjalan boleh di-rename di
+/// Windows). Exe lama dipindah ke folder cadangan; bila gagal dipulihkan.
+fn replace_exe(state: &AppState, new_bytes: &[u8], backup_dir: &Path) -> Result<(), String> {
+    let exe_path = state.exe_path.clone();
+    let exe_name = state.exe_name();
+    let tmp = exe_path.with_extension("baru");
+    write_file_atomic(&tmp, new_bytes).map_err(|e| format!("gagal menulis {} baru: {}", exe_name, e))?;
+    if std::env::consts::OS == "windows" || exe_path.exists() {
+        // pindahkan exe lama ke cadangan (di Linux uji: rename exe berjalan juga sah)
+        if let Err(e) = std::fs::rename(&exe_path, backup_dir.join(&exe_name)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("gagal mencadangkan {} lama: {}", exe_name, e));
+        }
+    }
+    if let Err(e) = std::fs::rename(&tmp, &exe_path) {
+        // pulihkan exe lama secepatnya
+        let _ = std::fs::rename(backup_dir.join(&exe_name), &exe_path);
+        return Err(format!("gagal memasang {} baru: {}", exe_name, e));
+    }
+    Ok(())
+}
+
+/// Pulihkan kondisi terpasang dari folder cadangan (transaksi gagal).
+fn restore_from_backup(state: &AppState, backup_dir: &Path) {
+    let builtin = read_meta(backup_dir).map(|m| m.builtin_html).unwrap_or(false);
+    for (rel, src) in collect_backup_files(backup_dir) {
+        if rel.eq_ignore_ascii_case(&state.exe_name()) {
+            continue; // exe ditangani replace_exe sendiri
+        }
+        if let Ok(bytes) = std::fs::read(src) {
+            let _ = write_file_atomic(&state.app_dir.join(&rel), &bytes);
+        }
+    }
+    if builtin {
+        let _ = std::fs::remove_file(state.custom_html_path());
+        let _ = std::fs::remove_file(state.installed_files_path());
+    }
+}
+
+/// Pasang pembaruan dari folder update: file .html / .zip terbaru menang.
+pub fn apply_update(state: &AppState) -> UpdateResult {
+    let _guard = state.update_lock.lock().unwrap();
+
+    let current_html = state.active_html();
+    let current_ver = parse_version(&current_html).unwrap_or_default();
+    let mut result = UpdateResult {
+        status: "none".into(),
+        old_version: current_ver.clone(),
+        new_version: String::new(),
+        rejected: Vec::new(),
+        error: String::new(),
+        exe_updated: false,
+    };
+
+    let udir = state.update_dir();
+    let _ = std::fs::create_dir_all(&udir);
+    let mut candidates: Vec<(PathBuf, u64)> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&udir) {
+        for e in rd.filter_map(|e| e.ok()) {
+            let p = e.path();
+            if !p.is_file() {
+                continue;
+            }
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let lname = name.to_lowercase();
+            if !(lname.ends_with(".html") || lname.ends_with(".htm") || lname.ends_with(".zip")) {
+                continue;
+            }
+            let mtime = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            candidates.push((p, mtime));
+        }
+    }
+    if candidates.is_empty() {
+        return result;
+    }
+    candidates.sort_by(|a, b| b.1.cmp(&a.1)); // terbaru dulu
+
+    let ditolak = udir.join("ditolak");
+    let _ = std::fs::create_dir_all(&ditolak);
+    let exe_name = state.exe_name();
+
+    for (path, _) in candidates {
+        let fname = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "file".into());
+
+        let pkg = match load_package(&path, &fname, &exe_name) {
+            Ok(p) => p,
+            Err(e) => {
+                result.rejected.push(format!("{}: {}", fname, e));
+                move_to_ditolak(&path, &ditolak);
+                continue;
+            }
+        };
+        if pkg.version == current_ver {
+            result.rejected.push(format!(
+                "{}: versi sama dengan yang sedang aktif ({})",
+                fname, pkg.version
+            ));
+            move_to_ditolak(&path, &ditolak);
+            continue;
+        }
+
+        // pasang secara MENYELURUH (transaksional: gagal -> pulihkan cadangan)
+        let install = (|| -> Result<bool, String> {
+            let backup_dir = backup_current(state)
+                .map_err(|e| format!("gagal mencadangkan versi lama: {}", e))?;
+            let mut fail = |msg: String| -> String {
+                restore_from_backup(state, &backup_dir);
+                msg
+            };
+            let pkg_dir = state
+                .backup_dir()
+                .join(format!("update-terpasang-{}", timefmt::stamp(timefmt::now_ms())));
+            if let Err(e) = std::fs::create_dir_all(&pkg_dir) {
+                return Err(fail(format!("gagal membuat folder cadangan: {}", e)));
+            }
+            if let Err(e) = std::fs::copy(&path, pkg_dir.join(&fname)) {
+                return Err(fail(format!("gagal menyalin paket pembaruan: {}", e)));
+            }
+
+            // tulis semua file web (index.html + aset + file pendukung)
+            for f in &pkg.files {
+                let target = state.app_dir.join(&f.rel);
+                if let Err(e) = write_file_atomic(&target, &f.data) {
+                    return Err(fail(format!("gagal menulis '{}': {}", f.rel, e)));
+                }
+            }
+
+            // catat manifest file terpasang (termasuk exe bila diganti)
+            let mut manifest: Vec<String> = pkg.files.iter().map(|f| f.rel.clone()).collect();
+            let mut exe_updated = false;
+            if let Some(exe_bytes) = &pkg.exe {
+                manifest.push(exe_name.clone());
+                if let Err(e) = write_installed_files(state, &manifest) {
+                    return Err(fail(format!("gagal menulis manifest terpasang: {}", e)));
+                }
+                // host exe diganti PALING AKHIR (operasi paling khusus)
+                if let Err(e) = replace_exe(state, exe_bytes, &backup_dir) {
+                    return Err(fail(e));
+                }
+                exe_updated = true;
+            } else if let Err(e) = write_installed_files(state, &manifest) {
+                return Err(fail(format!("gagal menulis manifest terpasang: {}", e)));
+            }
+            Ok(exe_updated)
+        })();
+
+        match install {
+            Ok(exe_updated) => {
+                let _ = std::fs::remove_file(&path);
+                prune_backups(state);
+                result.status = "installed".into();
+                result.new_version = pkg.version.clone();
+                result.exe_updated = exe_updated;
+                state.log_line(
+                    "info",
+                    &format!(
+                        "Pembaruan menyeluruh terpasang: {} -> {}{}",
+                        result.old_version,
+                        result.new_version,
+                        if exe_updated { " (host exe ikut diganti)" } else { "" }
+                    ),
+                );
+                return result;
+            }
+            Err(e) => {
+                result.rejected.push(format!("{}: gagal dipasang ({})", fname, e));
+                move_to_ditolak(&path, &ditolak);
+                continue;
+            }
+        }
+    }
+
+    result.status = "rejected".into();
+    result
+}
+
+fn move_to_ditolak(path: &Path, ditolak: &Path) {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let mut target = ditolak.join(&name);
+    if target.exists() {
+        let stem = Path::new(&name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let ext = Path::new(&name).extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+        target = ditolak.join(format!("{}-{}{}", stem, timefmt::stamp(timefmt::now_ms()), ext));
+    }
+    if std::fs::rename(path, &target).is_err() {
+        if std::fs::copy(path, &target).is_ok() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Kumpulkan semua file di dalam folder cadangan (rekursif; lewati meta.json).
+fn collect_backup_files(dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        if let Ok(rd) = std::fs::read_dir(&d) {
+            for e in rd.filter_map(|e| e.ok()) {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(rel) = p.strip_prefix(dir) {
+                    let rel = rel.to_string_lossy().replace('\\', "/");
+                    if rel != "meta.json" {
+                        out.push((rel, p));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Hapus semua file terpasang (kecuali exe) — dipakai saat kembali ke versi
+/// bawaan exe.
+fn remove_installed_files(state: &AppState) {
+    let exe_name = state.exe_name();
+    for rel in read_installed_files(state) {
+        if rel.eq_ignore_ascii_case(&exe_name) {
+            continue; // exe tidak pernah dihapus; dipulihkan lewat rollback cadangan
+        }
+        let _ = std::fs::remove_file(state.app_dir.join(&rel));
+    }
+    let _ = std::fs::remove_file(state.installed_files_path());
+}
+
+/// Kembalikan versi dari cadangan (nama folder "app-...") atau kembali ke
+/// versi bawaan exe ("__bawaan__"). Versi aktif sekarang dicadangkan dulu.
+/// Pemulihan MENYELURUH: semua file di cadangan dipasang kembali, termasuk
+/// host exe bila cadangan memuatnya.
+pub fn rollback(state: &AppState, name: &str) -> Result<(), crate::paths::ApiError> {
+    use crate::paths::{sanitize_name, ApiError};
+
+    let _guard = state.update_lock.lock().unwrap();
+
+    if name == "__bawaan__" {
+        if state.is_custom_active() {
+            let _ = backup_current(state);
+        }
+        let _ = std::fs::remove_file(state.custom_html_path());
+        remove_installed_files(state);
+        state.log_line("info", "Kembali ke versi bawaan exe (semua file pembaruan dibersihkan)");
+        return Ok(());
+    }
+
+    sanitize_name(name)?;
+    if !name.starts_with("app-") {
+        return Err(ApiError::bad_request("Nama cadangan tidak valid"));
+    }
+    let bdir = state.backup_dir().join(name);
+    if !bdir.is_dir() {
+        return Err(ApiError::not_found(format!("Cadangan '{}' tidak ditemukan", name)));
+    }
+    let meta = read_meta(&bdir);
+    let files = collect_backup_files(&bdir);
+    let has_index = files.iter().any(|(r, _)| r.eq_ignore_ascii_case("index.html"));
+    if !has_index && meta.as_ref().map(|m| !m.builtin_html).unwrap_or(true) {
+        // cadangan tanpa index.html dan tanpa penanda bawaan -> ragu-ragu
+        return Err(ApiError::not_found(format!(
+            "Cadangan '{}' tidak berisi index.html",
+            name
+        )));
+    }
+
+    // cadangkan dulu kondisi sekarang ("versi sekarang dicadangkan dulu")
+    let snapshot = backup_current(state).map_err(|e| ApiError::internal(format!("gagal mencadangkan: {}", e)))?;
+
+    // daftar file terpasang SEKARANG (sebelum dipulihkan) — untuk pembersihan
+    let current_manifest = read_installed_files(state);
+    let backup_rels: Vec<String> = files.iter().map(|(r, _)| r.to_ascii_lowercase()).collect();
+
+    let exe_name = state.exe_name();
+    let mut restored = 0usize;
+    for (rel, src) in &files {
+        let base = rel.rsplit('/').next().unwrap_or("");
+        if base.eq_ignore_ascii_case(&exe_name) {
+            // pulihkan host exe lewat tarian rename yang aman
+            let bytes = std::fs::read(src)
+                .map_err(|e| ApiError::internal(format!("gagal membaca {}: {}", rel, e)))?;
+            replace_exe(state, &bytes, &snapshot)
+                .map_err(|e| ApiError::internal(format!("gagal memulihkan {}: {}", rel, e)))?;
+            restored += 1;
+            continue;
+        }
+        let target = state.app_dir.join(rel);
+        let bytes = std::fs::read(src)
+            .map_err(|e| ApiError::internal(format!("gagal membaca {}: {}", rel, e)))?;
+        write_file_atomic(&target, &bytes)
+            .map_err(|e| ApiError::internal(format!("gagal memulihkan {}: {}", rel, e)))?;
+        restored += 1;
+    }
+
+    // bila cadangan mewakili kondisi bawaan exe: bersihkan file terpasang
+    let builtin_state = meta.as_ref().map(|m| m.builtin_html).unwrap_or(false) || !has_index;
+    if builtin_state {
+        let _ = std::fs::remove_file(state.custom_html_path());
+        remove_installed_files(state);
+    } else {
+        // pulihkan manifest dari cadangan bila ada
+        let manifest_src = bdir.join("installed-files.json");
+        if manifest_src.is_file() {
+            let _ = std::fs::copy(&manifest_src, state.installed_files_path());
+        } else {
+            // cadangan format lama: hanya index.html
+            let _ = write_installed_files(state, &["index.html".to_string()]);
+        }
+        // hapus sisa file pembaruan yang LEBIH BARU (tidak ada di cadangan ini)
+        for rel in &current_manifest {
+            if rel.eq_ignore_ascii_case(&exe_name) || rel == "index.html" {
+                continue;
+            }
+            if !backup_rels.contains(&rel.to_ascii_lowercase()) {
+                let _ = std::fs::remove_file(state.app_dir.join(rel));
+            }
+        }
+    }
+
+    state.log_line(
+        "info",
+        &format!("Rollback menyeluruh ke '{}': {} file dipulihkan", name, restored),
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_version_double_quotes() {
+        let html = br#"<meta name="npb-version" content="v1.71">"#;
+        assert_eq!(parse_version(html).as_deref(), Some("v1.71"));
+    }
+
+    #[test]
+    fn test_parse_version_single_quotes_and_case() {
+        let html = b"<META NAME='npb-version' CONTENT='v2.05'>";
+        assert_eq!(parse_version(html).as_deref(), Some("v2.05"));
+    }
+
+    #[test]
+    fn test_parse_version_reversed_attrs() {
+        let html = br#"<meta content="v9.9" name="npb-version">"#;
+        // "content" muncul sebelum "npb-version" — pencarian dari kata
+        // npb-version ke depan tidak menemukannya; harus gagal dengan aman.
+        assert!(parse_version(html).is_none() || parse_version(html).as_deref() == Some("v9.9"));
+    }
+
+    #[test]
+    fn test_parse_version_from_real_file() {
+        let html = crate::state::builtin_html();
+        let v = parse_version(html).expect("index.html bawaan harus punya npb-version");
+        assert!(v.starts_with('v'));
+        assert!(v.len() <= 10);
+    }
+
+    #[test]
+    fn test_parse_version_none() {
+        assert!(parse_version(b"<html><body>tidak ada meta</body></html>").is_none());
+        assert!(parse_version(b"<meta name=\"npb-version\" content=\"\">").is_none());
+        assert!(parse_version(b"").is_none());
+    }
+
+    #[test]
+    fn test_sanitize_version_for_name() {
+        assert_eq!(sanitize_version_for_name("v1.71"), "v1-71");
+        assert_eq!(sanitize_version_for_name(""), "x");
+        assert_eq!(sanitize_version_for_name("..."), "x");
+    }
+
+    // ---------- uji paket menyeluruh (ZIP) ----------
+
+    fn state_for_test(tag: &str) -> (AppState, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("bli-ut-{}-{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = AppState::new("t".into(), dir.clone(), dir.join("test-config.json"));
+        (state, dir)
+    }
+
+    fn make_zip(path: &Path, files: &[(&str, &[u8])]) {
+        let f = std::fs::File::create(path).unwrap();
+        let mut w = zip::ZipWriter::new(f);
+        let opt = zip::write::SimpleFileOptions::default();
+        for (name, data) in files {
+            w.start_file(*name, opt).unwrap();
+            std::io::Write::write_all(&mut w, data).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    fn html_v(v: &str) -> Vec<u8> {
+        format!(
+            "<!DOCTYPE html><html><head><meta name=\"npb-version\" content=\"{}\"></head><body>uji {}</body></html>",
+            v, v
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn test_paket_zip_menyeluruh_dengan_satu_folder_induk() {
+        let (state, dir) = state_for_test("zip1");
+        let zpath = dir.join("paket.zip");
+        let idx = html_v("v9.9");
+        make_zip(
+            &zpath,
+            &[
+                ("paket-v9.9/index.html", idx.as_slice()),
+                ("paket-v9.9/aset/app.js", b"console.log(1);".as_ref()),
+                ("paket-v9.9/__MACOSX/xxx", b"junk".as_ref()),
+                ("paket-v9.9/.DS_Store", b"junk".as_ref()),
+            ],
+        );
+        let pkg = load_package(&zpath, "paket.zip", "Bli.exe").expect("paket harus valid");
+        assert_eq!(pkg.version, "v9.9");
+        assert!(pkg.exe.is_none());
+        let rels: Vec<&str> = pkg.files.iter().map(|f| f.rel.as_str()).collect();
+        assert!(rels.contains(&"index.html"), "rels: {:?}", rels);
+        assert!(rels.contains(&"aset/app.js"), "rels: {:?}", rels);
+        assert_eq!(pkg.files.len(), 2, "entri sampah harus dibuang: {:?}", rels);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_paket_zip_tolak_jalur_terlarang() {
+        let (state, dir) = state_for_test("zip2");
+        let zpath = dir.join("jahat.zip");
+        make_zip(
+            &zpath,
+            &[
+                ("index.html", html_v("v9.8").as_slice()),
+                ("backup/musuh.txt", b"bohong".as_ref()),
+            ],
+        );
+        let err = load_package(&zpath, "jahat.zip", "Bli.exe").unwrap_err();
+        assert!(err.contains("terlarang"), "pesan: {}", err);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = state;
+    }
+
+    #[test]
+    fn test_paket_zip_tolak_traversal() {
+        let (_state, dir) = state_for_test("zip3");
+        let zpath = dir.join("naik.zip");
+        make_zip(
+            &zpath,
+            &[("../../../windows/system32/kejam.dll", b"x".as_ref())],
+        );
+        let err = load_package(&zpath, "naik.zip", "Bli.exe").unwrap_err();
+        assert!(err.contains("tidak sah"), "pesan: {}", err);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_paket_zip_deteksi_exe_dan_mz() {
+        let (_state, dir) = state_for_test("zip4");
+        let zpath = dir.join("ganti.zip");
+        let mut exe = vec![b'M', b'Z'];
+        exe.extend(std::iter::repeat(b'X').take(200));
+        make_zip(
+            &zpath,
+            &[
+                ("index.html", html_v("v9.7").as_slice()),
+                ("Bli.exe", exe.as_slice()),
+            ],
+        );
+        let pkg = load_package(&zpath, "ganti.zip", "Bli.exe").expect("paket valid");
+        assert!(pkg.exe.is_some(), "exe harus terdeteksi");
+        assert_eq!(pkg.files.len(), 1, "exe tidak ikut daftar file web");
+        // nama exe salah arsitektur -> ditolak
+        let z2 = dir.join("busuk.zip");
+        make_zip(
+            &z2,
+            &[
+                ("index.html", html_v("v9.6").as_slice()),
+                ("Bli.exe", b"bukan-exe-sama-sekali".as_ref()),
+            ],
+        );
+        let err = load_package(&z2, "busuk.zip", "Bli.exe").unwrap_err();
+        assert!(err.contains("MZ"), "pesan: {}", err);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_paket_html_tunggal() {
+        let (_state, dir) = state_for_test("html1");
+        let hpath = dir.join("pembaruan.html");
+        std::fs::write(&hpath, html_v("v9.5")).unwrap();
+        let pkg = load_package(&hpath, "pembaruan.html", "Bli.exe").expect("valid");
+        assert_eq!(pkg.version, "v9.5");
+        assert_eq!(pkg.files.len(), 1);
+        assert_eq!(pkg.files[0].rel, "index.html");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_paket_zip_tanpa_index_ditolak() {
+        let (_state, dir) = state_for_test("zip5");
+        let zpath = dir.join("kosong.zip");
+        make_zip(&zpath, &[("data/isi.txt", b"tanpa html".as_ref())]);
+        let err = load_package(&zpath, "kosong.zip", "Bli.exe").unwrap_err();
+        assert!(err.contains("index.html"), "pesan: {}", err);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

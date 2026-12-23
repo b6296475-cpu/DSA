@@ -1,0 +1,463 @@
+// Implementasi seluruh endpoint API jembatan NPB yang dipakai index.html:
+//   POST /api/config, /api/release, /api/pick, /api/log, /api/versions,
+//        /api/update/apply, /api/rollback, /api/restart,
+//        /api/fs/stat, /api/fs/list, /api/fs/read, /api/fs/mkdir,
+//        /api/fs/touch, /api/fs/remove
+//   PUT  /api/fs/write?root=&path=  (isi = bytes mentah)
+// Semua endpoint (kecuali ping & focus) dicek token X-NPB-Token.
+
+use crate::paths::{io_err, sanitize_rel_path, ApiError};
+use crate::state::{folder_display_name, AppState};
+use crate::update;
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::UNIX_EPOCH;
+
+/// Batas ukuran isi permintaan (512 MB — cukup untuk file hasil/XLSX besar).
+pub const BODY_LIMIT: u64 = 512 * 1024 * 1024;
+
+/// Balasan endpoint: JSON atau bytes mentah (+ header tambahan).
+pub enum Reply {
+    Json(u16, serde_json::Value),
+    Raw {
+        status: u16,
+        data: Vec<u8>,
+        content_type: String,
+        headers: Vec<(String, String)>,
+    },
+}
+
+impl Reply {
+    pub fn ok_json(v: serde_json::Value) -> Self {
+        Reply::Json(200, v)
+    }
+}
+
+fn err_reply(e: &ApiError) -> Reply {
+    Reply::Json(e.status, json!({ "error": e.message, "code": e.code }))
+}
+
+#[derive(Deserialize, Default)]
+struct FsBody {
+    #[serde(default)]
+    root: String,
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    recursive: bool,
+}
+
+fn parse_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, ApiError> {
+    serde_json::from_slice(body)
+        .map_err(|e| ApiError::bad_request(format!("Parameter tidak valid: {}", e)))
+}
+
+fn base_and_rel(state: &AppState, root: &str, path: &str) -> Result<(PathBuf, PathBuf), ApiError> {
+    let base = state.resolve_root(root)?;
+    let rel = sanitize_rel_path(path)?;
+    Ok((base, rel))
+}
+
+/// Pemisah utama endpoint API (dipanggil server.rs setelah token dicek).
+pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body: &[u8]) -> Reply {
+    match (method, path) {
+        ("POST", "/api/config") => api_config(state),
+        ("POST", "/api/release") => {
+            state.clear_main_folder();
+            state.log_line("info", "Folder data utama dilupakan (release)");
+            Reply::ok_json(json!({}))
+        }
+        ("POST", "/api/pick") => api_pick(state, body),
+        ("POST", "/api/fs/stat") => fs_stat(state, body),
+        ("POST", "/api/fs/list") => fs_list(state, body),
+        ("POST", "/api/fs/read") => fs_read(state, body),
+        ("PUT", "/api/fs/write") => fs_write(state, query, body),
+        ("POST", "/api/fs/mkdir") => fs_mkdir(state, body),
+        ("POST", "/api/fs/touch") => fs_touch(state, body),
+        ("POST", "/api/fs/remove") => fs_remove(state, body),
+        ("POST", "/api/log") => api_log(state, body),
+        ("POST", "/api/versions") => {
+            let v = update::versions_info(state);
+            Reply::ok_json(serde_json::to_value(v).unwrap_or(json!({})))
+        }
+        ("POST", "/api/update/apply") => {
+            let r = update::apply_update(state);
+            Reply::ok_json(serde_json::to_value(r).unwrap_or(json!({})))
+        }
+        ("POST", "/api/rollback") => api_rollback(state, body),
+        ("POST", "/api/restart") => api_restart(state),
+        _ => Reply::Json(404, json!({ "error": "Endpoint tidak dikenal", "code": "UnknownError" })),
+    }
+}
+
+fn api_config(state: &AppState) -> Reply {
+    let cfg = state.cfg.lock().unwrap().clone();
+    let folder = cfg.folder.clone();
+    // available=false hanya bila folder tercatat tapi tidak terjangkau;
+    // tanpa folder tercatat -> true (tidak ada yang perlu ditunggu).
+    let available = folder.is_empty() || std::path::Path::new(&folder).exists();
+    let name = if folder.is_empty() {
+        String::new()
+    } else {
+        folder_display_name(std::path::Path::new(&folder))
+    };
+    Reply::ok_json(json!({ "folder": folder, "name": name, "available": available }))
+}
+
+fn api_pick(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct PickBody {
+        #[serde(default)]
+        purpose: String,
+    }
+    let b: PickBody = parse_body(body).unwrap_or_default();
+    match b.purpose.as_str() {
+        "src" => {
+            // folder aplikasi langsung — tanpa dialog (perilaku host v1.15+,
+            // dipakai sistem pembatas cadangan pembaruan)
+            let name = folder_display_name(&state.app_dir);
+            Reply::ok_json(json!({ "cancel": false, "root": "src", "name": name }))
+        }
+        "main" => match pick_main_dialog(state) {
+            Some(path) => {
+                state.set_main_folder(path.clone());
+                let name = folder_display_name(&path);
+                state.log_line(
+                    "info",
+                    &format!("Folder data utama dipilih: {}", path.to_string_lossy()),
+                );
+                Reply::ok_json(json!({ "cancel": false, "root": "main", "name": name }))
+            }
+            None => Reply::ok_json(json!({ "cancel": true })),
+        },
+        other => err_reply(&ApiError::bad_request(format!(
+            "purpose tidak valid ({}) — harus 'main' atau 'src'",
+            other
+        ))),
+    }
+}
+
+/// Dialog folder milik aplikasi (dialog Windows asli, diparent ke jendela).
+#[cfg(windows)]
+fn pick_main_dialog(state: &AppState) -> Option<PathBuf> {
+    use std::sync::mpsc;
+    let proxy = state.proxy.lock().ok()?.as_ref()?.clone();
+    let (tx, rx) = mpsc::channel();
+    proxy
+        .send_event(crate::winapp::UserEvent::PickMain(tx))
+        .ok()?;
+    // dialog bisa lama terbuka — beri waktu 15 menit
+    rx.recv_timeout(std::time::Duration::from_secs(900)).ok().flatten()
+}
+
+/// Di Linux (mode uji): folder "pilihan" disimulasikan lewat BLI_TEST_PICK_DIR.
+#[cfg(not(windows))]
+fn pick_main_dialog(_state: &AppState) -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("BLI_TEST_PICK_DIR") {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn fs_stat(state: &AppState, body: &[u8]) -> Reply {
+    let b: FsBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let full = match base_and_rel(state, &b.root, &b.path) {
+        Ok((base, rel)) => base.join(rel),
+        Err(e) => return err_reply(&e),
+    };
+    match std::fs::metadata(&full) {
+        Ok(md) => Reply::ok_json(json!({
+            "exists": true,
+            "kind": if md.is_dir() { "directory" } else { "file" },
+        })),
+        Err(_) => Reply::ok_json(json!({ "exists": false, "kind": "" })),
+    }
+}
+
+fn fs_list(state: &AppState, body: &[u8]) -> Reply {
+    let b: FsBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let full = match base_and_rel(state, &b.root, &b.path) {
+        Ok((base, rel)) => base.join(rel),
+        Err(e) => return err_reply(&e),
+    };
+    if !full.is_dir() {
+        return err_reply(&ApiError::not_found(format!("Folder '{}' tidak ada", b.path)));
+    }
+    let mut items: Vec<serde_json::Value> = Vec::new();
+    let mut names: Vec<(String, &'static str)> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&full) {
+        for e in rd.filter_map(|e| e.ok()) {
+            let name = e.file_name().to_string_lossy().to_string();
+            let kind = if e.path().is_dir() { "directory" } else { "file" };
+            names.push((name, kind));
+        }
+    }
+    names.sort_by(|a, b| a.0.cmp(&b.0));
+    for (name, kind) in names {
+        items.push(json!({ "name": name, "kind": kind }));
+    }
+    Reply::ok_json(serde_json::Value::Array(items))
+}
+
+fn fs_read(state: &AppState, body: &[u8]) -> Reply {
+    let b: FsBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let full = match base_and_rel(state, &b.root, &b.path) {
+        Ok((base, rel)) => base.join(rel),
+        Err(e) => return err_reply(&e),
+    };
+    let md = match std::fs::metadata(&full) {
+        Ok(m) => m,
+        Err(e) => return err_reply(&io_err(e, &format!("file '{}'", b.path))),
+    };
+    if !md.is_file() {
+        return err_reply(&ApiError::not_found(format!("'{}' bukan file", b.path)));
+    }
+    let bytes = match std::fs::read(&full) {
+        Ok(v) => v,
+        Err(e) => return err_reply(&io_err(e, &format!("membaca '{}'", b.path))),
+    };
+    let mtime = md
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis().to_string())
+        .unwrap_or_else(|| "0".to_string());
+    Reply::Raw {
+        status: 200,
+        data: bytes,
+        content_type: "application/octet-stream".into(),
+        headers: vec![("X-Mtime".into(), mtime)],
+    }
+}
+
+fn fs_write(state: &AppState, query: &str, body: &[u8]) -> Reply {
+    let params = parse_query(query);
+    let root = params.get("root").cloned().unwrap_or_default();
+    let path = params.get("path").cloned().unwrap_or_default();
+    let full = match base_and_rel(state, &root, &path) {
+        Ok((base, rel)) => base.join(rel),
+        Err(e) => return err_reply(&e),
+    };
+    if full.is_dir() {
+        return err_reply(&ApiError::type_mismatch(format!(
+            "'{}' adalah folder, bukan file",
+            path
+        )));
+    }
+    if let Some(parent) = full.parent() {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            return err_reply(&io_err(e, "menyiapkan folder tujuan"));
+        }
+    }
+    match std::fs::write(&full, body) {
+        Ok(_) => Reply::ok_json(json!({})),
+        Err(e) => err_reply(&io_err(e, &format!("menulis '{}'", path))),
+    }
+}
+
+fn fs_mkdir(state: &AppState, body: &[u8]) -> Reply {
+    let b: FsBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let full = match base_and_rel(state, &b.root, &b.path) {
+        Ok((base, rel)) => base.join(rel),
+        Err(e) => return err_reply(&e),
+    };
+    match std::fs::metadata(&full) {
+        Ok(md) if md.is_dir() => return Reply::ok_json(json!({})),
+        Ok(_) => {
+            return err_reply(&ApiError::type_mismatch(format!(
+                "'{}' sudah ada sebagai file",
+                b.path
+            )))
+        }
+        Err(_) => {}
+    }
+    match std::fs::create_dir_all(&full) {
+        Ok(_) => Reply::ok_json(json!({})),
+        Err(e) => err_reply(&io_err(e, &format!("membuat folder '{}'", b.path))),
+    }
+}
+
+fn fs_touch(state: &AppState, body: &[u8]) -> Reply {
+    let b: FsBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let full = match base_and_rel(state, &b.root, &b.path) {
+        Ok((base, rel)) => base.join(rel),
+        Err(e) => return err_reply(&e),
+    };
+    match std::fs::metadata(&full) {
+        Ok(md) if md.is_file() => return Reply::ok_json(json!({})),
+        Ok(md) if md.is_dir() => {
+            return err_reply(&ApiError::type_mismatch(format!(
+                "'{}' adalah folder, bukan file",
+                b.path
+            )))
+        }
+        _ => {}
+    }
+    if let Some(parent) = full.parent() {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            return err_reply(&io_err(e, "menyiapkan folder tujuan"));
+        }
+    }
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&full) {
+        Ok(_) => Reply::ok_json(json!({})),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Reply::ok_json(json!({})),
+        Err(e) => err_reply(&io_err(e, &format!("membuat file '{}'", b.path))),
+    }
+}
+
+fn fs_remove(state: &AppState, body: &[u8]) -> Reply {
+    let b: FsBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let full = match base_and_rel(state, &b.root, &b.path) {
+        Ok((base, rel)) => base.join(rel),
+        Err(e) => return err_reply(&e),
+    };
+    let md = match std::fs::metadata(&full) {
+        Ok(m) => m,
+        Err(e) => return err_reply(&io_err(e, &format!("'{}'", b.path))),
+    };
+    let res: Result<(), ApiError> = if md.is_dir() {
+        if b.recursive {
+            std::fs::remove_dir_all(&full)
+                .map_err(|e| io_err(e, &format!("menghapus folder '{}'", b.path)))
+        } else {
+            std::fs::remove_dir(&full).map_err(|e| {
+                // folder masih ada setelah gagal = tidak kosong / terkunci
+                if full.is_dir() {
+                    ApiError::invalid_modification(format!(
+                        "Folder '{}' tidak kosong (perlu recursive)",
+                        b.path
+                    ))
+                } else {
+                    io_err(e, &format!("menghapus folder '{}'", b.path))
+                }
+            })
+        }
+    } else {
+        std::fs::remove_file(&full).map_err(|e| io_err(e, &format!("menghapus file '{}'", b.path)))
+    };
+    match res {
+        Ok(()) => Reply::ok_json(json!({})),
+        Err(e) => err_reply(&e),
+    }
+}
+
+fn api_log(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct LogBody {
+        #[serde(default)]
+        level: String,
+        #[serde(default)]
+        msg: String,
+    }
+    let b: LogBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(_) => LogBody::default(),
+    };
+    state.log_line(&b.level, &b.msg);
+    Reply::ok_json(json!({}))
+}
+
+fn api_rollback(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct RbBody {
+        #[serde(default)]
+        name: String,
+    }
+    let b: RbBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    match update::rollback(state, &b.name) {
+        Ok(()) => {
+            state.log_line("info", &format!("Rollback ke '{}' selesai", b.name));
+            Reply::ok_json(json!({}))
+        }
+        Err(e) => err_reply(&e),
+    }
+}
+
+fn api_restart(state: &AppState) -> Reply {
+    state.log_line("info", "Aplikasi diminta mulai ulang (restart)");
+    #[cfg(windows)]
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            match std::process::Command::new(exe).arg("--takeover").spawn() {
+                Ok(_) => {
+                    // beri waktu balasan HTTP terkirim, lalu tutup aplikasi
+                    std::thread::spawn(|| {
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        std::process::exit(0);
+                    });
+                }
+                Err(e) => {
+                    state.log_line("error", &format!("Gagal memulai ulang: {}", e));
+                    return err_reply(&ApiError::internal(format!(
+                        "Gagal memulai ulang aplikasi: {}",
+                        e
+                    )));
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        state.log_line("info", "(mode uji) restart diabaikan");
+    }
+    Reply::ok_json(json!({}))
+}
+
+/// Parse query string "a=1&b=2" (nilai ter-encode persen) menjadi peta.
+pub fn parse_query(q: &str) -> HashMap<String, String> {
+    use percent_encoding::percent_decode_str;
+    let mut map = HashMap::new();
+    for pair in q.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let k = percent_decode_str(k).decode_utf8_lossy().to_string();
+        let v = percent_decode_str(v).decode_utf8_lossy().to_string();
+        map.insert(k, v);
+    }
+    map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_query() {
+        let q = parse_query("root=main&path=sub%2Ffile%20satu.csv&x=");
+        assert_eq!(q.get("root").unwrap(), "main");
+        assert_eq!(q.get("path").unwrap(), "sub/file satu.csv");
+        assert_eq!(q.get("x").unwrap(), "");
+        let q2 = parse_query("");
+        assert!(q2.is_empty());
+        let q3 = parse_query("novalue");
+        assert_eq!(q3.get("novalue").unwrap(), "");
+    }
+}

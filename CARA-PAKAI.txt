@@ -1,0 +1,110 @@
+CARA PAKAI APLIKASI BLI
+=======================
+
+1. EKSTRAK SEMUA FILE ke satu folder yang sama, minimal:
+   - Bli.exe
+   - WebView2Loader.dll   <- WAJIB ada di sebelah Bli.exe
+
+2. Klik dua kali Bli.exe.
+   (Tidak perlu Python, Node.js, atau browser apa pun.
+    Windows 10 64-bit yang pernah di-update sudah cukup.)
+
+3. Pada pembukaan PERTAMA kali, di halaman login:
+   - klik PILIH FOLDER DATA, pilih folder penyimpanan data
+     (mis. folder "report\NPB TITIP" di jaringan kantor)
+   - pilihan ini TERSIMPAN PERMANEN - tidak ditanya lagi
+     setiap aplikasi dibuka
+
+4. Semua fitur aplikasi NPB NYELL berjalan di dalam jendela Bli:
+   - login & pengguna
+   - proses data + ekspor Excel/CSV
+   - folder data tersambung otomatis
+   - SUMBER otomatis, dan lainnya
+
+PEMBARUAN OTOMATIS DARI REPO GITHUB (v1.74 — CARA PALING MUDAH)
+---------------------------------------------------------------
+Bila kode aplikasi di-push ke repo GitHub (jalankan
+push-ke-github.bat sekali), GitHub Actions otomatis membangun dan
+menaruh paket pembaruan di dalam repo (folder dist/).
+
+Di aplikasi, untuk mengambil pembaruan LANGSUNG dari repo GitHub:
+  1. klik tombol NPB NYELL (pojok kanan atas)
+  2. pada bagian "Pembaruan otomatis dari repo GitHub",
+     isi alamat repo (mis. https://github.com/USER/Bli) - TERSIMPAN
+  3. klik CEK PEMBARUAN GITHUB - aplikasi membaca versi repo
+     (dist/VERSION.txt) dan membandingkannya dengan versi aktif
+  4. bila ada versi lebih baru, klik UNDUH & PASANG PEMBARUAN -
+     aplikasi mengunduh dist/Bli-update.zip dari repo, meletakkannya
+     sendiri ke folder update\, lalu memasangnya (cadangan + rollback
+     tetap berjalan seperti pembaruan manual)
+  5. setuju mulai ulang bila diminta
+
+Syarat: repo harus PUBLIC dan workflow "Build Bli.exe" di tab Actions
+sudah selesai minimal satu kali (membuat dist/VERSION.txt +
+dist/Bli-update.zip otomatis).
+
+Setelah itu, setiap kali Anda mengunggah kode baru (git push atau
+push-ke-github.bat), paket pembaruan baru dibuat otomatis - cukup
+klik CEK PEMBARUAN GITHUB di aplikasi untuk mengambilnya.
+
+PEMBARUAN MANUAL MENYELURUH (dari index.html sampai file host)
+---------------------------------------------------------------
+Salin file pembaruan ke folder:
+    <lokasi Bli.exe>\update\
+lalu di dalam aplikasi klik tombol NPB NYELL (pojok kanan atas)
+dan tekan "Pasang pembaruan sekarang".
+
+Dua jenis paket pembaruan:
+
+  a) FILE .HTML  - mengganti index.html saja (versi aplikasi web).
+
+  b) FILE .ZIP   - PEMBARUAN MENYELURUH: SEMUA file di dalam ZIP
+                   dipasang ke folder aplikasi:
+                   - index.html (WAJIB ada)
+                   - aset pendukung apa pun: js, css, gambar, font,
+                     file data/template - semuanya ikut terpasang
+                   - bahkan PENGGANTI Bli.exe (host) sendiri: sertakan
+                     file bernama "Bli.exe" di dalam ZIP, maka host/fs
+                     ikut diperbarui (berlaku setelah mulai ulang)
+
+Aturan paket ZIP agar diterima:
+  - index.html harus ada (di akar ZIP, atau di dalam satu folder induk)
+  - index.html harus memuat <meta name="npb-version" content="vX.YY">
+    dengan nomor versi yang BERBEDA (naik) dari versi aktif
+  - jangan menyertakan folder update\, backup\, config, error-log.txt,
+    atau installed-files.json (ditolak demi keamanan)
+  - Bli.exe pengganti harus program Windows sah (header MZ)
+  - ukuran maksimum 128 MB
+
+Semua pemasangan otomatis:
+  - versi lama dicadangkan MENYELURUH ke backup\app-<waktu>-<versi>\
+    (index.html + semua file terpasang + Bli.exe bila pernah diganti)
+  - salinan paket disimpan di backup\update-terpasang-<waktu>\
+  - maksimal 10 cadangan terbaru per jenis (sisanya otomatis dihapus)
+  - bila pemasangan gagal di tengah jalan, kondisi otomatis dipulihkan
+    dari cadangan (transaksi aman)
+
+KEMBALIKAN VERSI (ROLLBACK) MENYELURUH:
+  klik tombol NPB NYELL -> tabel "Kembalikan versi sebelumnya":
+  - pilih cadangan mana pun: SEMUA file dipulihkan (termasuk Bli.exe
+    bila cadangan memuatnya)
+  - "Versi bawaan exe" = kembali ke versi tertanam di dalam Bli.exe;
+    semua file pembaruan dibersihkan
+
+BILA MUNCUL PESAN "WebView2 TIDAK DITEMUKAN"
+---------------------------------------------
+Pasang sekali dari situs resmi Microsoft:
+https://developer.microsoft.com/microsoft-edge/webview2/
+lalu buka Bli lagi.
+
+FILE YANG MUNCUL DI SEBELAH BLI.EXE (normal)
+--------------------------------------------
+- index.html            versi web yang terpasang (muncul setelah pembaruan)
+- installed-files.json  daftar file yang dipasang pembaruan terakhir
+- update\               tempat meletakkan file pembaruan (.html / .zip)
+- update\ditolak\       file pembaruan yang ditolak (beserta alasannya
+                        tercatat di error-log.txt)
+- backup\               cadangan menyeluruh tiap versi
+- error-log.txt         catatan galat/kejadian aplikasi
+
+Lokasi pengaturan folder data: %LOCALAPPDATA%\Bli\config.json
