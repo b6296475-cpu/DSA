@@ -31,13 +31,19 @@ use std::path::{Path, PathBuf};
 
 /// Ukuran maksimum paket pembaruan yang dibaca ke memori (128 MB).
 const MAX_UPDATE: u64 = 128 * 1024 * 1024;
-/// Jumlah cadangan yang disimpan per jenis.
-const KEEP: usize = 10;
+/// Jumlah cadangan versi (app-…) yang disimpan (v1.75: 10 -> 3 supaya
+/// penyimpanan tidak membengkak; fitur rollback tetap utuh — hanya riwayat
+/// cadangan yang lebih pendek).
+const KEEP_APP: usize = 3;
+/// Jumlah salinan paket pembaruan terpasang (update-terpasang-…) yang disimpan.
+const KEEP_PKG: usize = 3;
+/// Jumlah file di update\ditolak\ yang disimpan (file ditolak lama dibersihkan).
+const KEEP_DITOLAK: usize = 5;
 
 /// Baca versi dari <meta name="npb-version" content="...">.
 /// Pencarian tidak peka huruf besar/kecil dan menerima tanda kutip ' atau ".
 /// v1.75: bekerja langsung pada byte tanpa menyalin/merendahkan seluruh
-/// isi html (dulu 2 salinan penuh per panggilan — halaman 474 KB dipanggil
+/// isi html (dulu 2 salinan penuh per panggilan — halaman 733 KB dipanggil
 /// berulang kali tiap permintaan versi/halaman).
 pub fn parse_version(html: &[u8]) -> Option<String> {
     /// cari `needle` mulai posisi `from`, tidak peka huruf besar/kecil ASCII
@@ -125,11 +131,11 @@ pub fn versions_info(state: &AppState) -> VersionsInfo {
     let custom_bytes = state.read_custom_html();
     let current = match &custom_bytes {
         Some(b) => parse_version(b),
-        None => parse_version(crate::state::builtin_html()),
+        None => parse_version(&crate::state::builtin_html()),
     }
     .unwrap_or_default();
     let custom = custom_bytes.is_some();
-    let builtin = parse_version(crate::state::builtin_html()).unwrap_or_default();
+    let builtin = parse_version(&crate::state::builtin_html()).unwrap_or_default();
 
     let mut backups = Vec::new();
     if let Ok(rd) = std::fs::read_dir(state.backup_dir()) {
@@ -221,8 +227,11 @@ fn backup_current(state: &AppState) -> std::io::Result<PathBuf> {
     // v1.75: satu kali baca (dulu active_html + is_custom_active = dua baca).
     let custom_bytes = state.read_custom_html();
     let custom = custom_bytes.is_some();
-    let ver = parse_version(custom_bytes.as_deref().unwrap_or_else(|| crate::state::builtin_html()))
-        .unwrap_or_else(|| "x".into());
+    let ver = match &custom_bytes {
+        Some(b) => parse_version(b),
+        None => parse_version(&crate::state::builtin_html()),
+    }
+    .unwrap_or_else(|| "x".into());
     let dir = state.backup_dir().join(backup_name(&ver));
     std::fs::create_dir_all(&dir)?;
 
@@ -281,11 +290,39 @@ pub fn prune_backups(state: &AppState) {
         apps.reverse();
         pkgs.sort();
         pkgs.reverse();
-        for n in apps.into_iter().skip(KEEP) {
+        for n in apps.into_iter().skip(KEEP_APP) {
             let _ = std::fs::remove_dir_all(state.backup_dir().join(n));
         }
-        for n in pkgs.into_iter().skip(KEEP) {
+        for n in pkgs.into_iter().skip(KEEP_PKG) {
             let _ = std::fs::remove_dir_all(state.backup_dir().join(n));
+        }
+    }
+}
+
+/// Bersihkan file pembaruan yang lama ditolak (update\ditolak\) — hanya
+/// KEEP_DITOLAK terbaru yang disimpan agar folder tidak menumpuk sampah
+/// seiring waktu (v1.75).
+fn prune_ditolak(state: &AppState) {
+    let dir = state.update_dir().join("ditolak");
+    let mut items: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.filter_map(|e| e.ok()) {
+            let p = e.path();
+            if !p.is_file() {
+                continue;
+            }
+            let t = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            items.push((t, p));
+        }
+    }
+    if items.len() > KEEP_DITOLAK {
+        items.sort_by(|a, b| b.0.cmp(&a.0)); // terbaru dulu
+        for (_, p) in items.into_iter().skip(KEEP_DITOLAK) {
+            let _ = std::fs::remove_file(p);
         }
     }
 }
@@ -636,6 +673,7 @@ pub fn apply_update(state: &AppState) -> UpdateResult {
             Err(e) => {
                 result.rejected.push(format!("{}: {}", fname, e));
                 move_to_ditolak(&path, &ditolak);
+                prune_ditolak(state);
                 continue;
             }
         };
@@ -645,6 +683,7 @@ pub fn apply_update(state: &AppState) -> UpdateResult {
                 fname, pkg.version
             ));
             move_to_ditolak(&path, &ditolak);
+            prune_ditolak(state);
             continue;
         }
 
@@ -697,6 +736,7 @@ pub fn apply_update(state: &AppState) -> UpdateResult {
             Ok(exe_updated) => {
                 let _ = std::fs::remove_file(&path);
                 prune_backups(state);
+                prune_ditolak(state);
                 result.status = "installed".into();
                 result.new_version = pkg.version.clone();
                 result.exe_updated = exe_updated;
@@ -714,6 +754,7 @@ pub fn apply_update(state: &AppState) -> UpdateResult {
             Err(e) => {
                 result.rejected.push(format!("{}: gagal dipasang ({})", fname, e));
                 move_to_ditolak(&path, &ditolak);
+                prune_ditolak(state);
                 continue;
             }
         }
@@ -898,7 +939,7 @@ mod tests {
     #[test]
     fn test_parse_version_from_real_file() {
         let html = crate::state::builtin_html();
-        let v = parse_version(html).expect("index.html bawaan harus punya npb-version");
+        let v = parse_version(&html).expect("index.html bawaan harus punya npb-version");
         assert!(v.starts_with('v'));
         assert!(v.len() <= 10);
     }
