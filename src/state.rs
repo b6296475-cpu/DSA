@@ -141,23 +141,31 @@ impl AppState {
             .unwrap_or_else(|| "Bli.exe".to_string())
     }
 
+    /// Baca index.html kustom (di sebelah exe) bila ada DAN valid
+    /// (memuat npb-version). None = tidak ada / tidak valid -> pakai bawaan.
+    /// v1.75: versi lama membaca file penuh dua kali (active_html +
+    /// is_custom_active) tiap permintaan versi — kini cukup sekali.
+    pub fn read_custom_html(&self) -> Option<Vec<u8>> {
+        let bytes = std::fs::read(self.custom_html_path()).ok()?;
+        if update::parse_version(&bytes).is_some() {
+            Some(bytes)
+        } else {
+            None
+        }
+    }
+
     /// HTML aktif: index.html di sebelah exe bila valid; kalau tidak ada/tidak
     /// valid, pakai versi bawaan exe.
     pub fn active_html(&self) -> Vec<u8> {
-        if let Ok(bytes) = std::fs::read(self.custom_html_path()) {
-            if update::parse_version(&bytes).is_some() {
-                return bytes;
-            }
+        match self.read_custom_html() {
+            Some(bytes) => bytes,
+            None => builtin_html().to_vec(),
         }
-        builtin_html().to_vec()
     }
 
     /// Apakah versi terpasang saat ini berasal dari file (bukan bawaan exe)?
     pub fn is_custom_active(&self) -> bool {
-        if let Ok(bytes) = std::fs::read(self.custom_html_path()) {
-            return update::parse_version(&bytes).is_some();
-        }
-        false
+        self.read_custom_html().is_some()
     }
 
     /// Tambahkan satu baris ke error-log.txt (dipotong bila terlalu besar).
