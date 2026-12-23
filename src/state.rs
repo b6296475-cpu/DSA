@@ -1,22 +1,36 @@
 // Keadaan bersama aplikasi: token, root folder, config tersimpan, dan akses
-// ke aset HTML yang tertanam di dalam exe.
+// ke aset HTML yang tertanam (terkompresi gzip) di dalam exe.
 
 use crate::paths::ApiError;
 use crate::update;
-use include_dir::{include_dir, Dir};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Aplikasi web NPB NYELL tertanam di dalam exe (versi bawaan).
-pub static EMBEDDED_ASSETS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/assets");
+/// index.html bawaan exe, terkompresi gzip saat build (lihat build.rs):
+/// ukuran tertanam jauh lebih kecil (isi asli ~733 KB) sehingga exe, paket
+/// pembaruan, dan folder cadangan ikut ringan; didekompresi hanya saat
+/// benar-benar dibutuhkan (bukan resident di RAM).
+static BUILTIN_HTML_GZ: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/embed/index.html.gz"));
 
-/// Isi index.html bawaan exe.
-pub fn builtin_html() -> &'static [u8] {
-    EMBEDDED_ASSETS
-        .get_file("index.html")
-        .map(|f| f.contents())
-        .unwrap_or(&[])
+/// Isi index.html bawaan exe (hasil dekompresi gzip).
+pub fn builtin_html() -> Vec<u8> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    let ok = flate2::read::GzDecoder::new(BUILTIN_HTML_GZ)
+        .read_to_end(&mut out)
+        .map(|n| n > 0)
+        .unwrap_or(false);
+    if ok {
+        return out;
+    }
+    // cadangan tak terduga (gzip rusak — seharusnya tidak pernah): pakai
+    // file asli di sebelah exe bila ada
+    if let Ok(b) = std::fs::read(std::path::Path::new("assets/index.html")) {
+        return b;
+    }
+    Vec::new()
 }
 
 /// Config host yang tersimpan permanen (lokasi folder data utama).
@@ -155,11 +169,11 @@ impl AppState {
     }
 
     /// HTML aktif: index.html di sebelah exe bila valid; kalau tidak ada/tidak
-    /// valid, pakai versi bawaan exe.
+    /// valid, pakai versi bawaan exe (dekompresi gzip bawaan).
     pub fn active_html(&self) -> Vec<u8> {
         match self.read_custom_html() {
             Some(bytes) => bytes,
-            None => builtin_html().to_vec(),
+            None => builtin_html(),
         }
     }
 
@@ -226,7 +240,7 @@ mod tests {
     fn test_builtin_embedded() {
         let html = builtin_html();
         assert!(html.len() > 100_000, "index.html tertanam harus ikut di dalam exe");
-        assert!(String::from_utf8_lossy(html).contains("npb-version"));
+        assert!(String::from_utf8_lossy(&html).contains("npb-version"));
     }
 
     #[test]
