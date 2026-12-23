@@ -36,7 +36,7 @@ Aturan & jaminan:
 - **Rollback menyeluruh**: dari dialog versi, pilih cadangan mana pun → SEMUA file (termasuk host exe) dipulihkan; "Versi bawaan exe" membersihkan semua file pembaruan kembali ke versi tertanam.
 - **Transaksi aman**: bila pemasangan gagal di tengah jalan, kondisi otomatis dipulihkan dari cadangan.
 - Aset hasil pembaruan otomatis **tersaji sebagai file statis** (`/aset/app.js`, dll) dengan MIME benar; berkas sistem host (exe/dll/config/log) tidak pernah disajikan; rute tanpa ekstensi jatuh ke halaman utama (dukungan SPA).
-- Cadangan dibatasi **10 terbaru** per jenis, otomatis.
+- Cadangan dibatasi **3 terbaru** per jenis, otomatis (v1.75 — dulu 10; riwayat rollback lebih pendek, fitur rollback tetap utuh).
 
 ## File & folder yang muncul di sebelah Bli.exe
 
@@ -45,8 +45,8 @@ Aturan & jaminan:
 | `index.html` | Versi aplikasi web yang sedang terpasang (muncul setelah pembaruan; bila tidak ada, versi tertanam di dalam exe yang dipakai) |
 | `installed-files.json` | Daftar file yang dipasang pembaruan terakhir (dipakai rollback/pembersihan) |
 | `update\` | Letakkan file pembaruan (`.html` atau `.zip`) di sini |
-| `update\ditolak\` | File pembaruan yang ditolak (versi sama / tidak valid / jalur terlarang) |
-| `backup\` | Cadangan otomatis: `app-<waktu>-<versi>\` (menyeluruh) dan `update-terpasang-<waktu>\` (salinan paket). Dibatasi 10 terbaru otomatis |
+| `update\ditolak\` | File pembaruan yang ditolak (versi sama / tidak valid / jalur terlarang) — dibersihkan otomatis, 5 terbaru (v1.75) |
+| `backup\` | Cadangan otomatis: `app-<waktu>-<versi>\` (menyeluruh) dan `update-terpasang-<waktu>\` (salinan paket). Dibatasi 3 terbaru per jenis otomatis (v1.75) |
 | `error-log.txt` | Catatan galat/kejadian aplikasi (dipakai juga oleh halaman web) |
 
 Pengaturan lokasi folder data tersimpan permanen di `%LOCALAPPDATA%\Bli\config.json`.
@@ -54,7 +54,7 @@ Pengaturan lokasi folder data tersimpan permanen di `%LOCALAPPDATA%\Bli\config.j
 ## Membandingkan dengan browser biasa
 
 | Hal | Di browser | Di Bli |
-| --- | --- |
+| --- | --- | --- |
 | Folder data | Harus dipilih ulang + izin ulang tiap buka | **Tersambung otomatis** |
 | Dialog pilih folder | Milik browser | **Dialog Windows milik aplikasi** |
 | Tombol versi & pembaruan | Tidak berfungsi | **Berfungsi penuh** (pasang menyeluruh, kembalikan versi, mulai ulang) |
@@ -85,26 +85,27 @@ Hasilnya: `target\release\Bli.exe` (build MSVC tidak memerlukan `WebView2Loader.
 
 ### Membangun lewat GitHub Actions (tanpa pasang apa pun)
 
-Repo ini sudah memuat workflow `.github/workflows/build.yml`. Setelah di-push ke GitHub, buka tab **Actions** → **Build Bli.exe** → jalankan → unduh artefak `Bli-windows-x64` (berisi `Bli.exe`).
+Repo ini sudah memuat workflow `.github/workflows/build.yml`. Setelah di-push ke GitHub, buka tab **Actions** → **Build Bli.exe** → jalankan → unduh artefak `Bli-windows-x64` (berisi `Bli.exe`). Tiap build berhasil juga mengkomit `Bli.exe` segar di akar repo sehingga unduhan manual tidak basi.
 
 ### Pembaruan otomatis dari repo GitHub (v1.74)
 
 Setiap kali workflow Actions selesai, ia juga membuat dan mengkomit folder **`dist/`** ke dalam repo:
 
 - `dist/VERSION.txt` — nomor versi aplikasi web (dibaca dari `assets/index.html`)
-- `dist/Bli-update.zip` — paket pembaruan menyeluruh (`index.html` + `Bli.exe` + `WebView2Loader.dll`)
+- `dist/Bli-update.zip` — paket pembaruan menyeluruh (`index.html` + `Bli.exe` + `WebView2Loader.dll` bila ada)
 
-Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan otomatis dari repo GitHub** → isi alamat repo → **CEK PEMBARUAN GITHUB**. Aplikasi membaca `dist/VERSION.txt` dari repo, membandingkan dengan versi aktif, mengunduh `dist/Bli-update.zip` langsung dari repo (raw.githubusercontent.com), meletakkannya sendiri ke folder `update\`, lalu memasangnya lewat mekanisme pembaruan menyeluruh yang sudah ada (cadangan + rollback + pembatas 10 cadangan tetap berjalan). Repo harus **PUBLIC**.
+Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan otomatis dari repo GitHub** → isi alamat repo → **CEK PEMBARUAN GITHUB**. Aplikasi membaca `dist/VERSION.txt` dari repo, membandingkan dengan versi aktif, mengunduh `dist/Bli-update.zip` langsung dari repo (raw.githubusercontent.com), meletakkannya sendiri ke folder `update\`, lalu memasangnya lewat mekanisme pembaruan menyeluruh yang sudah ada (cadangan + rollback + pembatas cadangan tetap berjalan). Repo harus **PUBLIC**.
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
 ### v1.75 — Bli lebih ringan (disk + RAM), tanpa menghilangkan fitur
 
-- **`assets/index.html` diminifikasi otomatis saat build CI** (terser): 733 KB → 474 KB (**−35%**). Komentar & spasi dibuang, nama variabel lokal diringkas — semua tombol, fungsi, dan perilaku TETAP SAMA (78 fungsi yang dipanggil dari atribut HTML diverifikasi tetap utuh; logo & data base64 tidak disentuh). Hasil diminifikasi lalu dikomit kembali ke repo oleh workflow `[ci skip]` sehingga build berikutnya idempoten.
-- **Exe & paket pembaruan ikut mengecil**: index.html tertanam di dalam `Bli.exe`, dan `dist/Bli-update.zip` yang diunduh aplikasi saat CEK PEMBARUAN GITHUB jauh lebih kecil.
-- **Hemat RAM host**: `parse_version` kini bekerja langsung pada byte tanpa menyalin isi halaman (dulu 2 salinan penuh — ±1,4 MB — per panggilan, dipanggil berulang tiap muat halaman), dan `index.html` kustom dibaca sekali per permintaan (dulu dua kali).
+- **index.html tertanam sebagai gzip**: `build.rs` mengompres `assets/index.html` saat build (733 KB → 243 KB); exe menanam versi terkompresi dan **didekompresi hanya saat dibutuhkan** — isi file tidak berubah sama sekali dan tersaji byte-identik. **Bli.exe menyusut ~490 KB** (1,92 MB → ~1,4 MB), `dist/Bli-update.zip` ikut menyusut ~350 KB, dan **setiap folder backup ikut mengecil** (cadangan memuat exe+html yang lebih kecil).
+- **Cadangan dibatasi 3 terbaru per jenis** (dulu 10 — bisa memakan 30-40 MB). Fitur rollback **tetap utuh**, hanya riwayatnya lebih pendek (3 tingkat ke belakang). Tombol pembersih backup manual di halaman web tetap ada.
+- **`update\ditolak\` dibersihkan otomatis** — hanya 5 file terbaru disimpan (dulu menumpuk tanpa batas).
+- **Hemat RAM host**: `parse_version` bekerja langsung pada byte tanpa menyalin isi halaman (dulu 2 salinan penuh ≈ 1,5 MB per panggilan, dipanggil berulang tiap muat halaman), `index.html` kustom dibaca sekali per permintaan (dulu dua kali), dan data tertanam hanya 243 KB (bukan 733 KB mati) di proses.
 - **Profil build release**: `opt-level = "z"` (paling kecil) — `lto`, `strip`, `codegen-units = 1` sudah aktif sebelumnya.
-- Seluruh 23 uji otomatis lulus; alur pembaruan (v1.74 → v1.75) dan rollback diuji end-to-end tetap berjalan.
+- Seluruh 23 uji otomatis lulus; dekompresi gzip diverifikasi **byte-identik** (733.738 byte); alur pembaruan (pasang + cadangan + rollback + pemangkasan `ditolak`) diuji end-to-end tetap berjalan.
 
 ---
 
@@ -112,20 +113,20 @@ Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadan
 
 ```
 Bli/
-├── assets/index.html      aplikasi web NPB NYELL (tertanam di dalam exe saat build)
+├── assets/index.html      aplikasi web NPB NYELL (dikompresi gzip saat build)
+├── build.rs              kompresi index.html -> gzip saat build (v1.75)
 ├── src/
 │   ├── main.rs            titik masuk + mode uji (Linux)
 │   ├── winapp.rs          jendela + WebView2 + dialog folder (khusus Windows)
 │   ├── server.rs          server HTTP lokal 127.0.0.1 (tiny_http, 6 thread)
 │   │                      + penyaji file statis hasil pembaruan
 │   ├── api.rs             implementasi endpoint API jembatan NPB
-│   ├── state.rs           keadaan bersama: token, root folder, config, manifest
+│   ├── state.rs           keadaan bersama + index.html bawaan (dekompresi gzip)
 │   ├── update.rs          sistem pembaruan MENYELURUH (zip multi-file + ganti exe,
 │   │                      cadangan, rollback, transaksi aman, pemangkasan)
 │   ├── paths.rs           validasi jalur (anti path-traversal)
 │   └── timefmt.rs         format waktu tanpa dependensi
 ├── build-windows.bat      skrip build satu klik (di Windows)
-├── scripts/minify.js      minifikasi otomatis index.html saat build CI (v1.75)
 ├── push-ke-github.bat     unggah kode sumber ke repositori GitHub Anda
 ├── test-api.sh            50 uji integrasi API (butuh Rust di Linux/macOS/WSL)
 ├── test-update.sh         30 uji alur pembaruan menyeluruh
