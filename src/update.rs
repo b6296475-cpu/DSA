@@ -36,33 +36,44 @@ const KEEP: usize = 10;
 
 /// Baca versi dari <meta name="npb-version" content="...">.
 /// Pencarian tidak peka huruf besar/kecil dan menerima tanda kutip ' atau ".
+/// v1.75: bekerja langsung pada byte tanpa menyalin/merendahkan seluruh
+/// isi html (dulu 2 salinan penuh per panggilan — halaman 474 KB dipanggil
+/// berulang kali tiap permintaan versi/halaman).
 pub fn parse_version(html: &[u8]) -> Option<String> {
-    let s = String::from_utf8_lossy(html);
-    let hay = s.to_ascii_lowercase(); // panjang byte identik dengan s
-    let bytes = hay.as_bytes();
+    /// cari `needle` mulai posisi `from`, tidak peka huruf besar/kecil ASCII
+    fn find_ci(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+        if needle.is_empty() || from >= hay.len() || hay.len() - from < needle.len() {
+            return None;
+        }
+        let hay = &hay[from..];
+        let n = needle.len();
+        (0..=hay.len() - n)
+            .find(|&i| hay[i..i + n].eq_ignore_ascii_case(needle))
+            .map(|i| i + from)
+    }
+    let hay = html;
     let mut from = 0usize;
-    while let Some(rel) = hay[from..].find("npb-version") {
-        let base = from + rel;
-        let win_end = (base + 300).min(bytes.len());
-        if let Some(crel) = hay[base..win_end].find("content") {
+    while let Some(base) = find_ci(hay, b"npb-version", from) {
+        let win_end = (base + 300).min(hay.len());
+        if let Some(crel) = find_ci(&hay[base..win_end], b"content", 0) {
             let mut i = base + crel + "content".len();
-            while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r') {
+            while i < hay.len() && matches!(hay[i], b' ' | b'\t' | b'\n' | b'\r') {
                 i += 1;
             }
-            if i < bytes.len() && bytes[i] == b'=' {
+            if i < hay.len() && hay[i] == b'=' {
                 i += 1;
-                while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r') {
+                while i < hay.len() && matches!(hay[i], b' ' | b'\t' | b'\n' | b'\r') {
                     i += 1;
                 }
-                if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
-                    let quote = bytes[i];
+                if i < hay.len() && (hay[i] == b'"' || hay[i] == b'\'') {
+                    let quote = hay[i];
                     let start = i + 1;
                     let mut j = start;
-                    while j < bytes.len() && bytes[j] != quote {
+                    while j < hay.len() && hay[j] != quote {
                         j += 1;
                     }
-                    if j < bytes.len() && j > start {
-                        let val = s[start..j].trim();
+                    if j < hay.len() && j > start {
+                        let val = String::from_utf8_lossy(&html[start..j]).trim().to_string();
                         if !val.is_empty()
                             && val.len() <= 40
                             && !val.contains('<')
@@ -70,7 +81,7 @@ pub fn parse_version(html: &[u8]) -> Option<String> {
                             && !val.contains('"')
                             && !val.contains('\'')
                         {
-                            return Some(val.to_string());
+                            return Some(val);
                         }
                     }
                 }
@@ -85,7 +96,7 @@ pub fn parse_version(html: &[u8]) -> Option<String> {
 pub struct BackupMeta {
     pub version: String,
     pub time: String,
-    /// true = kondisi tercadangan adalah versi bawaan exe (tanpa index.html
+    /// true = kondisi tercadangkan adalah versi bawaan exe (tanpa index.html
     /// custom) — dipakai rollback untuk membersihkan semua file terpasang.
     #[serde(default)]
     pub builtin_html: bool,
@@ -109,10 +120,16 @@ pub struct VersionsInfo {
 }
 
 pub fn versions_info(state: &AppState) -> VersionsInfo {
-    let active = state.active_html();
-    let current = parse_version(&active).unwrap_or_default();
+    // v1.75: cukup SATU kali baca file kustom (dulu: active_html +
+    // is_custom_active = dua kali baca penuh tiap permintaan).
+    let custom_bytes = state.read_custom_html();
+    let current = match &custom_bytes {
+        Some(b) => parse_version(b),
+        None => parse_version(crate::state::builtin_html()),
+    }
+    .unwrap_or_default();
+    let custom = custom_bytes.is_some();
     let builtin = parse_version(crate::state::builtin_html()).unwrap_or_default();
-    let custom = state.is_custom_active();
 
     let mut backups = Vec::new();
     if let Ok(rd) = std::fs::read_dir(state.backup_dir()) {
@@ -201,15 +218,17 @@ fn copy_into(src: &Path, dst: &Path) -> std::io::Result<()> {
 /// index.html custom + semua file dalam manifest (termasuk exe bila pernah
 /// diganti pembaruan) + manifest + meta.json.
 fn backup_current(state: &AppState) -> std::io::Result<PathBuf> {
-    let html = state.active_html();
-    let custom = state.is_custom_active();
-    let ver = parse_version(&html).unwrap_or_else(|| "x".into());
+    // v1.75: satu kali baca (dulu active_html + is_custom_active = dua baca).
+    let custom_bytes = state.read_custom_html();
+    let custom = custom_bytes.is_some();
+    let ver = parse_version(custom_bytes.as_deref().unwrap_or_else(|| crate::state::builtin_html()))
+        .unwrap_or_else(|| "x".into());
     let dir = state.backup_dir().join(backup_name(&ver));
     std::fs::create_dir_all(&dir)?;
 
     let manifest = read_installed_files(state);
     if custom {
-        std::fs::write(dir.join("index.html"), &html)?;
+        std::fs::write(dir.join("index.html"), custom_bytes.unwrap())?;
     }
     let exe_name = state.exe_name();
     for rel in &manifest {
