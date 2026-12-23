@@ -54,7 +54,7 @@ Pengaturan lokasi folder data tersimpan permanen di `%LOCALAPPDATA%\Bli\config.j
 ## Membandingkan dengan browser biasa
 
 | Hal | Di browser | Di Bli |
-| --- | --- | --- |
+| --- | --- |
 | Folder data | Harus dipilih ulang + izin ulang tiap buka | **Tersambung otomatis** |
 | Dialog pilih folder | Milik browser | **Dialog Windows milik aplikasi** |
 | Tombol versi & pembaruan | Tidak berfungsi | **Berfungsi penuh** (pasang menyeluruh, kembalikan versi, mulai ulang) |
@@ -98,6 +98,14 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
+### v1.75 — Bli lebih ringan (disk + RAM), tanpa menghilangkan fitur
+
+- **`assets/index.html` diminifikasi otomatis saat build CI** (terser): 733 KB → 474 KB (**−35%**). Komentar & spasi dibuang, nama variabel lokal diringkas — semua tombol, fungsi, dan perilaku TETAP SAMA (78 fungsi yang dipanggil dari atribut HTML diverifikasi tetap utuh; logo & data base64 tidak disentuh). Hasil diminifikasi lalu dikomit kembali ke repo oleh workflow `[ci skip]` sehingga build berikutnya idempoten.
+- **Exe & paket pembaruan ikut mengecil**: index.html tertanam di dalam `Bli.exe`, dan `dist/Bli-update.zip` yang diunduh aplikasi saat CEK PEMBARUAN GITHUB jauh lebih kecil.
+- **Hemat RAM host**: `parse_version` kini bekerja langsung pada byte tanpa menyalin isi halaman (dulu 2 salinan penuh — ±1,4 MB — per panggilan, dipanggil berulang tiap muat halaman), dan `index.html` kustom dibaca sekali per permintaan (dulu dua kali).
+- **Profil build release**: `opt-level = "z"` (paling kecil) — `lto`, `strip`, `codegen-units = 1` sudah aktif sebelumnya.
+- Seluruh 23 uji otomatis lulus; alur pembaruan (v1.74 → v1.75) dan rollback diuji end-to-end tetap berjalan.
+
 ---
 
 ## Struktur proyek
@@ -117,6 +125,7 @@ Bli/
 │   ├── paths.rs           validasi jalur (anti path-traversal)
 │   └── timefmt.rs         format waktu tanpa dependensi
 ├── build-windows.bat      skrip build satu klik (di Windows)
+├── scripts/minify.js      minifikasi otomatis index.html saat build CI (v1.75)
 ├── push-ke-github.bat     unggah kode sumber ke repositori GitHub Anda
 ├── test-api.sh            50 uji integrasi API (butuh Rust di Linux/macOS/WSL)
 ├── test-update.sh         30 uji alur pembaruan menyeluruh
