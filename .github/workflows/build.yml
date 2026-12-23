@@ -1,0 +1,98 @@
+name: Build Bli.exe
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      # v1.75 (langkah SEKALI JALAN): naikkan versi web di assets/index.html
+      # v1.74 -> v1.75 SEBELUM build, supaya exe baru menanam html versi
+      # baru (terkompresi gzip oleh build.rs) dan dist/VERSION.txt ikut
+      # menyatakan 1.75. Aman: bila meta versi sudah bukan v1.74 (misal
+      # sudah dinaikkan manual), file dibiarkan apa adanya.
+      - name: Naikkan versi web ke v1.75 (sekali)
+        shell: pwsh
+        run: |
+          $p = 'assets/index.html'
+          $h = Get-Content -Raw $p
+          if ($h -match 'name="npb-version" content="v1\.74"') {
+            $h = $h -replace 'name="npb-version" content="v1\.74"', 'name="npb-version" content="v1.75"'
+            Set-Content -NoNewline -Path $p -Value $h -Encoding utf8NoBOM
+            Write-Host "Versi web dinaikkan ke v1.75"
+          } else {
+            Write-Host "Meta versi bukan v1.74 — assets/index.html dibiarkan apa adanya"
+          }
+
+      - name: Pasang Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build (release, x86_64-pc-windows-msvc)
+        run: cargo build --release --target x86_64-pc-windows-msvc
+
+      # v1.74: siapkan PAKET PEMBARUAN yang bisa diambil aplikasi langsung
+      # dari repo GitHub (raw.githubusercontent.com - CORS "*" sehingga
+      # aplikasi lokal boleh mengunduh TANPA LOGIN):
+      #   dist/VERSION.txt     nomor versi dari assets/index.html (npb-version)
+      #   dist/Bli-update.zip  index.html + Bli.exe (+ CARA-PAKAI.txt)
+      # Perbaikan: file paket difilter yang benar-benar ada saja, karena
+      # build MSVC tidak selalu menghasilkan WebView2Loader.dll di folder
+      # target (loader sudah tertanam di dalam exe) - zip tidak boleh
+      # gagal hanya karena satu file tidak ada.
+      - name: Baca versi web dan susun dist/
+        id: ver
+        shell: pwsh
+        run: |
+          $html = Get-Content -Raw assets/index.html
+          if ($html -notmatch 'npb-version"?\s+content="?([^">\r\n]+)"?') {
+            Write-Error "npb-version tidak ditemukan di assets/index.html"; exit 1
+          }
+          $v = $Matches[1].Trim()
+          Write-Host "Versi web: $v"
+          "ver=$v" >> $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          ($v -replace '^v','') | Out-File -Encoding ascii dist/VERSION.txt -NoNewline
+          $pkg = @('assets/index.html',
+                   'target/x86_64-pc-windows-msvc/release/Bli.exe',
+                   'target/x86_64-pc-windows-msvc/release/WebView2Loader.dll',
+                   'CARA-PAKAI.txt') | Where-Object { Test-Path $_ }
+          Write-Host ("File paket: " + ($pkg -join ', '))
+          Compress-Archive -Force -Path $pkg -DestinationPath dist/Bli-update.zip
+          Write-Host "Isi dist/:"
+          Get-ChildItem dist | ForEach-Object { Write-Host ("  {0}  {1} KB" -f $_.Name, [Math]::Round($_.Length/1KB)) }
+
+      - name: Bli.exe sebagai artefak (unduh manual, tetap ada)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bli-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/Bli.exe
+          if-no-files-found: error
+
+      # v1.75: komit dist/ + Bli.exe segar di akar repo + assets/index.html
+      # yang sudah dinaikkan versinya + Cargo.lock hasil resolusi cargo,
+      # agar raw.githubusercontent.com bisa menyajikannya (raw hanya memuat
+      # file yang ada di dalam repo), unduhan manual Bli.exe tidak basi,
+      # dan lock tetap sinkron dengan Cargo.toml baru (flate2).
+      - name: Komit dist/ ke repo
+        shell: pwsh
+        run: |
+          git config user.name  "bli-build"
+          git config user.email "bli-build@users.noreply.github.com"
+          Copy-Item -Force target/x86_64-pc-windows-msvc/release/Bli.exe Bli.exe
+          git add dist Bli.exe assets/index.html Cargo.lock
+          if (git diff --cached --quiet) {
+            Write-Host "dist/ tidak berubah - tidak ada yang dikomit"
+          } else {
+            git commit -m "dist: paket pembaruan ${{ steps.ver.outputs.ver }} [ci skip]"
+            git push
+            Write-Host "dist/ dikomit ke repo"
+          }
