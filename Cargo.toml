@@ -29,7 +29,9 @@ windows-sys = { version = "0.59", features = [
 ] }
 
 [profile.release]
-opt-level = "s"
+# v1.75: opt-level "z" (paling kecil, aplikasi I/O + UI sehingga kecepatan
+# tidak terasa berbeda) — sebelumnya "s".
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
