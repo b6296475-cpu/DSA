@@ -13,7 +13,7 @@ path = "src/main.rs"
 tiny_http = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-include_dir = "0.7"
+flate2 = "1"
 percent-encoding = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 getrandom = "0.3"
@@ -28,9 +28,12 @@ windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
 ] }
 
+# build.rs: kompres assets/index.html -> gzip agar exe menanam versi jauh
+# lebih kecil (v1.75) — dekompresi lewat flate2 saat dibutuhkan.
+[build-dependencies]
+flate2 = "1"
+
 [profile.release]
-# v1.75: opt-level "z" (paling kecil, aplikasi I/O + UI sehingga kecepatan
-# tidak terasa berbeda) — sebelumnya "s".
 opt-level = "z"
 lto = true
 codegen-units = 1
