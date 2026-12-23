@@ -5,17 +5,16 @@ use crate::paths::ApiError;
 use crate::update;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// index.html bawaan exe, terkompresi gzip saat build (lihat build.rs):
 /// ukuran tertanam jauh lebih kecil (isi asli ~733 KB) sehingga exe, paket
-/// pembaruan, dan folder cadangan ikut ringan; didekompresi hanya saat
-/// benar-benar dibutuhkan (bukan resident di RAM).
+/// pembaruan, dan folder cadangan ikut ringan.
 static BUILTIN_HTML_GZ: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/embed/index.html.gz"));
 
-/// Isi index.html bawaan exe (hasil dekompresi gzip).
-pub fn builtin_html() -> Vec<u8> {
+/// Dekompresi gzip html bawaan (dipanggil sekali per proses).
+fn decompress_builtin() -> Vec<u8> {
     use std::io::Read;
     let mut out = Vec::new();
     let ok = flate2::read::GzDecoder::new(BUILTIN_HTML_GZ)
@@ -33,6 +32,31 @@ pub fn builtin_html() -> Vec<u8> {
     Vec::new()
 }
 
+/// Cache html bawaan hasil dekompresi (v1.76). Dulu html didekompresi
+/// ulang (~3,6 ms) pada SETIAP `GET /` dan DUA kali pada SETIAP
+/// `/api/versions`; kini hanya sekali per jalannya aplikasi. Biaya RAM
+/// ±0,7 MB setelah halaman pertama dimuat — sepele dibanding memori
+/// WebView2, dan jauh lebih murah dari CPU yang terbakar tiap permintaan.
+static BUILTIN_HTML: OnceLock<Arc<[u8]>> = OnceLock::new();
+
+/// Isi index.html bawaan exe (hasil dekompresi gzip, ter-cache).
+pub fn builtin_html() -> Arc<[u8]> {
+    BUILTIN_HTML
+        .get_or_init(|| Arc::from(decompress_builtin()))
+        .clone()
+}
+
+/// Cache versi npb-version html bawaan (v1.76) — diparse sekali;
+/// `/api/versions` tidak lagi menyentuh byte html sama sekali.
+static BUILTIN_VERSION: OnceLock<String> = OnceLock::new();
+
+/// Versi npb-version dari html bawaan (string pendek, ter-cache).
+pub fn builtin_version() -> String {
+    BUILTIN_VERSION
+        .get_or_init(|| update::parse_version(&builtin_html()).unwrap_or_default())
+        .clone()
+}
+
 /// Config host yang tersimpan permanen (lokasi folder data utama).
 #[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
 pub struct StoredConfig {
@@ -43,6 +67,22 @@ pub struct StoredConfig {
 /// Tipe proxy event-loop (hanya Windows; dipakai dialog folder & fokus jendela).
 #[cfg(windows)]
 pub type LoopProxy = tao::event_loop::EventLoopProxy<crate::winapp::UserEvent>;
+
+/// Entri cache untuk index.html kustom (v1.76): byte html + versi hasil
+/// parse, sah selama mtime/ukuran file tidak berubah.
+struct CustomCache {
+    mtime_ns: u64,
+    len: u64,
+    html: Arc<[u8]>,
+    /// None = file ada tapi tidak valid (tanpa npb-version).
+    version: Option<String>,
+}
+
+/// Hasil baca index.html kustom (untuk update.rs).
+pub struct CustomHtml {
+    pub html: Arc<[u8]>,
+    pub version: Option<String>,
+}
 
 pub struct AppState {
     pub token: String,
@@ -59,6 +99,8 @@ pub struct AppState {
     pub cfg: Mutex<StoredConfig>,
     /// Kunci agar update/apply & rollback tidak berjalan bersamaan.
     pub update_lock: Mutex<()>,
+    /// Cache index.html kustom (v1.76) — lihat `read_custom`.
+    custom_cache: Mutex<Option<CustomCache>>,
     #[cfg(windows)]
     pub proxy: Mutex<Option<LoopProxy>>,
 }
@@ -83,6 +125,7 @@ impl AppState {
             roots: Mutex::new(roots),
             cfg: Mutex::new(cfg),
             update_lock: Mutex::new(()),
+            custom_cache: Mutex::new(None),
             #[cfg(windows)]
             proxy: Mutex::new(None),
         }
@@ -155,25 +198,68 @@ impl AppState {
             .unwrap_or_else(|| "Bli.exe".to_string())
     }
 
-    /// Baca index.html kustom (di sebelah exe) bila ada DAN valid
-    /// (memuat npb-version). None = tidak ada / tidak valid -> pakai bawaan.
-    /// v1.75: versi lama membaca file penuh dua kali (active_html +
-    /// is_custom_active) tiap permintaan versi — kini cukup sekali.
-    pub fn read_custom_html(&self) -> Option<Vec<u8>> {
-        let bytes = std::fs::read(self.custom_html_path()).ok()?;
-        if update::parse_version(&bytes).is_some() {
-            Some(bytes)
-        } else {
-            None
+    /// Baca index.html kustom beserta versinya, dengan CACHE mtime+ukuran
+    /// (v1.76). File hanya dibaca penuh + dipindai npb-version bila waktu
+    /// ubah atau ukurannya berbeda dari cache — dulu dibaca ulang (~733 KB)
+    /// pada setiap permintaan halaman/versi. None = file tidak ada.
+    pub fn read_custom(&self) -> Option<CustomHtml> {
+        let path = self.custom_html_path();
+        let meta = std::fs::metadata(&path).ok()?;
+        let mtime_ns = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let len = meta.len();
+        {
+            let guard = self.custom_cache.lock().unwrap();
+            if let Some(c) = guard.as_ref() {
+                if c.mtime_ns == mtime_ns && c.len == len {
+                    return Some(CustomHtml {
+                        html: c.html.clone(),
+                        version: c.version.clone(),
+                    });
+                }
+            }
         }
+        let bytes = std::fs::read(&path).ok()?;
+        let version = update::parse_version(&bytes);
+        let entry = CustomCache {
+            mtime_ns,
+            len,
+            html: Arc::from(bytes),
+            version: version.clone(),
+        };
+        let out = CustomHtml {
+            html: entry.html.clone(),
+            version,
+        };
+        *self.custom_cache.lock().unwrap() = Some(entry);
+        Some(out)
     }
 
-    /// HTML aktif: index.html di sebelah exe bila valid; kalau tidak ada/tidak
-    /// valid, pakai versi bawaan exe (dekompresi gzip bawaan).
-    pub fn active_html(&self) -> Vec<u8> {
-        match self.read_custom_html() {
-            Some(bytes) => bytes,
-            None => builtin_html(),
+    /// Baca index.html kustom (cache) hanya bila VALID (memuat npb-version).
+    /// None = tidak ada / tidak valid -> pemanggil memakai versi bawaan exe.
+    pub fn read_custom_html(&self) -> Option<Arc<[u8]>> {
+        let c = self.read_custom()?;
+        if c.version.is_none() {
+            return None;
+        }
+        Some(c.html)
+    }
+
+    /// HTML aktif: index.html kustom di sebelah exe bila valid; kalau
+    /// tidak ada/tidak valid, versi bawaan exe (keduanya ter-cache).
+    pub fn active_html(&self) -> Arc<[u8]> {
+        self.read_custom_html().unwrap_or_else(builtin_html)
+    }
+
+    /// Versi HTML aktif (v1.76) — string pendek; tidak menyalin byte html.
+    pub fn active_version(&self) -> String {
+        match self.read_custom().and_then(|c| c.version) {
+            Some(v) => v,
+            None => builtin_version(),
         }
     }
 
@@ -249,5 +335,56 @@ mod tests {
         assert_eq!(t.len(), 32);
         assert!(t.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(t, new_token());
+    }
+
+    #[test]
+    fn test_builtin_html_cache_konsisten() {
+        // cache harus mengembalikan byte identik setiap panggilan (v1.76)
+        let a = builtin_html();
+        let b = builtin_html();
+        assert_eq!(a.len(), b.len());
+        assert!(!a.is_empty());
+        assert_eq!(&a[..64.min(a.len())], &b[..64.min(b.len())]);
+    }
+
+    #[test]
+    fn test_builtin_version_diparse_sekali() {
+        let v = builtin_version();
+        assert!(v.starts_with('v'), "versi bawaan harus v<angka>, dapat: {:?}", v);
+        assert_eq!(v, builtin_version());
+    }
+
+    #[test]
+    fn test_custom_cache_mtime() {
+        let dir = std::env::temp_dir().join(format!("bli-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = AppState::new("t".into(), dir.clone(), dir.join("test-config.json"));
+        // belum ada index.html kustom
+        assert!(state.read_custom().is_none());
+        assert_eq!(state.active_version(), builtin_version());
+        // pasang index kustom valid -> versi aktif ikut kustom
+        std::fs::write(dir.join("index.html"), b"<meta name=\"npb-version\" content=\"v9.1\">x").unwrap();
+        let c1 = state.read_custom().expect("kustom terbaca");
+        assert_eq!(c1.version.as_deref(), Some("v9.1"));
+        assert_eq!(state.active_version(), "v9.1");
+        assert_eq!(state.is_custom_active(), true);
+        // cache: mtime sama -> hasil konsisten tanpa baca ulang
+        let c2 = state.read_custom().expect("kustom dari cache");
+        assert_eq!(c2.version.as_deref(), Some("v9.1"));
+        assert_eq!(c1.html.as_ref(), c2.html.as_ref());
+        // file diganti -> mtime/ukuran berubah -> versi baru terbaca
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::write(dir.join("index.html"), b"<meta name=\"npb-version\" content=\"v9.2\">y").unwrap();
+        assert_eq!(state.active_version(), "v9.2");
+        // file tidak valid (tanpa npb-version) -> kembali ke versi bawaan
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::write(dir.join("index.html"), b"<html>tanpa meta versi</html>").unwrap();
+        assert_eq!(state.active_version(), builtin_version());
+        assert_eq!(state.is_custom_active(), false);
+        // file dihapus -> tetap bawaan
+        std::fs::remove_file(dir.join("index.html")).unwrap();
+        assert!(state.read_custom().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -21,7 +21,7 @@
 //   backup\update-terpasang-<stamp>\  salinan paket pembaruan yang dipasang
 //
 // Nama cadangan memuat stempel waktu di posisi tetap sehingga urutan nama =
-// urutan waktu (dipakai pembatas "10 terbaru" milik halaman web).
+// urutan waktu (dipakai pembatas "3 terbaru" milik halaman web).
 
 use crate::state::AppState;
 use crate::timefmt;
@@ -53,8 +53,15 @@ pub fn parse_version(html: &[u8]) -> Option<String> {
         }
         let hay = &hay[from..];
         let n = needle.len();
+        // v1.76: saring cepat lewat byte pertama sebelum membandingkan
+        // jendela penuh — hemat ~12x perbandingan byte per posisi pada
+        // halaman sebesar 733 KB.
+        let first = needle[0];
         (0..=hay.len() - n)
-            .find(|&i| hay[i..i + n].eq_ignore_ascii_case(needle))
+            .find(|&i| {
+                hay[i].eq_ignore_ascii_case(&first)
+                    && hay[i..i + n].eq_ignore_ascii_case(needle)
+            })
             .map(|i| i + from)
     }
     let hay = html;
@@ -126,22 +133,24 @@ pub struct VersionsInfo {
 }
 
 pub fn versions_info(state: &AppState) -> VersionsInfo {
-    // v1.75: cukup SATU kali baca file kustom (dulu: active_html +
-    // is_custom_active = dua kali baca penuh tiap permintaan).
-    let custom_bytes = state.read_custom_html();
-    let current = match &custom_bytes {
-        Some(b) => parse_version(b),
-        None => parse_version(&crate::state::builtin_html()),
-    }
-    .unwrap_or_default();
-    let custom = custom_bytes.is_some();
-    let builtin = parse_version(&crate::state::builtin_html()).unwrap_or_default();
+    // v1.76: versi aktif & bawaan datang dari cache — file kustom tidak
+    // dibaca penuh dan html bawaan tidak didekompresi sama sekali
+    // (v1.75 masih membaca file kustom sekali + mendekompresi html bawaan
+    // DUA kali pada setiap permintaan).
+    let custom = state.read_custom().filter(|c| c.version.is_some());
+    let current = custom
+        .as_ref()
+        .and_then(|c| c.version.clone())
+        .unwrap_or_else(crate::state::builtin_version);
+    let builtin = crate::state::builtin_version();
 
     let mut backups = Vec::new();
     if let Ok(rd) = std::fs::read_dir(state.backup_dir()) {
         let mut names: Vec<String> = rd
             .filter_map(|e| e.ok())
-            .filter(|e| e.path().is_dir())
+            // v1.76: tipe entri dari daftar direktor — hemat satu syscall
+            // `stat` per item (dulu: e.path().is_dir())
+            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
             .filter_map(|e| e.file_name().to_str().map(|s| s.to_string()))
             .filter(|n| n.starts_with("app-"))
             .collect();
@@ -161,7 +170,7 @@ pub fn versions_info(state: &AppState) -> VersionsInfo {
     VersionsInfo {
         current,
         builtin,
-        custom,
+        custom: custom.is_some(),
         updateDir: state.update_dir().to_string_lossy().to_string(),
         backups,
     }
@@ -277,7 +286,7 @@ pub fn prune_backups(state: &AppState) {
         let mut pkgs: Vec<String> = Vec::new();
         for e in rd.filter_map(|e| e.ok()) {
             let name = e.file_name().to_string_lossy().to_string();
-            if !e.path().is_dir() {
+            if !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 continue;
             }
             if name.starts_with("app-") {
@@ -618,8 +627,8 @@ fn restore_from_backup(state: &AppState, backup_dir: &Path) {
 pub fn apply_update(state: &AppState) -> UpdateResult {
     let _guard = state.update_lock.lock().unwrap();
 
-    let current_html = state.active_html();
-    let current_ver = parse_version(&current_html).unwrap_or_default();
+    // v1.76: hanya butuh angka versi aktif — html aktif tidak dibaca/dikopi
+    let current_ver = state.active_version();
     let mut result = UpdateResult {
         status: "none".into(),
         old_version: current_ver.clone(),
@@ -691,7 +700,7 @@ pub fn apply_update(state: &AppState) -> UpdateResult {
         let install = (|| -> Result<bool, String> {
             let backup_dir = backup_current(state)
                 .map_err(|e| format!("gagal mencadangkan versi lama: {}", e))?;
-            let mut fail = |msg: String| -> String {
+            let fail = |msg: String| -> String {
                 restore_from_backup(state, &backup_dir);
                 msg
             };
@@ -989,7 +998,7 @@ mod tests {
 
     #[test]
     fn test_paket_zip_menyeluruh_dengan_satu_folder_induk() {
-        let (state, dir) = state_for_test("zip1");
+        let (_state, dir) = state_for_test("zip1");
         let zpath = dir.join("paket.zip");
         let idx = html_v("v9.9");
         make_zip(

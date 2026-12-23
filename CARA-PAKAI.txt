@@ -80,7 +80,7 @@ Semua pemasangan otomatis:
   - versi lama dicadangkan MENYELURUH ke backup\app-<waktu>-<versi>\
     (index.html + semua file terpasang + Bli.exe bila pernah diganti)
   - salinan paket disimpan di backup\update-terpasang-<waktu>\
-  - maksimal 10 cadangan terbaru per jenis (sisanya otomatis dihapus)
+  - maksimal 3 cadangan terbaru per jenis (sisanya otomatis dihapus)
   - bila pemasangan gagal di tengah jalan, kondisi otomatis dipulihkan
     dari cadangan (transaksi aman)
 

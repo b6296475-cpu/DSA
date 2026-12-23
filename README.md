@@ -107,6 +107,28 @@ Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadan
 - **Profil build release**: `opt-level = "z"` (paling kecil) — `lto`, `strip`, `codegen-units = 1` sudah aktif sebelumnya.
 - Seluruh 23 uji otomatis lulus; dekompresi gzip diverifikasi **byte-identik** (733.738 byte); alur pembaruan (pasang + cadangan + rollback + pemangkasan `ditolak`) diuji end-to-end tetap berjalan.
 
+### v1.76 — Server jauh lebih cepat (cache pintar) + rilis versi otomatis
+
+Hasil pengukuran nyata (Linux, build release, localhost, median 3 run × 200 permintaan per endpoint):
+
+| Operasi | v1.75 | v1.76 | Lebih cepat |
+| --- | --- | --- | --- |
+| `GET /` (halaman utama 733 KB, bawaan) | 3,57 ms | 1,12 ms | 3,2x |
+| `POST /api/versions` | 5,27 ms | 0,13 ms | ±42x |
+| `POST /api/versions` (index kustom terpasang) | 3,46 ms | 0,37 ms | 9,4x |
+| `POST /api/fs/list` (folder 300 file) | 0,81 ms | 0,55 ms | 1,5x |
+| Alur pembaruan (apply + rollback) | 8,2 ms | 2,8 ms | 2,9x |
+| Endpoint kecil (ping/config/stat/read/write) | 0,11–0,16 ms | 0,12–0,17 ms | setara |
+
+- **Cache dekompresi html bawaan**: `index.html` tertanam (733 KB) dulu didekompresi ulang pada SETIAP `GET /` dan DUA kali pada SETIAP `/api/versions`; kini didekompresi sekali per jalannya aplikasi lalu dijaga di memori (±0,7 MB RAM — sepele dibanding memori WebView2).
+- **Cache `index.html` kustom berbasis mtime**: versi terpasang hanya dibaca ulang bila waktu ubah/ukurannya berubah; pemasangan/rollback pembaruan otomatis membatalkan cache karena file diganti.
+- **`/api/versions` tanpa dekompresi**: versi bawaan diparse SEKALI saat pertama dibutuhkan — endpoint cek versi/pembaruan kini sama cepatnya dengan `ping`.
+- **`parse_version` jalur cepat**: penyaringan byte pertama sebelum membandingkan jendela penuh.
+- **`fs/list` & daftar cadangan hemat syscall**: tipe entri dibaca dari entri daftar direktor (tidak lagi satu `stat` ekstra per file).
+- **Rilis versi otomatis di CI**: langkah "naikkan versi web" yang dulu sekali-jalan (v1.74→v1.75, harus diulang manual tiap rilis) diganti sinkronisasi generik — `npb-version` di `assets/index.html` otomatis mengikuti `version` di `Cargo.toml` pada setiap build. `Cargo.toml` kini sumber tunggal nomor versi (1.0.0 → 1.76.0).
+- **Perbaikan lain**: `CARA-PAKAI.txt` (cadangan 10 → 3, sesuai kode), uji skrip kini versi-dinamis (tidak terkunci angka v1.71), peringatan kompilasi dibersihkan, file sisa repo dibuang (`push-log.txt`, `Bli-perbaikan-push-github.zip`).
+- **Uji**: 26 uji unit + 51 uji integrasi API + 30 uji pembaruan menyeluruh = 107 lulus; type-check penuh target `x86_64-pc-windows-msvc` lulus (target yang sama dipakai CI).
+
 ---
 
 ## Struktur proyek
@@ -128,7 +150,7 @@ Bli/
 │   └── timefmt.rs         format waktu tanpa dependensi
 ├── build-windows.bat      skrip build satu klik (di Windows)
 ├── push-ke-github.bat     unggah kode sumber ke repositori GitHub Anda
-├── test-api.sh            50 uji integrasi API (butuh Rust di Linux/macOS/WSL)
+├── test-api.sh            51 uji integrasi API (butuh Rust di Linux/macOS/WSL)
 ├── test-update.sh         30 uji alur pembaruan menyeluruh
 └── .github/workflows/     build otomatis Bli.exe di GitHub Actions
 ```
@@ -161,11 +183,11 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 ## Pengujian
 
 Tiga lapis uji otomatis (semua lulus):
-- **23 uji unit** (`cargo test`) — parsing versi, validasi jalur, pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ).
-- **50 uji integrasi API** (`test-api.sh`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html.
+- **26 uji unit** (`cargo test`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ).
+- **51 uji integrasi API** (`test-api.sh`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html.
 - **30 uji pembaruan menyeluruh** (`test-update.sh`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (hash exe asli kembali identik), pembersihan versi bawaan.
 
-Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-gnu` dan berhasil dibangun silang (cross-compile) ke `Bli.exe`.
+Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc` (dipakai CI) dan `x86_64-pc-windows-gnu`.
 
 ## Lisensi
 

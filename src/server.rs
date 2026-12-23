@@ -81,10 +81,12 @@ fn route(state: &AppState, method: &str, raw_url: &str, token: &str, body: &[u8]
     match (method, path.as_str()) {
         // halaman utama — HTML aktif (versi terpasang / bawaan exe)
         ("GET", "/") | ("GET", "/index.html") | ("GET", "/index.htm") => {
+            // v1.76: html aktif dari cache (bawaan/kustom) — satu salin kecil
+            // untuk jawaban, tanpa dekompresi/baca ulang per permintaan.
             let html = state.active_html();
             Reply::Raw {
                 status: 200,
-                data: html,
+                data: html.to_vec(),
                 content_type: "text/html; charset=utf-8".into(),
                 headers: vec![("Cache-Control".into(), "no-store".into())],
             }
@@ -193,7 +195,7 @@ fn serve_static(state: &AppState, path: &str) -> Reply {
     if !has_ext {
         return Reply::Raw {
             status: 200,
-            data: state.active_html(),
+            data: state.active_html().to_vec(),
             content_type: "text/html; charset=utf-8".into(),
             headers: vec![("Cache-Control".into(), "no-store".into())],
         };

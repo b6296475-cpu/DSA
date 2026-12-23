@@ -15,22 +15,28 @@ jobs:
       - name: Ambil kode
         uses: actions/checkout@v4
 
-      # v1.75 (langkah SEKALI JALAN): naikkan versi web di assets/index.html
-      # v1.74 -> v1.75 SEBELUM build, supaya exe baru menanam html versi
-      # baru (terkompresi gzip oleh build.rs) dan dist/VERSION.txt ikut
-      # menyatakan 1.75. Aman: bila meta versi sudah bukan v1.74 (misal
-      # sudah dinaikkan manual), file dibiarkan apa adanya.
-      - name: Naikkan versi web ke v1.75 (sekali)
+      # v1.76: sinkronkan versi web (npb-version) di assets/index.html dengan
+      # `version` di Cargo.toml SEBELUM build — berjalan otomatis pada SETIAP
+      # rilis. (v1.75: langkah ini sekali-jalan khusus v1.74 -> v1.75, sehingga
+      # setiap versi baru harus dinaikkan manual — kini tidak lagi.)
+      - name: Sinkronkan versi web dengan Cargo.toml
         shell: pwsh
         run: |
+          $cargoToml = Get-Content -Raw Cargo.toml
+          if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
+            Write-Error "version di Cargo.toml tidak ditemukan"; exit 1
+          }
+          $cargoVer = $Matches[1]
+          $webVer = 'v' + (($cargoVer -split '\.')[0..1] -join '.')
+          Write-Host "Cargo.toml $cargoVer -> versi web $webVer"
           $p = 'assets/index.html'
           $h = Get-Content -Raw $p
-          if ($h -match 'name="npb-version" content="v1\.74"') {
-            $h = $h -replace 'name="npb-version" content="v1\.74"', 'name="npb-version" content="v1.75"'
-            Set-Content -NoNewline -Path $p -Value $h -Encoding utf8NoBOM
-            Write-Host "Versi web dinaikkan ke v1.75"
+          $new = $h -replace '(?i)(name\s*=\s*["'']npb-version["'']\s+content\s*=\s*["''])v[0-9]+(\.[0-9]+)?(["''])', ('${1}' + $webVer + '${3}')
+          if ($new -ne $h) {
+            Set-Content -NoNewline -Path $p -Value $new -Encoding utf8NoBOM
+            Write-Host "Versi web disinkronkan ke $webVer"
           } else {
-            Write-Host "Meta versi bukan v1.74 — assets/index.html dibiarkan apa adanya"
+            Write-Host "Versi web sudah $webVer - tidak ada perubahan"
           }
 
       - name: Pasang Rust (stable)

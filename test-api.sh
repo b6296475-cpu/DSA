@@ -117,7 +117,10 @@ rg -q 'uji coba log' "$APPDIR/error-log.txt" && ok "error-log.txt terisi" || bad
 
 echo "== 11. versions (belum ada pembaruan) =="
 R=$(jpost versions '{}')
-echo "$R" | rg -q '"current":"v1\.[0-9]+"' && echo "$R" | rg -q '"builtin":"v1\.[0-9]+"' && echo "$R" | rg -q '"custom":false' && echo "$R" | rg -q '"updateDir"' && ok "versions = $(echo $R | head -c 120)..." || bad "versions = $R"
+echo "$R" | rg -q '"current":"v[0-9.]+"' && echo "$R" | rg -q '"builtin":"v[0-9.]+"' && echo "$R" | rg -q '"custom":false' && echo "$R" | rg -q '"updateDir"' && ok "versions = $(echo $R | head -c 120)..." || bad "versions = $R"
+# v1.76: versi bawaan dicatat dinamis — uji tidak lagi terkunci angka versi
+V0=$(echo "$R" | rg -o '"current":"[^"]*"' | head -1 | cut -d'"' -f4)
+[ -n "$V0" ] && ok "versi bawaan aktif tercatat: $V0" || bad "versi bawaan tidak terbaca dari versions"
 
 echo "== 12. update/apply: tidak ada file =="
 R=$(jpost update/apply '{}')
@@ -125,20 +128,20 @@ echo "$R" | rg -q '"status":"none"' && ok "apply tanpa file = $R" || bad "apply 
 
 echo "== 13. update/apply: pasang versi baru (.html) =="
 mkdir -p "$APPDIR/update"
-sed 's/content="v1.71"/content="v1.99"/' /home/z/my-project/upload/index_extracted/index.html > "$APPDIR/update/pembaruan-v1.99.html"
+sed -E 's/(npb-version" content=")v[0-9]+\.[0-9]+/\1v1.99/' assets/index.html > "$APPDIR/update/pembaruan-v1.99.html"
 sleep 1.1
 R=$(jpost update/apply '{}')
-echo "$R" | rg -q '"status":"installed"' && echo "$R" | rg -q '"oldVersion":"v1.71"' && echo "$R" | rg -q '"newVersion":"v1.99"' && ok "apply terpasang = $R" || bad "apply = $R"
+echo "$R" | rg -q '"status":"installed"' && echo "$R" | rg -q "\"oldVersion\":\"$V0\"" && echo "$R" | rg -q '"newVersion":"v1.99"' && ok "apply terpasang = $R" || bad "apply = $R"
 [ -f "$APPDIR/index.html" ] && rg -q 'v1.99' "$APPDIR/index.html" && ok "index.html baru aktif" || bad "index.html baru"
 ls "$APPDIR/backup" | rg -q '^app-' && ok "cadangan app- dibuat" || bad "cadangan app-"
 ls "$APPDIR/backup" | rg -q '^update-terpasang-' && ok "paket update-terpasang- disalin" || bad "paket terpasang"
 [ ! -f "$APPDIR/update/pembaruan-v1.99.html" ] && ok "file pembaruan dikonsumsi" || bad "file pembaruan masih ada"
 curl -s "$BASE/" | rg -q 'v1.99' && ok "halaman tersaji versi baru" || bad "halaman masih versi lama"
 R=$(jpost versions '{}')
-echo "$R" | rg -q '"current":"v1.99"' && echo "$R" | rg -q '"custom":true' && echo "$R" | rg -q '"version":"v1.71"' && ok "versions setelah pasang" || bad "versions setelah pasang = $R"
+echo "$R" | rg -q '"current":"v1.99"' && echo "$R" | rg -q '"custom":true' && echo "$R" | rg -q "\"version\":\"$V0\"" && ok "versions setelah pasang (cadangan lama = $V0)" || bad "versions setelah pasang = $R"
 
 echo "== 14. update/apply: versi sama ditolak =="
-sed 's/content="v1.71"/content="v1.99"/' /home/z/my-project/upload/index_extracted/index.html > "$APPDIR/update/duplikat.html"
+sed -E 's/(npb-version" content=")v[0-9]+\.[0-9]+/\1v1.99/' assets/index.html > "$APPDIR/update/duplikat.html"
 R=$(jpost update/apply '{}')
 echo "$R" | rg -q '"status":"rejected"' && echo "$R" | rg -q 'versi sama' && ok "versi sama ditolak = $R" || bad "versi sama = $R"
 [ -f "$APPDIR/update/ditolak/duplikat.html" ] && ok "file ditolak dipindah ke update/ditolak" || bad "file ditolak hilang"
@@ -147,7 +150,7 @@ echo "== 15. rollback ke bawaan =="
 R=$(jpost rollback '{"name":"__bawaan__"}')
 [ "$R" = "{}" ] && ok "rollback bawaan = $R" || bad "rollback bawaan = $R"
 R=$(jpost versions '{}')
-echo "$R" | rg -q '"current":"v1.71"' && echo "$R" | rg -q '"custom":false' && ok "kembali ke versi bawaan" || bad "versions setelah rollback = $R"
+echo "$R" | rg -q "\"current\":\"$V0\"" && echo "$R" | rg -q '"custom":false' && ok "kembali ke versi bawaan ($V0)" || bad "versions setelah rollback = $R"
 
 echo "== 16. rollback ke cadangan bernama =="
 NAME=$(ls "$APPDIR/backup" | rg '^app-' | tail -1)
@@ -162,18 +165,18 @@ R=$(jpost restart '{}')
 [ "$R" = "{}" ] && ok "restart = $R" || bad "restart = $R"
 rg -q 'restart' "$APPDIR/error-log.txt" && ok "restart tercatat di log" || bad "log restart"
 
-echo "== 18. pemangkasan cadangan (install baru memicu prune -> 10 terbaru) =="
+echo "== 18. pemangkasan cadangan (install baru memicu prune -> 3 terbaru) =="
 for i in 1 2 3 4 5 6 7 8 9 10 11; do
   D="$APPDIR/backup/app-2000010$(printf '%02d' $i)-000000-cadangan$i"
   mkdir -p "$D"; cp "$APPDIR/index.html" "$D/index.html"
   printf '{"version":"v0.%d","time":"uji %d"}' $i $i > "$D/meta.json"
 done
 SEBELUM=$(ls "$APPDIR/backup" | rg -c '^app-' || true)
-sed 's/content="v1.71"/content="v2.00"/' /home/z/my-project/upload/index_extracted/index.html > "$APPDIR/update/pembaruan-v2.00.html"
+sed -E 's/(npb-version" content=")v[0-9]+\.[0-9]+/\1v2.00/' assets/index.html > "$APPDIR/update/pembaruan-v2.00.html"
 R=$(jpost update/apply '{}')
 echo "$R" | rg -q '"status":"installed"' && echo "$R" | rg -q '"newVersion":"v2.00"' && ok "pembaruan v2.00 terpasang" || bad "apply v2.00 = $R"
 SESUDAH=$(ls "$APPDIR/backup" | rg -c '^app-' || true)
-if [ "$SESUDAH" = "10" ]; then ok "cadangan dipangkas $SEBELUM -> $SESUDAH (10 terbaru)"; else bad "cadangan: $SEBELUM -> $SESUDAH (harus 10)"; fi
+if [ "$SESUDAH" = "3" ]; then ok "cadangan dipangkas $SEBELUM -> $SESUDAH (3 terbaru, v1.75+)"; else bad "cadangan: $SEBELUM -> $SESUDAH (harus 3)"; fi
 R=$(jpost versions '{}')
 echo "$R" | rg -q '"current":"v2.00"' && ok "versi terakhir aktif" || bad "versi terakhir = $R"
 

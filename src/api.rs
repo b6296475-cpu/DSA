@@ -199,7 +199,13 @@ fn fs_list(state: &AppState, body: &[u8]) -> Reply {
     if let Ok(rd) = std::fs::read_dir(&full) {
         for e in rd.filter_map(|e| e.ok()) {
             let name = e.file_name().to_string_lossy().to_string();
-            let kind = if e.path().is_dir() { "directory" } else { "file" };
+            // v1.76: tipe dari entri daftar direktor — hemat satu syscall
+            // `stat` per file (dulu: e.path().is_dir() per entri)
+            let is_dir = e
+                .file_type()
+                .map(|t| t.is_dir())
+                .unwrap_or_else(|_| e.path().is_dir());
+            let kind = if is_dir { "directory" } else { "file" };
             names.push((name, kind));
         }
     }

@@ -25,6 +25,16 @@ sleep 1.2
 TOKEN=$(rg -o 'token : ([0-9a-f]+)' -r '$1' "$TESTDIR/server.log" | head -1)
 if [ -z "$TOKEN" ]; then echo "FATAL: server tidak jalan"; cat "$TESTDIR/server.log"; kill $SRV; exit 1; fi
 
+# v1.76: versi bawaan exe dicatat dinamis (uji tidak lagi terkunci v1.71)
+V0=""
+for i in 1 2 3 4 5; do
+  V0=$(curl -s -X POST "$BASE/api/versions" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" -d '{}' | rg -o '"builtin":"[^"]*"' | head -1 | cut -d'"' -f4)
+  [ -n "$V0" ] && break
+  sleep 0.5
+done
+[ -n "$V0" ] || { echo "FATAL: versi bawaan tidak terbaca"; kill $SRV; exit 1; }
+echo "versi bawaan exe: $V0"
+
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "  ok   - $1"; }
 bad() { FAIL=$((FAIL+1)); echo "  GAGAL- $1"; }
@@ -111,7 +121,7 @@ R=$(jpost rollback '{"name":"__bawaan__"}')
 [ ! -f "$APPDIR/aset/app.js" ] && ok "aset dibersihkan" || bad "aset masih ada"
 [ ! -f "$APPDIR/installed-files.json" ] && ok "manifest dibersihkan" || bad "manifest masih ada"
 V=$(jpost versions '{}' | rg -o '"current":"[^"]*"' | head -1)
-echo "$V" | rg -q 'v1.71' && ok "versi bawaan v1.71 aktif" || bad "versi: $V"
+[ "$V" = "\"current\":\"$V0\"" ] && ok "versi bawaan $V0 aktif" || bad "versi: $V (harusnya bawaan $V0)"
 curl -s "$BASE/" | rg -q 'npb-version' && ok "halaman bawaan tersaji" || bad "halaman bawaan gagal"
 
 kill $SRV 2>/dev/null; wait $SRV 2>/dev/null
