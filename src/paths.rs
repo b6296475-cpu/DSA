@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 /// Kesalahan API: status HTTP + kode (dipakai JS sebagai `e.name`) + pesan.
+#[derive(Debug)]
 pub struct ApiError {
     pub status: u16,
     pub code: &'static str,

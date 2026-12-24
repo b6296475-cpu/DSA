@@ -67,6 +67,15 @@ pub fn builtin_version() -> String {
 pub struct StoredConfig {
     #[serde(default)]
     pub folder: String,
+    /// v1.83: token bot Telegram untuk OTP persetujuan pembaruan (kosong =
+    /// fitur OTP nonaktif). Tersimpan permanen di config.json (default
+    /// Windows: %LOCALAPPDATA%\Bli\config.json) — bila token hilang/rotasi,
+    /// sunting file itu saat aplikasi tertutup.
+    #[serde(default)]
+    pub otp_bot_token: String,
+    /// v1.83: chat id Telegram tujuan OTP (mis. "123456789" atau "-100…").
+    #[serde(default)]
+    pub otp_chat_id: String,
 }
 
 /// Tipe proxy event-loop (hanya Windows; dipakai dialog folder & fokus jendela).
@@ -104,6 +113,8 @@ pub struct AppState {
     pub cfg: Mutex<StoredConfig>,
     /// Kunci agar update/apply & rollback tidak berjalan bersamaan.
     pub update_lock: Mutex<()>,
+    /// v1.83: OTP persetujuan pembaruan (satu kode aktif, berlaku 5 menit).
+    pub otp: Mutex<crate::otp::OtpStore>,
     /// Cache index.html kustom (v1.76) — lihat `read_custom`.
     custom_cache: Mutex<Option<CustomCache>>,
     #[cfg(windows)]
@@ -130,6 +141,7 @@ impl AppState {
             roots: Mutex::new(roots),
             cfg: Mutex::new(cfg),
             update_lock: Mutex::new(()),
+            otp: Mutex::new(crate::otp::OtpStore::new()),
             custom_cache: Mutex::new(None),
             #[cfg(windows)]
             proxy: Mutex::new(None),
@@ -201,6 +213,24 @@ impl AppState {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "Bli.exe".to_string())
+    }
+
+    /// v1.83: apakah fitur OTP persetujuan pembaruan AKTIF (token bot dan
+    /// chat id Telegram keduanya terisi di config.json).
+    pub fn otp_enabled(&self) -> bool {
+        let c = self.cfg.lock().unwrap();
+        !c.otp_bot_token.trim().is_empty() && !c.otp_chat_id.trim().is_empty()
+    }
+
+    /// v1.83: simpan konfigurasi OTP Telegram (token bot + chat id).
+    /// Kosong-kosong = nonaktifkan. Tersimpan permanen di config.json.
+    pub fn set_otp_config(&self, bot_token: &str, chat_id: &str) {
+        {
+            let mut c = self.cfg.lock().unwrap();
+            c.otp_bot_token = bot_token.trim().to_string();
+            c.otp_chat_id = chat_id.trim().to_string();
+        }
+        self.save_config();
     }
 
     /// Baca index.html kustom beserta versinya, dengan CACHE mtime+ukuran

@@ -1,6 +1,6 @@
 [package]
 name = "bli"
-version = "1.82.0"
+version = "1.83.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
@@ -17,6 +17,9 @@ flate2 = "1"
 percent-encoding = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 getrandom = "0.3"
+# v1.83: kirim OTP persetujuan pembaruan ke Telegram Bot API lewat HTTPS
+# (ureq = klien HTTP sinkron ringan, TLS rustls — cocok dengan gaya tiny_http).
+ureq = { version = "2", default-features = false, features = ["tls"] }
 
 [target.'cfg(windows)'.dependencies]
 tao = "0.38"

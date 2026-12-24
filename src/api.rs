@@ -4,6 +4,8 @@
 //        /api/fs/stat, /api/fs/list, /api/fs/read, /api/fs/mkdir,
 //        /api/fs/touch, /api/fs/remove
 //   PUT  /api/fs/write?root=&path=  (isi = bytes mentah)
+//   v1.83: POST /api/otp/status, /api/otp/config, /api/otp/request,
+//        /api/otp/test — OTP Telegram untuk persetujuan pembaruan.
 // Semua endpoint (kecuali ping & focus) dicek token X-NPB-Token.
 
 use crate::paths::{io_err, sanitize_rel_path, ApiError};
@@ -82,10 +84,11 @@ pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body:
             let v = update::versions_info(state);
             Reply::ok_json(serde_json::to_value(v).unwrap_or(json!({})))
         }
-        ("POST", "/api/update/apply") => {
-            let r = update::apply_update(state);
-            Reply::ok_json(serde_json::to_value(r).unwrap_or(json!({})))
-        }
+        ("POST", "/api/update/apply") => api_update_apply(state, body),
+        ("POST", "/api/otp/status") => api_otp_status(state),
+        ("POST", "/api/otp/config") => api_otp_config(state, body),
+        ("POST", "/api/otp/request") => api_otp_request(state, body),
+        ("POST", "/api/otp/test") => api_otp_test(state),
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
         ("POST", "/api/convert/line00") => api_convert_line00(state, body),
@@ -389,6 +392,234 @@ fn api_log(state: &AppState, body: &[u8]) -> Reply {
     };
     state.log_line(&b.level, &b.msg);
     Reply::ok_json(json!({}))
+}
+
+/// POST /api/update/apply — pasang pembaruan dari folder update\.
+/// v1.83: bila fitur OTP Telegram AKTIF, isi permintaan wajib memuat
+/// {"otp":"<6 digit>"} yang sah (dikirim ke Telegram pemilik aplikasi
+/// lewat /api/otp/request). Tanpa OTP sah => 403, pembaruan TIDAK
+/// dipasang — operator/user tidak bisa memperbarui aplikasi tanpa
+/// persetujuan pemilik lewat Telegram. Bila OTP belum dikonfigurasi,
+/// perilaku lama berlaku (kompatibel exe/halaman versi sebelumnya).
+fn api_update_apply(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct ApplyBody {
+        #[serde(default)]
+        otp: String,
+    }
+    let b: ApplyBody = parse_body(body).unwrap_or_default();
+    if state.otp_enabled() {
+        let now = crate::timefmt::now_ms();
+        match state.otp.lock().unwrap().verify(b.otp.trim(), now) {
+            Ok(()) => state.log_line(
+                "info",
+                "OTP pembaruan TERVERIFIKASI — pemasangan disetujui lewat Telegram",
+            ),
+            Err(e) => {
+                state.log_line(
+                    "warn",
+                    &format!("Pemasangan pembaruan DITOLAK: OTP tidak sah ({})", e.code),
+                );
+                return err_reply(&e);
+            }
+        }
+    }
+    let r = update::apply_update(state);
+    Reply::ok_json(serde_json::to_value(r).unwrap_or(json!({})))
+}
+
+/// POST /api/otp/status — keadaan fitur OTP (untuk tampilan menu AKUN).
+/// Token bot TIDAK pernah dibalas utuh — hanya versi tertutupnya.
+fn api_otp_status(state: &AppState) -> Reply {
+    let cfg = state.cfg.lock().unwrap().clone();
+    let enabled = !cfg.otp_bot_token.trim().is_empty() && !cfg.otp_chat_id.trim().is_empty();
+    let sisa = state.otp.lock().unwrap().pending(crate::timefmt::now_ms());
+    Reply::ok_json(json!({
+        "enabled": enabled,
+        "botTokenMasked": crate::otp::mask_token(&cfg.otp_bot_token),
+        "chatId": cfg.otp_chat_id,
+        "pending": sisa.is_some(),
+        "secondsLeft": sisa.unwrap_or(0),
+        "ttlSeconds": crate::otp::OTP_TTL_MS / 1000,
+    }))
+}
+
+/// Baca angka u64 dari variabel lingkungan (fallback ke bawaan) — dipakai
+/// pengaturan jeda anti-spam OTP khusus uji otomatis CI.
+fn env_u64(nama: &str, bawaan: u64) -> u64 {
+    std::env::var(nama).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(bawaan)
+}
+
+/// POST /api/otp/config {botToken, chatId, otp?} — simpan / nonaktifkan
+/// konfigurasi OTP Telegram. Bila OTP SUDAH aktif, SETIAP perubahan
+/// (termasuk menonaktifkan) wajib disertai OTP sah — operator tidak bisa
+/// mematikan proteksi diam-diam. Pengaturan pertama kali bebas (belum ada
+/// yang dilindungi). Pemulihan darurat bila Telegram/OTP terkunci: sunting
+/// config.json saat aplikasi tertutup.
+fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct CfgBody {
+        #[serde(default, rename = "botToken")]
+        bot_token: String,
+        #[serde(default, rename = "chatId")]
+        chat_id: String,
+        #[serde(default)]
+        otp: String,
+    }
+    let b: CfgBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let tok = b.bot_token.trim().to_string();
+    let chat = b.chat_id.trim().to_string();
+    let aktif = !tok.is_empty() && !chat.is_empty();
+    if !aktif && !(tok.is_empty() && chat.is_empty()) {
+        return err_reply(&ApiError::bad_request(
+            "Token bot dan chat id Telegram harus keduanya terisi (mengaktifkan OTP) atau keduanya kosong (menonaktifkan).",
+        ));
+    }
+    if aktif && !tok.contains(':') {
+        return err_reply(&ApiError::bad_request(
+            "Token bot Telegram tidak valid — bentuknya <angka>:<huruf-angka>, salin utuh dari @BotFather.",
+        ));
+    }
+    // proteksi: mengubah konfigurasi yang SUDAH aktif butuh persetujuan OTP
+    if state.otp_enabled() {
+        let now = crate::timefmt::now_ms();
+        if let Err(e) = state.otp.lock().unwrap().verify(b.otp.trim(), now) {
+            state.log_line(
+                "warn",
+                &format!("Perubahan konfigurasi OTP DITOLAK: OTP tidak sah ({})", e.code),
+            );
+            return err_reply(&e);
+        }
+    }
+    state.set_otp_config(&tok, &chat);
+    state.log_line(
+        "info",
+        if aktif {
+            "Konfigurasi OTP Telegram disimpan — pembaruan kini wajib disetujui lewat OTP Telegram"
+        } else {
+            "Konfigurasi OTP Telegram DINONAKTIFKAN — pembaruan tidak lagi meminta OTP"
+        },
+    );
+    Reply::ok_json(json!({
+        "enabled": aktif,
+        "botTokenMasked": crate::otp::mask_token(&tok),
+        "chatId": chat,
+    }))
+}
+
+/// POST /api/otp/request {user?, fromVersion?, toVersion?} — terbitkan OTP
+/// dan kirim ke Telegram PEMILIK aplikasi. Jeda anti-spam 30 detik; OTP
+/// berlaku 5 menit, sekali pakai, maks 5 percobaan salah. Bila pengiriman
+/// Telegram gagal, OTP DIBATALKAN (tidak ada kode yang dianggap terkirim).
+fn api_otp_request(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct ReqBody {
+        #[serde(default)]
+        user: String,
+        #[serde(default, rename = "fromVersion")]
+        from_version: String,
+        #[serde(default, rename = "toVersion")]
+        to_version: String,
+    }
+    let b: ReqBody = parse_body(body).unwrap_or_default();
+    let (tok, chat) = {
+        let cfg = state.cfg.lock().unwrap().clone();
+        (
+            cfg.otp_bot_token.trim().to_string(),
+            cfg.otp_chat_id.trim().to_string(),
+        )
+    };
+    if tok.is_empty() || chat.is_empty() {
+        return err_reply(&ApiError::bad_request(
+            "OTP Telegram belum dikonfigurasi — admin membuka menu AKUN (UPDATE+OTP) dan mengisi token bot + chat id terlebih dulu.",
+        ));
+    }
+    let now = crate::timefmt::now_ms();
+    let interval = env_u64("BLI_OTP_TEST_INTERVAL_MS", crate::otp::OTP_MIN_INTERVAL_MS);
+    // mode uji otomatis (CI): kode deterministik, tanpa jaringan Telegram.
+    let kode_uji = std::env::var("BLI_OTP_TEST_CODE")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let kode = if let Some(k) = kode_uji.clone() { k } else { crate::otp::generate_code() };
+    if let Err(e) = state.otp.lock().unwrap().issue_dengan_kode(kode.clone(), now, interval) {
+        return err_reply(&e);
+    }
+    if kode_uji.is_some() {
+        state
+            .log_line("info", "OTP terbit (MODE UJI otomatis — tidak dikirim ke Telegram)");
+        return Reply::ok_json(json!({
+            "ok": true,
+            "via": "test",
+            "sentTo": chat,
+            "expiresInSeconds": crate::otp::OTP_TTL_MS / 1000,
+        }));
+    }
+    let pesan = crate::otp::otp_message(&kode, &b.user, &b.from_version, &b.to_version);
+    match crate::otp::send_telegram(&tok, &chat, &pesan) {
+        Ok(()) => {
+            let pemohon = if b.user.is_empty() { "?" } else { &b.user };
+            state.log_line(
+                "info",
+                &format!("OTP pembaruan dikirim ke Telegram chat {} (permintaan oleh {})", chat, pemohon),
+            );
+            Reply::ok_json(json!({
+                "ok": true,
+                "via": "telegram",
+                "sentTo": chat,
+                "expiresInSeconds": crate::otp::OTP_TTL_MS / 1000,
+            }))
+        }
+        Err(e) => {
+            state.otp.lock().unwrap().clear();
+            state.log_line("error", &format!("Gagal kirim OTP ke Telegram: {}", e));
+            err_reply(&ApiError {
+                status: 502,
+                code: "OtpSendFailed",
+                message: format!(
+                    "OTP gagal terkirim ke Telegram: {}. Periksa token bot / chat id / koneksi internet.",
+                    e
+                ),
+            })
+        }
+    }
+}
+
+/// POST /api/otp/test — kirim pesan uji ke chat Telegram tujuan (memastikan
+/// token bot & chat id benar SEBELUM berpegang padanya untuk persetujuan
+/// pembaruan). Tidak menerbitkan OTP.
+fn api_otp_test(state: &AppState) -> Reply {
+    let (tok, chat) = {
+        let cfg = state.cfg.lock().unwrap().clone();
+        (
+            cfg.otp_bot_token.trim().to_string(),
+            cfg.otp_chat_id.trim().to_string(),
+        )
+    };
+    if tok.is_empty() || chat.is_empty() {
+        return err_reply(&ApiError::bad_request(
+            "Isi lalu simpan token bot + chat id Telegram dulu.",
+        ));
+    }
+    let pesan = "Tes koneksi OTP \u{2014} Bli (NPB NYELL): pengaturan Telegram BENAR. \
+                 Kode OTP persetujuan pembaruan akan dikirim ke chat ini.";
+    match crate::otp::send_telegram(&tok, &chat, pesan) {
+        Ok(()) => {
+            state.log_line("info", "Uji kirim Telegram OTP BERHASIL");
+            Reply::ok_json(json!({ "ok": true }))
+        }
+        Err(e) => {
+            state.log_line("error", &format!("Uji kirim Telegram OTP gagal: {}", e));
+            err_reply(&ApiError {
+                status: 502,
+                code: "OtpSendFailed",
+                message: e,
+            })
+        }
+    }
 }
 
 fn api_rollback(state: &AppState, body: &[u8]) -> Reply {

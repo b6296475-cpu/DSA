@@ -12,6 +12,7 @@ pub mod dpddup;
 pub mod expdate;
 pub mod convert;
 pub mod frontend;
+pub mod otp;
 pub mod perubahan;
 pub mod paths;
 pub mod server;

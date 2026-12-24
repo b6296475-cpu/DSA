@@ -98,6 +98,19 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
+### v1.83 — OTP Telegram untuk persetujuan pembaruan + tombol UPDATE+OTP di menu AKUN
+
+Pembaruan versi aplikasi kini **wajib disetujui pemilik lewat kode OTP yang dikirim ke Telegram** — user/operator tidak bisa mengubah aplikasi tanpa persetujuan itu (permintaan: *"jika ada update, minta OTP, OTP masuk ke Telegram saya, dan sesudah approve aplikasi otomatis mengupdate aplikasinya sendiri"*).
+
+- **Alur lengkap**: ada pembaruan (repo GitHub / folder `update\`) → klik update → panel **MINTA OTP** → kode 6 digit masuk ke Telegram pemilik (berlaku 5 menit, sekali pakai) → masukkan kode → host memverifikasi → aplikasi **mengunduh, memasang, dan mulai ulang OTOMATIS** (tanpa konfirmasi tambahan).
+- **Gerbang di HOST (bukan sekadar tampilan)**: selama OTP aktif, `POST /api/update/apply` tanpa kode sah ditolak **403** — operator tidak bisa memasang pembaruan bagaimanapun caranya.
+- **Endpoint baru**: `POST /api/otp/status` (keadaan), `POST /api/otp/config` (simpan/ubah/nonaktif token bot + chat id — **mengubah konfigurasi yang sudah aktif juga wajib OTP**, operator tidak bisa mematikan proteksi diam-diam), `POST /api/otp/request` (terbit & kirim OTP; jeda anti-spam 30 detik; batal otomatis setelah 5 percobaan salah), `POST /api/otp/test` (uji kirim pesan).
+- **Menu AKUN**: tombol baru **UPDATE+OTP** (untuk semua yang sudah login) membuka jendela versi yang kini memuat bagian **Persetujuan OTP Telegram** — admin mengisi token bot (dari @BotFather) + chat id (dari @userinfobot); pengaturan hanya dapat diubah admin. Tombol **PENGGUNA** tetap khusus admin — pembedaan user (Operator) vs admin tetap tegas: peran selalu dibaca dari data akun, bukan dari sesi.
+- **Modul baru `src/otp.rs`**: OtpStore (sekali pakai, kedaluwarsa 5 menit, batal setelah 5 salah, jeda anti-spam, perbandingan kode konstan-waktu), klien Bot API Telegram (`ureq` + rustls), pesan OTP memuat pemohon + versi lama → baru. Token bot **tidak pernah** dibalas utuh oleh API (hanya versi tertutup).
+- **Rollback tetap tanpa OTP** — jalur pemulihan darurat bila pembaruan bermasalah. Bila Telegram/token rusak hingga terkunci, konfigurasi dapat disunting manual di `%LOCALAPPDATA%\Bli\config.json` saat aplikasi tertutup.
+- **Kompatibel mundur**: selama OTP belum dikonfigurasi, perilaku lama berlaku persis sama — pembaruan dari versi sebelumnya ke v1.83 tidak terhalang (OTP diaktifkan SETELAH v1.83 terpasang).
+- **Uji**: 76 unit + 2 uji alur OTP (status, konfigurasi terlindungi OTP, gerbang `apply` 403, sekali-pakai, anti-spam, rollback bebas) + seluruh uji API/pembaruan/jembatan lulus tanpa perubahan; golden-vector tetap konsisten.
+
 ### v1.82 — Frontend web kini bersumber dari Rust (src/frontend.rs) — statistik bahasa repo didominasi Rust
 
 Menyempurnakan v1.81 (seluruh alat sudah Rust), **file terakhir yang bukan Rust — `assets/index.html` (751 KB) — kini hidup sebagai konstanta Rust** `frontend::INDEX_HTML` di `src/frontend.rs`. Repo menjadi murni berbahasa Rust dan statistik bahasa GitHub tidak lagi didominasi HTML (sebelumnya HTML ~59%, kini Rust mayoritas mutlak — target 50%+ terlampaui jauh):
@@ -272,7 +285,8 @@ Bli/
 | `POST /api/fs/read` | baca file (+ header `X-Mtime`) |
 | `PUT /api/fs/write?root=&path=` | tulis file (isi mentah) |
 | `POST /api/fs/mkdir`, `/api/fs/touch`, `/api/fs/remove` | buat folder/file, hapus |
-| `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh |
+| `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh (apply wajib OTP bila aktif, v1.83) |
+| `POST /api/otp/status`, `/api/otp/config`, `/api/otp/request`, `/api/otp/test` | OTP Telegram persetujuan pembaruan (v1.83) |
 | `POST /api/restart` | mulai ulang aplikasi |
 | `POST /api/log` | catat ke `error-log.txt` |
 | `POST /api/convert/line00` | mesin CONVERT LINE00 native (v1.77) |
@@ -284,11 +298,12 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 
 ## Pengujian
 
-Empat lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (curl/python3/node tidak dibutuhkan lagi, v1.81):
-- **64 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro) termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
+Lima lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (curl/python3/node tidak dibutuhkan lagi, v1.81):
+- **76 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), serta v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, pembatalan 5 salah, jeda anti-spam, mask token) — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
 - **99 uji integrasi API** (`cargo test --test api`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk mesin native v1.77–v1.80: line00, perubahan, kkso, dpddup, expdate).
 - **31 uji pembaruan menyeluruh** (`cargo test --test update_flow`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (host exe kembali identik), pembersihan versi bawaan.
 - **12 uji jembatan host** (`cargo test --test bridge_host`) — kontrak jembatan native vs golden (hasil identik, log, replay progress, fallback 404 host-lama, penerusan error mesin).
+- **24 uji alur OTP** (`cargo test --test otp_flow`, v1.83) — status, konfigurasi pertama bebas lalu terlindungi-OTP, gerbang `update/apply` (403 tanpa/salah kode), kode sekali pakai, jeda anti-spam 429, pemasangan dengan kode sah, rollback tetap bebas, nonaktifkan dengan kode sah.
 - **Verifikasi golden-vector** (`cargo run --bin gen-golden`) — 21 skenario (input, log, statistik, CSV & XLSX byte-per-byte) dibandingkan dengan fixture; dijalankan CI Linux sebelum `cargo test`.
 
 Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc` (dipakai CI) dan `x86_64-pc-windows-gnu`.
