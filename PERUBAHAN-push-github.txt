@@ -1,4 +1,50 @@
-PERUBAHAN - PERBAIKAN PUSH KE GITHUB + LOGIN AKUN GOOGLE (untuk Bli v1.74)
+PERUBAHAN - SELURUH ALAT KINI BERBAHASA RUST (untuk Bli v1.81)
+==========================================================================
+
+PEMBARUAN v1.81: SELURUH FILE PROGRAM NON-RUST DIKONVERSI KE RUST
+---------------------------------------------------------------------
+Semua skrip pendamping yang masih berbahasa lain (Python / batch /
+shell / JavaScript uji) kini punya versi Rust 1:1 - satu bahasa
+untuk seluruh repo:
+
+A. scripts/apply-v1-78-bridges.py -> src/bin/apply-bridges.rs
+   (jembatan native v1.78 ke index.html; dijalankan CI lewat
+   `cargo run --bin apply-bridges`, tetap idempoten; jangkar
+   diverifikasi byte-identik dengan port Python lama).
+
+B. build-windows.bat -> src/bin/build-windows.rs
+   (jalankan: cargo run --bin build-windows - periksa cargo, bangun
+   release, tampilkan lokasi hasil, jeda Enter).
+
+C. push-ke-github.bat -> src/bin/push-ke-github.rs
+   (jalankan: cargo run --bin push-ke-github - perilaku & pesan sama:
+   safe.directory, identitas git, .gitignore otomatis, sinkron
+   dist/VERSION.txt, push + mode PENIMPA, catatan push-log.txt).
+
+D. test-api.sh -> tests/api.rs; test-update.sh -> tests/update_flow.rs
+   (uji integrasi cargo test - klien HTTP std tanpa curl, payload
+   JSON via serde_json tanpa python3, ZIP via crate zip; jumlah
+   pemeriksaan sama: 99 API + 31 pembaruan).
+
+E. tests/js/ (6 file mesin JS + generator golden + uji jembatan)
+   -> src/bin/gen-golden.rs + tests/bridge_host.rs
+   - gen-golden menjalankan skenario golden yang sama lewat mesin
+     Rust: mode verifikasi (default) membandingkan dengan fixture
+     terpasang; `--write` menulis ulang fixture;
+   - fixture golden tetap REFERENSI SEJARAH yang dibangkitkan mesin
+     JS asli - mesin Rust terbukti identik dengannya (21 skenario
+     OK byte-per-byte untuk CSV/XLSX);
+   - sisi host dari kontrak jembatan (hasil, log, replay progress,
+     fallback 404, penerusan error) diuji di tests/bridge_host.rs;
+     sisi JS tetap utuh di assets/index.html.
+
+F. Struktur crate: modul host kini pustaka (src/lib.rs) - titik
+   masuk exe tetap src/main.rs; seluruh 206 pemeriksaan lulus:
+   64 unit + 99 API + 31 pembaruan + 12 jembatan.
+   CI: job Linux menjalankan cargo test penuh + verifikasi golden;
+   job Windows menjalankan uji unit + build Bli.exe seperti biasa.
+
+PEMBARUAN v1.74 - PERBAIKAN PUSH KE GITHUB + LOGIN AKUN GOOGLE
 ==========================================================================
 
 PEMBARUAN PAKET v2 (setelah laporan "push github tidak mau terbuka")

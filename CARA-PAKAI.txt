@@ -24,8 +24,8 @@ CARA PAKAI APLIKASI BLI
 PEMBARUAN OTOMATIS DARI REPO GITHUB (v1.74 — CARA PALING MUDAH)
 ---------------------------------------------------------------
 Bila kode aplikasi di-push ke repo GitHub (jalankan
-push-ke-github.bat sekali), GitHub Actions otomatis membangun dan
-menaruh paket pembaruan di dalam repo (folder dist/).
+cargo run --bin push-ke-github sekali), GitHub Actions otomatis
+membangun dan menaruh paket pembaruan di dalam repo (folder dist/).
 
 Di aplikasi, untuk mengambil pembaruan LANGSUNG dari repo GitHub:
   1. klik tombol NPB NYELL (pojok kanan atas)
@@ -44,8 +44,8 @@ sudah selesai minimal satu kali (membuat dist/VERSION.txt +
 dist/Bli-update.zip otomatis).
 
 Setelah itu, setiap kali Anda mengunggah kode baru (git push atau
-push-ke-github.bat), paket pembaruan baru dibuat otomatis - cukup
-klik CEK PEMBARUAN GITHUB di aplikasi untuk mengambilnya.
+cargo run --bin push-ke-github), paket pembaruan baru dibuat otomatis -
+cukup klik CEK PEMBARUAN GITHUB di aplikasi untuk mengambilnya.
 
 PEMBARUAN MANUAL MENYELURUH (dari index.html sampai file host)
 ---------------------------------------------------------------

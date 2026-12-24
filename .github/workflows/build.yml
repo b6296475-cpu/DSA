@@ -9,57 +9,48 @@ permissions:
   contents: write
 
 jobs:
+  # v1.81: seluruh alat uji kini Rust — uji penuh (unit + golden-vector +
+  # API + pembaruan + jembatan host) berjalan di Linux; kecepatan tinggi
+  # dan tidak butuh Node/Python/curl lagi.
+  uji-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      - name: Pasang Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Verifikasi golden-vector dari mesin Rust
+        run: cargo run --bin gen-golden
+
+      - name: Uji lengkap (unit + API + pembaruan + jembatan)
+        run: cargo test
+
   build-windows:
     runs-on: windows-latest
     steps:
       - name: Ambil kode
         uses: actions/checkout@v4
 
-      # v1.78: regenerasi golden-vector dari MESIN JS ASLI (tests/js/*-core.js)
-      # SEBELUM build. gen-golden.js deterministik: hasilnya byte-exact
-      # dibanding fixtures yang benar, jadi bila repo masih menyimpan versi
-      # lama/rusak (transkripsi), CI mengoreksinya otomatis di sini.
-      - name: Siapkan Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
+      - name: Pasang Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Regenerasi golden-vector dari mesin JS
-        run: |
-          node tests/js/gen-golden.js
-          node tests/js/gen-golden-perubahan.js
-
-      - name: Komit golden-vector hasil regenerasi
-        shell: pwsh
-        run: |
-          git config user.name  "bli-build"
-          git config user.email "bli-build@users.noreply.github.com"
-          git add tests/fixtures/golden-kkso.json tests/fixtures/golden-dpddup.json tests/fixtures/golden-expdate.json tests/fixtures/golden-perubahan.json
-          if (git diff --cached --quiet) {
-            Write-Host "golden-vector sudah benar - tidak ada yang dikomit"
-          } else {
-            git commit -m "ci: regenerasi golden-vector dari mesin JS [ci skip]"
-            git push
-            Write-Host "golden-vector dikomit ulang ke repo"
-          }
-
-      # v1.78: terapkan jembatan native v1.78 (KKSO / DPD DOUBLE / EXPDATE)
-      # ke assets/index.html SEBELUM build - index.html terlalu besar untuk
-      # diedit lewat antarmuka web GitHub, jadi CI yang menumpangkan
-      # jembatan (idempoten; skrip memeriksa jangkar lalu menulis).
-      # index.html berjembatan ikut dikomit balik pada langkah "Komit dist/".
-      - name: Siapkan Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-
+      # v1.81: jembatan native v1.78 diterapkan oleh port Rust
+      # (src/bin/apply-bridges.rs — idempoten, jangkar terverifikasi).
+      # index.html terlalu besar untuk diedit lewat antarmuka web GitHub.
       - name: Terapkan jembatan native v1.78 ke index.html
-        run: python scripts/apply-v1-78-bridges.py
+        run: cargo run --bin apply-bridges
+
+      # v1.78: golden-vector kini REFERENSI BEKU yang dibangkitkan mesin JS
+      # asli (dan terbukti identik dengan mesin Rust). Uji paritas mesin
+      # dijalankan di job Linux; di sini cukup uji unit mesin cepat.
+      - name: Uji unit mesin (golden-vector)
+        run: cargo test --lib
 
       # v1.76: sinkronkan versi web (npb-version) di assets/index.html dengan
       # `version` di Cargo.toml SEBELUM build — berjalan otomatis pada SETIAP
-      # rilis. (v1.75: langkah ini sekali-jalan khusus v1.74 -> v1.75, sehingga
-      # setiap versi baru harus dinaikkan manual — kini tidak lagi.)
+      # rilis. Cargo.toml sumber tunggal nomor versi.
       - name: Sinkronkan versi web dengan Cargo.toml
         shell: pwsh
         run: |
@@ -79,9 +70,6 @@ jobs:
           } else {
             Write-Host "Versi web sudah $webVer - tidak ada perubahan"
           }
-
-      - name: Pasang Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
 
       - name: Build (release, x86_64-pc-windows-msvc)
         run: cargo build --release --target x86_64-pc-windows-msvc

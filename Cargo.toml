@@ -1,6 +1,6 @@
 [package]
 name = "bli"
-version = "1.80.0"
+version = "1.81.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]

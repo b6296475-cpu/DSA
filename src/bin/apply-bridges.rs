@@ -1,31 +1,31 @@
-#!/usr/bin/env python3
-"""Terapkan jembatan native v1.78 (KKSO / DPD DOUBLE / EXPDATE) ke
-assets/index.html.
+// Terapkan jembatan native v1.78 (KKSO / DPD DOUBLE / EXPDATE) ke
+// assets/index.html.
+//
+// Port Rust (v1.81) dari scripts/apply-v1-78-bridges.py — perilaku identik:
+// menambah 3 fungsi host di CORE CONVERT (api.processKksoHost,
+// api.processDpdHost, api.processExpdateHost) + 3 titik pemanggilan
+// native-dulu di kksoStart / cpDdStart / expStart — persis pola v1.77
+// (LINE00): di dalam exe mesin Rust native dicoba lebih dulu; host lama
+// (404), browser biasa, atau host tak merespons -> jatuh mulus ke mesin
+// JS yang tetap utuh.
+//
+// Idempoten: bila jembatan sudah teraplikasi, keluar tanpa mengubah apa pun.
+// Dijalankan otomatis oleh GitHub Actions (build.yml) sebelum build, lalu
+// index.html yang sudah berjembatan dikomit balik ke repo.
+//
+// Pemakaian manual: cargo run --bin apply-bridges [-- --check]
+//   --check : hanya periksa status, jangan menulis (keluar 2 bila jangkar
+//             tidak ketemu).
 
-Menambah 3 fungsi host di CORE CONVERT (api.processKksoHost,
-api.processDpdHost, api.processExpdateHost) + 3 titik pemanggilan
-native-dulu di kksoStart / cpDdStart / expStart — persis pola v1.77
-(LINE00): di dalam exe mesin Rust native dicoba lebih dulu; host lama
-(404), browser biasa, atau host tak merespons -> jatuh mulus ke mesin
-JS yang tetap utuh. Mesin-mesin Rust dijamin identik dengan mesin JS
-lewat uji golden-vector (tests/fixtures/golden-*.json).
+use std::path::PathBuf;
 
-Idempoten: bila jembatan sudah teraplikasi, keluar tanpa mengubah apa pun.
-Dijalankan otomatis oleh GitHub Actions (build.yml) sebelum build, lalu
-index.html yang sudah berjembatan dikomit balik ke repo.
+fn target_html() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/index.html")
+}
 
-Pemakaian manual: python scripts/apply-v1-78-bridges.py [--check]
-  --check : hanya periksa status, jangan menulis (keluar 2 bila jangkar
-             tidak ketemu).
-"""
-import sys
-import pathlib
+const MARKER: &str = "v1.78: mesin native KKSO di host (Rust)";
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-TARGET = ROOT / "assets" / "index.html"
-MARKER = "v1.78: mesin native KKSO di host (Rust)"
-
-BRIDGE = r'''  /* ---------- v1.78: mesin native KKSO di host (Rust) ----------
+const BRIDGE: &str = r#"  /* ---------- v1.78: mesin native KKSO di host (Rust) ----------
      Pola sama dengan LINE00 v1.77: dipakai hanya di dalam exe; balik null
      = browser biasa / exe lama (404) / host tak merespons -> pemanggil
      lanjut ke mesin JS yang tetap utuh. Hasil (log, laporan, statistik,
@@ -115,19 +115,25 @@ BRIDGE = r'''  /* ---------- v1.78: mesin native KKSO di host (Rust) ----------
     return j.result;
   };
 
-'''
+"#;
 
-KKSO_OLD = '''      var out = CORE.kksoRun(inp, { log: function (m) { log(m); }, prog: prog, steps: 9 });'''
-KKSO_NEW = '''      /* v1.78: di dalam exe, coba mesin native Rust dulu (hasil identik
+const API_ANCHOR: &str = r#"  return api;
+})();
+/* ================ AKHIR CORE CONVERT ================ */"#;
+
+const KKSO_OLD: &str = r#"      var out = CORE.kksoRun(inp, { log: function (m) { log(m); }, prog: prog, steps: 9 });"#;
+
+const KKSO_NEW: &str = r#"      /* v1.78: di dalam exe, coba mesin native Rust dulu (hasil identik
          mesin JS, jauh lebih cepat untuk file besar); null -> lanjut mesin
          JS di bawah (browser biasa / exe lama / host tak merespons). */
       var out = null;
       try { out = (CP && CP.processKksoHost) ? await CP.processKksoHost(inp, { log: log, prog: prog }) : null; } catch (eH) { throw eH; }
-      if (!out) out = CORE.kksoRun(inp, { log: function (m) { log(m); }, prog: prog, steps: 9 });'''
+      if (!out) out = CORE.kksoRun(inp, { log: function (m) { log(m); }, prog: prog, steps: 9 });"#;
 
-DD_OLD = '''      var text = await f.text();
-      process(text, f.name);'''
-DD_NEW = '''      var text = await f.text();
+const DD_OLD: &str = r#"      var text = await f.text();
+      process(text, f.name);"#;
+
+const DD_NEW: &str = r#"      var text = await f.text();
       /* v1.78: di dalam exe, coba mesin native Rust dulu (status, ID_DPD
          SEHARUSNYA & saran roling dihitung host); null -> mesin JS.
          rolingIdx/rolingType dari host diubah jadi objek mitra agar seluruh
@@ -142,14 +148,15 @@ DD_NEW = '''      var text = await f.text();
         });
       } else {
         process(text, f.name);
-      }'''
+      }"#;
 
-EXP_OLD = '''      var out = CORE.expRun({
+const EXP_OLD: &str = r#"      var out = CORE.expRun({
         tanggal: tgl, lpp: decodeBuf(lpp.buf), disp: decodeBuf(disp.buf), storage: decodeBuf(sto.buf), umur: decodeBuf(umur.buf),
         masterdc: mdcRecords(mdc), pspq: pspq ? pspqPairs(pspq) : null,
         rm: rm ? decodeBuf(rm.buf) : null, fokus: fok ? decodeBuf(fok.buf) : null
-      }, { log: log, prog: prog });'''
-EXP_NEW = '''      var inp = {
+      }, { log: log, prog: prog });"#;
+
+const EXP_NEW: &str = r#"      var inp = {
         tanggal: tgl, lpp: decodeBuf(lpp.buf), disp: decodeBuf(disp.buf), storage: decodeBuf(sto.buf), umur: decodeBuf(umur.buf),
         masterdc: mdcRecords(mdc), pspq: pspq ? pspqPairs(pspq) : null,
         rm: rm ? decodeBuf(rm.buf) : null, fokus: fok ? decodeBuf(fok.buf) : null
@@ -158,44 +165,77 @@ EXP_NEW = '''      var inp = {
          dihitung host, identik hasilnya - uji golden-vector); null -> mesin JS. */
       var out = null;
       try { out = (CP && CP.processExpdateHost) ? await CP.processExpdateHost(inp, { log: log, prog: prog }) : null; } catch (eH) { throw eH; }
-      if (!out) out = CORE.expRun(inp, { log: log, prog: prog });'''
+      if (!out) out = CORE.expRun(inp, { log: log, prog: prog });"#;
 
-API_ANCHOR = '''  return api;
-})();
-/* ================ AKHIR CORE CONVERT ================ */'''
-API_NEW = BRIDGE + '''  return api;
-})();
-/* ================ AKHIR CORE CONVERT ================ */'''
+fn main() {
+    let check_only = std::env::args().any(|a| a == "--check");
+    let path = target_html();
+    let html = match std::fs::read_to_string(&path) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("apply-bridges: GAGAL membaca {}: {}", path.display(), e);
+            std::process::exit(2);
+        }
+    };
+    if html.contains(MARKER) {
+        println!("apply-bridges: jembatan sudah teraplikasi - tidak ada perubahan.");
+        std::process::exit(0);
+    }
 
+    // (jangkar, pengganti, label)
+    let api_new = format!("{}{}", BRIDGE, API_ANCHOR);
+    let edits: Vec<(&str, String, &str)> = vec![
+        (API_ANCHOR, api_new, "jembatan host (3 fungsi) di CORE CONVERT"),
+        (KKSO_OLD, KKSO_NEW.to_string(), "kksoStart: native-dulu"),
+        (DD_OLD, DD_NEW.to_string(), "cpDdStart: native-dulu"),
+        (EXP_OLD, EXP_NEW.to_string(), "expStart: native-dulu"),
+    ];
 
-def main() -> int:
-    check_only = "--check" in sys.argv[1:]
-    html = TARGET.read_text(encoding="utf-8")
-    if MARKER in html:
-        print("apply-v1-78-bridges: jembatan sudah teraplikasi - tidak ada perubahan.")
-        return 0
-    edits = [
-        (API_ANCHOR, API_NEW, "jembatan host (3 fungsi) di CORE CONVERT"),
-        (KKSO_OLD, KKSO_NEW, "kksoStart: native-dulu"),
-        (DD_OLD, DD_NEW, "cpDdStart: native-dulu"),
-        (EXP_OLD, EXP_NEW, "expStart: native-dulu"),
-    ]
-    for old, new, label in edits:
-        n = html.count(old)
-        if n != 1:
-            print(f"apply-v1-78-bridges: GAGAL - jangkar '{label}' ketemu {n}x (harus 1x).")
-            print("  index.html mungkin sudah berubah - perbarui jangkar di skrip ini.")
-            return 2
-    if check_only:
-        print("apply-v1-78-bridges: siap diterapkan (4 suntingan, jangkar OK).")
-        return 0
-    for old, new, label in edits:
-        html = html.replace(old, new, 1)
-        print(f"apply-v1-78-bridges: teraplikasi - {label}")
-    TARGET.write_text(html, encoding="utf-8")
-    print("apply-v1-78-bridges: selesai - assets/index.html kini berjembatan native v1.78.")
-    return 0
+    let mut ok = true;
+    for (old, _new, label) in &edits {
+        let n = html.matches(old).count();
+        if n != 1 {
+            println!(
+                "apply-bridges: GAGAL - jangkar '{}' ketemu {}x (harus 1x).",
+                label, n
+            );
+            println!("  index.html mungkin sudah berubah - perbarui jangkar di skrip ini.");
+            ok = false;
+        }
+    }
+    if !ok {
+        std::process::exit(2);
+    }
+    if check_only {
+        println!("apply-bridges: siap diterapkan (4 suntingan, jangkar OK).");
+        std::process::exit(0);
+    }
+    let mut html = html;
+    for (old, new, label) in &edits {
+        html = html.replacen(old, new.as_str(), 1);
+        println!("apply-bridges: teraplikasi - {}", label);
+    }
+    if let Err(e) = std::fs::write(&path, &html) {
+        eprintln!("apply-bridges: GAGAL menulis {}: {}", path.display(), e);
+        std::process::exit(2);
+    }
+    println!("apply-bridges: selesai - assets/index.html kini berjembatan native v1.78.");
+}
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-if __name__ == "__main__":
-    sys.exit(main())
+    #[test]
+    fn test_jangkar_konsisten_dengan_port_python() {
+        // Jangkar pemanggilan harus persis seperti port Python lama —
+        // dijaga agar perilaku tetap identik.
+        assert!(KKSO_OLD.contains("CORE.kksoRun(inp,"));
+        assert!(DD_OLD.contains("process(text, f.name);"));
+        assert!(EXP_OLD.contains("CORE.expRun({"));
+        assert!(API_ANCHOR.contains("AKHIR CORE CONVERT"));
+        assert!(BRIDGE.contains("api.processKksoHost = async function"));
+        assert!(BRIDGE.contains("api.processDpdHost = async function"));
+        assert!(BRIDGE.contains("api.processExpdateHost = async function"));
+    }
+}

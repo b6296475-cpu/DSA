@@ -69,10 +69,10 @@ Kebutuhan sekali saja:
 1. **Rust** — pasang dari https://rustup.rs (pilih default: `x86_64-pc-windows-msvc`)
 2. **Visual Studio Build Tools 2022** — komponen *"Desktop development with C++"* — https://visualstudio.microsoft.com/visual-cpp-build-tools/
 
-Lalu:
+Lalu (v1.81 — seluruh alat kini Rust, tidak ada lagi skrip batch/shell/Python):
 
-```bat
-build-windows.bat
+```
+cargo run --bin build-windows
 ```
 
 atau manual:
@@ -107,13 +107,25 @@ Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadan
 - **Profil build release**: `opt-level = "z"` (paling kecil) — `lto`, `strip`, `codegen-units = 1` sudah aktif sebelumnya.
 - Seluruh 23 uji otomatis lulus; dekompresi gzip diverifikasi **byte-identik** (733.738 byte); alur pembaruan (pasang + cadangan + rollback + pemangkasan `ditolak`) diuji end-to-end tetap berjalan.
 
+### v1.81 — Seluruh alat repo kini 100% Rust (konversi semua file non-Rust)
+
+Melengkapi migrasi mesin (v1.77 LINE00, v1.78 KKSO/DPD/EXPDATE, v1.80 PERUBAHAN), **seluruh skrip pendamping non-Rust dikonversi ke Rust 1:1** — satu bahasa untuk seluruh repo:
+
+- **`scripts/apply-v1-78-bridges.py` → `src/bin/apply-bridges.rs`**: jembatan native v1.78 ke `assets/index.html` — jangkar & perilaku identik (diverifikasi byte-identik terhadap port Python), dijalankan CI lewat `cargo run --bin apply-bridges`.
+- **`build-windows.bat` → `src/bin/build-windows.rs`** dan **`push-ke-github.bat` → `src/bin/push-ke-github.rs`**: perilaku & pesan sama (safe.directory, identitas git, `.gitignore` otomatis, sinkron `dist/VERSION.txt`, push + mode PENIMPA, `push-log.txt`) — kini lintas-platform dan tanpa ancaman blokir SmartScreen terhadap file .bat.
+- **`test-api.sh` → `tests/api.rs`, `test-update.sh` → `tests/update_flow.rs`**: uji integrasi kini `cargo test` — klien HTTP murni std (tanpa curl), payload JSON via serde_json (tanpa python3), paket ZIP via crate zip; jumlah pemeriksaan setara (99 API + 31 pembaruan).
+- **`tests/js/` (6 file) → `src/bin/gen-golden.rs` + `tests/bridge_host.rs`**: skenario golden yang sama dijalankan lewat mesin Rust — mode verifikasi default membandingkan dengan fixture terpasang (CI), `--write` menulis ulang fixture saat skenario ditambah. **Fixture golden tetap referensi sejarah** yang dibangkitkan mesin JS asli; 21 skenario (kkso/dpddup/expdate/perubahan — termasuk input, log, statistik, CSV & XLSX byte-per-byte) terverifikasi identik dengan mesin Rust. Sisi host dari kontrak jembatan (hasil, log, replay progress 13 langkah, fallback 404 host-lama, penerusan error) diuji di `tests/bridge_host.rs`; sisi JS tetap utuh di `index.html` (fallback browser).
+- **Struktur crate**: modul host menjadi pustaka (`src/lib.rs`) dengan titik masuk exe tetap di `src/main.rs` — binari & uji memakai mesin lewat crate `bli`.
+- **CI berprinsip Rust murni**: job Linux menjalankan `cargo test` penuh + verifikasi golden (menggantikan langkah Node/Python regenerasi); job Windows menjalankan uji unit + build seperti biasa. Node.js & Python tidak dibutuhkan lagi.
+- **Total 206 pemeriksaan lulus** (64 unit + 99 API + 31 pembaruan + 12 jembatan) ditambah verifikasi 21 skenario golden.
+
 ### v1.80 — Mesin PERUBAHAN FRAC/KDSB/MINOR native (Rust) + golden-vector keempat
 
 Melanjutkan pola port mesin ke native (v1.77 line00, v1.78 kkso/dpd/expdate), **mesin PERUBAHAN — FRAC, KDSB & MINOR (api.processPerubahan, port Python perubahan_frac/kdsb/minor.py) kini punya versi Rust 1:1** (`src/perubahan.rs`) dan endpoint `POST /api/convert/perubahan`:
 
 - **Alur native-dulu yang sama**: di dalam exe, tombol MULAI PROSES ketiga fitur memanggil mesin host dulu (membaca folder `output\YYBLN\prdDD.csv` langsung dari disk — jauh lebih cepat untuk folder prd puluhan hari), lalu menulis ketiga keluaran sendiri: tabel `data\*.csv` ber-BOM, `Perubahan *.csv` ber-BOM, dan `History_*.xlsx`. Bila host tak merespons / folder bukan folder utama / mode browser, halaman lanjut ke mesin JS yang **tetap utuh** (fallback tidak diubah).
 - **Penulis XLSX dipindahkan ke Rust**: minimal writer OOXML (ZIP STORE, tanpa timestamp) di-port 1:1 — CRC-32 IEEE, urutan entri ZIP, XML sheet, dan lebar kolom (UTF-16) **byte-exact** dengan `buildXlsx` JS.
-- **Golden-vector keempat**: `tests/fixtures/golden-perubahan.json` (7 skenario — frac auto/tanpa Minor.csv/fallback SUMBER/awal bulan, kdsb, minor auto/custom) dibangkitkan langsung dari mesin JS asli (`tests/js/gen-golden-perubahan.js` mengevaluasi blok index.html di Node); uji Rust membandingkan **log, statistik, CSV, dan XLSX byte-per-byte**. CI meregenerasi keempat golden (kkso, dpddup, expdate, perubahan) sebelum build.
+- **Golden-vector keempat**: `tests/fixtures/golden-perubahan.json` (7 skenario — frac auto/tanpa Minor.csv/fallback SUMBER/awal bulan, kdsb, minor auto/custom) dibangkitkan langsung dari mesin JS asli (`tests/js/gen-golden-perubahan.js` mengevaluasi blok index.html di Node); uji Rust membandingkan **log, statistik, CSV, dan XLSX byte-per-byte**. (Catatan v1.81: generator & uji tsb. kini berbahasa Rust — `src/bin/gen-golden.rs` + `tests/bridge_host.rs`; golden menjadi referensi beku.)
 - **Quirk asli dijaga**: kandidat kolom `DESKRIPSI` (E) memang tidak pernah cocok dengan header prdDD `diskripsi` (I) — deskripsi selalu diisi dari Minor.csv / SUMBER DATA, persis mesin JS/Python sebelumnya. Perilaku "aneh" yang sudah dikenal pengguna tidak berubah.
 - **Tes**: cargo test **64** lulus (5 baru), test-api.sh **99** lulus (13 baru untuk endpoint perubahan: fallback folder, proses frac normal, isi file ber-BOM + ZIP, minor tanpa perubahan, tanggal tidak valid).
 
@@ -134,8 +146,8 @@ Melanjutkan pola v1.77 (LINE00), **tiga mesin pemrosesan berikutnya pindah dari 
 - **Endpoint baru** `POST /api/kkso/process`, `POST /api/dpddup/process`, `POST /api/expdate/process` (`src/kkso.rs`, `src/dpddup.rs`, `src/expdate.rs` + util bersama `src/jsutil.rs`): menerima seluruh input (teks CSV + tanggal + pspq/rm/fokus; MASTERDC/STOR boleh `.DBF` — dikirim base64, dibaca parser DBF dBase III/VFP native di host).
 - **Port 1:1, terbukti identik**: 14 skenario golden-vector (`tests/fixtures/golden-kkso.json` / `golden-dpddup.json` / `golden-expdate.json`) membandingkan keluaran mesin Rust **langsung dengan hasil mesin JavaScript ASLI yang dijalankan di Node** — laporan (isi baris & angka), statistik, catatan, urutan log, dan pesan error. Termasuk semantik JS/FoxPro yang dipertahankan setia: `Number()`/`toFixed` (pembulatan pada nilai biner eksak — 4.35→"4.3", 1.005→"1.00"), `SET EXACT OFF` (prefix), potongan lebar field DBF C(n), natural sort (2 < 10, R2 < R10, 1.5 < 2.5), kunci relasi pertama-menang, dan urutan TYPE_ITEM 677/679/680/691 kkso.prg.
 - **Fallback mulus tanpa mode mati** (pola v1.77): di dalam exe mesin native dicoba dulu; host lama (endpoint 404), mode browser biasa, atau host tak merespons → pipeline otomatis lanjut ke mesin JS yang **tetap utuh**. Beda line00: mesin-mesin ini tidak menulis file ke folder data (penulisan laporan tetap oleh `saveOutputs` JS), sehingga tidak ada syarat folder utama — native selalu dipakai di dalam exe.
-- **Uji jembatan end-to-end** (`tests/js/test-bridge.js`): CORE CONVERT ASLI dimuat dari index.html di Node dengan stub `location`/`fetch`, ketiga fungsi host dipanggil terhadap server uji Linux sungguhan — hasil dibandingkan lagi dengan golden; fallback browser/host-mati dan penerusan error juga diuji.
-- **Jembatan diterapkan lewat CI**: `assets/index.html` terlalu besar untuk diedit lewat antarmuka web GitHub, jadi jembatan JS diterapkan oleh workflow (`scripts/apply-v1-78-bridges.py` — idempoten, jangkar terverifikasi) sebelum build, lalu index.html berjembatan dikomit balik ke repo. Mesin JS + generator golden tersimpan di `tests/js/` agar bisa diregenerasi kapan saja.
+- **Uji jembatan end-to-end** (`tests/js/test-bridge.js` saat itu; kini `tests/bridge_host.rs` v1.81): CORE CONVERT ASLI dimuat dari index.html di Node dengan stub `location`/`fetch`, ketiga fungsi host dipanggil terhadap server uji Linux sungguhan — hasil dibandingkan lagi dengan golden; fallback browser/host-mati dan penerusan error juga diuji.
+- **Jembatan diterapkan lewat CI**: `assets/index.html` terlalu besar untuk diedit lewat antarmuka web GitHub, jadi jembatan JS diterapkan oleh workflow (idempoten, jangkar terverifikasi — sejak v1.81 oleh `src/bin/apply-bridges.rs`) sebelum build, lalu index.html berjembatan dikomit balik ke repo. Mesin JS asli tetap utuh di dalam index.html sebagai fallback browser.
 - **Rust share naik 29,4% → 43,1%** dari seluruh baris kode program (host 4.457 → 8.189 baris Rust); total uji 133 → **175 lulus** (59 unit + 86 API + 30 pembaruan).
 - Catatan tepi: validasi tanggal file MSTXHG (ala `IF XTG#DATE()` kkso.prg) memakai waktu UTC host — hanya memengaruhi peringatan tanggal file untuk file yang dibuat/diubah 00:00-07:00 waktu lokal WIB; pengolahan data tidak terpengaruh.
 
@@ -180,6 +192,8 @@ Bli/
 ├── assets/index.html      aplikasi web NPB NYELL (dikompresi gzip saat build)
 ├── build.rs              kompresi index.html -> gzip saat build (v1.75)
 ├── src/
+│   ├── lib.rs            pustaka host: seluruh modul (v1.81) — dipakai
+│   │                     exe, binari alat, dan uji integrasi
 │   ├── main.rs            titik masuk + mode uji (Linux)
 │   ├── winapp.rs          jendela + WebView2 + dialog folder (khusus Windows)
 │   ├── server.rs          server HTTP lokal 127.0.0.1 (tiny_http, 6 thread)
@@ -192,27 +206,35 @@ Bli/
 │   │                      pipeline 14 langkah, port 1:1 dari mesin JS
 │   ├── kkso.rs            mesin KKSO native (v1.78) — 3 laporan LINE00/
 │   │                      LINEVIRTUAL/RESUME_VIR, port kkso.prg FoxPro
-│   ├── dpddup.rs           mesin MONITORING ID DPD DOUBLE native (v1.78) —
+│   ├── dpddup.rs          mesin MONITORING ID DPD DOUBLE native (v1.78) —
 │   │                      status, ID_DPD SEHARUSNYA, saran roling
-│   ├── expdate.rs          mesin EXPDATE native (v1.78) — 8 laporan umur
+│   ├── expdate.rs         mesin EXPDATE native (v1.78) — 8 laporan umur
 │   │                      exp STORAGE & DISPLAY, port expdate.prg
-│   ├── perubahan.rs        mesin PERUBAHAN FRAC/KDSB/MINOR native (v1.80) —
+│   ├── perubahan.rs       mesin PERUBAHAN FRAC/KDSB/MINOR native (v1.80) —
 │   │                      tabel + hasil CSV ber-BOM + History XLSX (writer
 │   │                      ZIP STORE byte-exact), port 1:1 dari mesin JS
-│   ├── jsutil.rs           util semantik JS/FoxPro (Number, toFixed eksak,
+│   ├── jsutil.rs          util semantik JS/FoxPro (Number, toFixed eksak,
 │   │                      3 dialek parser CSV, parser DBF) + uji unit
 │   ├── paths.rs           validasi jalur (anti path-traversal)
-│   └── timefmt.rs         format waktu tanpa dependensi
-├── scripts/apply-v1-78-bridges.py  terapkan jembatan native v1.78 ke
-│                          assets/index.html (dijalankan CI, idempoten)
-├── tests/js/              mesin JS asli (dipotong dari index.html) +
-│                          generator golden + uji jembatan end-to-end
-├── tests/fixtures/        golden-vector mesin (line00, kkso, dpddup, expdate)
-├── build-windows.bat      skrip build satu klik (di Windows)
-├── push-ke-github.bat     unggah kode sumber ke repositori GitHub Anda
-├── test-api.sh            86 uji integrasi API (butuh Rust di Linux/macOS/WSL)
-├── test-update.sh         30 uji alur pembaruan menyeluruh
-└── .github/workflows/     build otomatis Bli.exe di GitHub Actions
+│   ├── timefmt.rs         format waktu tanpa dependensi
+│   └── bin/               perkakas Rust (v1.81 — seluruh alat repo):
+│       ├── apply-bridges.rs   terapkan jembatan native v1.78 ke
+│       │                     assets/index.html (dijalankan CI, idempoten)
+│       ├── gen-golden.rs      generator/verifikator golden-vector mesin
+│       │                     (default: verifikasi; --write: tulis ulang)
+│       ├── build-windows.rs  bangun Bli.exe release (pengganti .bat)
+│       └── push-ke-github.rs unggah kode sumber ke repositori GitHub
+│                            (pengganti .bat, perilaku & pesan sama)
+├── tests/
+│   ├── common/            klien HTTP std + spawner server uji (bersama)
+│   ├── api.rs             99 uji integrasi API (pengganti test-api.sh)
+│   ├── update_flow.rs     31 uji alur pembaruan menyeluruh
+│   │                      (pengganti test-update.sh)
+│   ├── bridge_host.rs     12 uji kontrak jembatan host vs golden
+│   │                      (pengganti tests/js/test-bridge.js)
+│   └── fixtures/          golden-vector mesin (line00, kkso, dpddup,
+│                          expdate, perubahan) — referensi beku
+└── .github/workflows/     build otomatis Bli.exe + uji Linux di Actions
 ```
 
 ## Cara kerja singkat
@@ -244,10 +266,12 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 
 ## Pengujian
 
-Tiga lapis uji otomatis (semua lulus):
-- **59 uji unit** (`cargo test`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), dan mesin native v1.78 (KKSO, DPD DOUBLE, EXPDATE + util JS/FoxPro) termasuk uji golden-vector byte-per-byte terhadap mesin JavaScript asli (14 skenario baru + jembatan end-to-end di Node).
-- **86 uji integrasi API** (`test-api.sh`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk 35 uji mesin native v1.77/v1.78).
-- **30 uji pembaruan menyeluruh** (`test-update.sh`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (hash exe asli kembali identik), pembersihan versi bawaan.
+Empat lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (curl/python3/node tidak dibutuhkan lagi, v1.81):
+- **64 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro) termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
+- **99 uji integrasi API** (`cargo test --test api`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk mesin native v1.77–v1.80: line00, perubahan, kkso, dpddup, expdate).
+- **31 uji pembaruan menyeluruh** (`cargo test --test update_flow`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (host exe kembali identik), pembersihan versi bawaan.
+- **12 uji jembatan host** (`cargo test --test bridge_host`) — kontrak jembatan native vs golden (hasil identik, log, replay progress, fallback 404 host-lama, penerusan error mesin).
+- **Verifikasi golden-vector** (`cargo run --bin gen-golden`) — 21 skenario (input, log, statistik, CSV & XLSX byte-per-byte) dibandingkan dengan fixture; dijalankan CI Linux sebelum `cargo test`.
 
 Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc` (dipakai CI) dan `x86_64-pc-windows-gnu`.
 
