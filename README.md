@@ -98,15 +98,24 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
-### v1.79 — File upload KKSO & EXPDATE tersimpan sampai di-upload ulang + STORAGE EXPDATE = file STOR dari SUMBER
+### v1.75 — Bli lebih ringan (disk + RAM), tanpa menghilangkan fitur
+
+- **index.html tertanam sebagai gzip**: `build.rs` mengompres `assets/index.html` saat build (733 KB → 243 KB); exe menanam versi terkompresi dan **didekompresi hanya saat dibutuhkan** — isi file tidak berubah sama sekali dan tersaji byte-identik. **Bli.exe menyusut ~490 KB** (1,92 MB → ~1,4 MB), `dist/Bli-update.zip` ikut menyusut ~350 KB, dan **setiap folder backup ikut mengecil** (cadangan memuat exe+html yang lebih kecil).
+- **Cadangan dibatasi 3 terbaru per jenis** (dulu 10 — bisa memakan 30-40 MB). Fitur rollback **tetap utuh**, hanya riwayatnya lebih pendek (3 tingkat ke belakang). Tombol pembersih backup manual di halaman web tetap ada.
+- **`update\ditolak\` dibersihkan otomatis** — hanya 5 file terbaru disimpan (dulu menumpuk tanpa batas).
+- **Hemat RAM host**: `parse_version` bekerja langsung pada byte tanpa menyalin isi halaman (dulu 2 salinan penuh ≈ 1,5 MB per panggilan, dipanggil berulang tiap muat halaman), `index.html` kustom dibaca sekali per permintaan (dulu dua kali), dan data tertanam hanya 243 KB (bukan 733 KB mati) di proses.
+- **Profil build release**: `opt-level = "z"` (paling kecil) — `lto`, `strip`, `codegen-units = 1` sudah aktif sebelumnya.
+- Seluruh 23 uji otomatis lulus; dekompresi gzip diverifikasi **byte-identik** (733.738 byte); alur pembaruan (pasang + cadangan + rollback + pemangkasan `ditolak`) diuji end-to-end tetap berjalan.
+
+### v1.79 — File upload KKSO & EXPDATE tersimpan sampai di-upload ulang + STOR dari SUMBER dipakai sama
 
 Sesuai permintaan *"file-file yang dibutuhkan pada fitur kkso dan expdate dibuat tetap menyimpan file yang pernah diupload sampai upload ulang terkecuali file-file yang mengambil dari sumber data, dan di fitur kkso dan expdate storage itu filenya sama saja seperti file stor yang ada di sumber data"*:
 
-- **KKSO — VIRTUAL.csv & ITEM00.csv kini tersimpan** di penyimpanan aplikasi (IndexedDB `settings`, kunci `kkso_kksoVir` / `kkso_kksoItm`) **sampai file lain di-upload**: saat fitur dibuka lagi file langsung terpasang kembali, label input menunjukkan `tersimpan <tanggal> (pulih otomatis)`. Dulu keduanya hilang tiap aplikasi ditutup sehingga harus upload ulang setiap sesi.
-- **EXPDATE — input STORAGE kini memakai file STOR dari slot SUMBER** (file yang **sama** dengan KKSO): slot STOR kini menargetkan `kksoStorInput` **dan** `expStoInput`, jadi diisi otomatis saat fitur dibuka / tombol AMBIL DARI SUMBER, dan upload manual di salah satu fitur otomatis masuk slot STOR + diteruskan ke fitur lainnya (aturan v1.58). Satu file stor dari sumber data untuk kedua fitur — KKSO membaca kolom `PRDCD`+`QTY`, EXPDATE membaca lokasi+`PRDCD`+`QTY`+`EXP_DATE`.
-- **Pengecualian sesuai permintaan**: file yang diambil dari sumber data (slot SUMBER) tidak disimpan ulang di tingkat fitur — slot SUMBER sudah permanen (v1.44/v1.58) dan selalu memuat file terbaru; MSTXHG, LPP, DISP, MASTERDC, MINOR & STOR memang sudah tersimpan permanen lewat slot itu (upload langsung di fitur masuk slot + diisi ulang otomatis saat fitur dibuka).
+- **KKSO — VIRTUAL.csv & ITEM00.csv kini tersimpan** di penyimpanan aplikasi (IndexedDB `settings`, kunci `kkso_kksoVir` / `kkso_kksoItm`) **sampai file lain di-upload**: saat fitur dibuka lagi file langsung terpasang kembali, label input menunjukkan `tersimpan <tanggal> (pulih otomatis)`. Dulu keduanya hilang tiap aplikasi ditutup.
+- **EXPDATE — input STORAGE kini memakai file STOR dari slot SUMBER** (file yang **sama** dengan KKSO): slot STOR kini menargetkan `kksoStorInput` **dan** `expStoInput`, jadi diisi otomatis saat fitur dibuka / tombol AMBIL DARI SUMBER, dan upload manual di salah satu fitur otomatis masuk slot STOR + diteruskan ke fitur lainnya. Satu file stor dari sumber data untuk kedua fitur (KKSO membaca kolom `PRDCD`+`QTY`, EXPDATE membaca lokasi+`PRDCD`+`QTY`+`EXP_DATE`).
+- **Pengecualian sesuai permintaan**: file yang diambil dari sumber data (slot SUMBER) tidak disimpan ulang di tingkat fitur — slot SUMBER sudah permanen (v1.44/v1.58) dan selalu memuat file terbaru; MSTXHG, LPP, DISP, MASTERDC, MINOR & STOR memang sudah tersimpan permanen lewat slot itu.
 - **Pesan jelas bila format tak cocok**: file STOR `.DBF` yang dipakai EXPDATE ditolak dengan penjelasan (mesin expdate memerlukan `STORAGE.csv`) alih-alih error samar.
-- Mesin konversi (JS & Rust native) TIDAK berubah — perubahan murni plumbing input di UI; seluruh uji tetap lulus (59 unit Rust, 86 API integrasi, golden-vector deterministik, jembatan end-to-end).
+- Seluruh uji tetap lulus: 59 unit test Rust, 86 test integrasi API end-to-end, test bridge mesin JS vs Rust, dan generator golden-vector tetap deterministik (mesin konversi tidak berubah — perubahan murni plumbing input di UI).
 
 ### v1.78 — Mesin native KKSO, DPD DOUBLE & EXPDATE (Rust): tiga fitur pemrosesan pindah dari JavaScript ke host
 
