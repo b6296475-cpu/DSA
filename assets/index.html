@@ -4680,6 +4680,58 @@ var CP = (function () {
     return { written: written, failed: failed };
   };
 
+  /* ---------- v1.77: mesin native LINE00 di host (Rust) ----------
+     Dipakai bila halaman berjalan di dalam exe dan folder data utama cocok;
+     hasil (log, ringkasan, isi file) identik dengan mesin JS (dijaga uji
+     golden-vector). Balik null = host tak tersedia / exe lama / folder
+     bukan folder utama -> pemanggil lanjut ke mesin JS di bawah. */
+  api.processLine00Host = async function (env) {
+    var q = null;
+    try { q = new URLSearchParams(location.search).get("npb"); } catch (eQ) {}
+    if (!q) return null;
+    var pp = q.split(":"), BASE = "http://127.0.0.1:" + pp[0], TOKEN = pp[1];
+    var h = api._h();
+    if (!h || !api._w(h)) return null;
+    var tgl = env.tanggal;
+    var tanggalS = (tgl.getDate() < 10 ? "0" + tgl.getDate() : "" + tgl.getDate()) + "/" +
+      (tgl.getMonth() + 1 < 10 ? "0" + (tgl.getMonth() + 1) : "" + (tgl.getMonth() + 1)) + "/" + tgl.getFullYear();
+    var body = {
+      minor: { name: env.minor.name, text: env.minor.text },
+      lpp: { name: env.lpp.name, text: env.lpp.text },
+      hrgbeli: { name: env.hrgbeli.name, text: env.hrgbeli.text },
+      pluline00Text: env.pluline00Text || null,
+      ketpluText: env.ketpluText || null,
+      tanggal: tanggalS,
+      folderName: (h && h.name) ? h.name : ""
+    };
+    var r;
+    try {
+      r = await fetch(BASE + "/api/convert/line00", {
+        method: "POST",
+        headers: { "X-NPB-Token": TOKEN, "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+    } catch (eNet) { return null; } /* host tak merespons -> mesin JS */
+    if (r.status === 404) return null; /* exe lama tanpa mesin native */
+    var j = null;
+    try { j = await r.json(); } catch (eJson) {}
+    if (j && j.fallback) return null; /* folder utama beda/tak ada -> mesin JS */
+    var logLines = (j && j.log) ? j.log : [];
+    for (var i = 0; i < logLines.length; i++) {
+      var lineS = String(logLines[i]);
+      env.log(lineS);
+      if (env.progress) {
+        var mSt = /^\[Step (\d+)\/14\]/.exec(lineS);
+        if (mSt) env.progress(parseInt(mSt[1], 10), 14, lineS.replace(/^\[Step \d+\/14\] /, ""));
+      }
+    }
+    if (!r.ok) {
+      var msg = (j && j.error) ? j.error : ("HTTP " + r.status);
+      throw new Error(msg);
+    }
+    return j.result;
+  };
+
   return api;
 })();
 /* ================ AKHIR CORE CONVERT ================ */
@@ -4689,6 +4741,14 @@ var CP = (function () {
 /* ====== PROSES LINE00 (port 1:1 process_line00 v7) ====== */
 CP.processLine00 = async function (env) {
   var api = CP;
+
+  /* v1.77: di dalam exe, coba mesin native Rust dulu (identik hasil,
+     jauh lebih cepat untuk file besar); null -> lanjut mesin JS di bawah
+     (mode browser / exe lama / folder bukan folder utama). */
+  try {
+    var resHost = await api.processLine00Host(env);
+    if (resHost) return resHost;
+  } catch (eHost) { throw eHost; }
   var TOTAL = 14, t0 = Date.now();
   function secs() { return ((Date.now() - t0) / 1000).toFixed(1); }
   function step(n, label) {

@@ -107,6 +107,16 @@ Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadan
 - **Profil build release**: `opt-level = "z"` (paling kecil) — `lto`, `strip`, `codegen-units = 1` sudah aktif sebelumnya.
 - Seluruh 23 uji otomatis lulus; dekompresi gzip diverifikasi **byte-identik** (733.738 byte); alur pembaruan (pasang + cadangan + rollback + pemangkasan `ditolak`) diuji end-to-end tetap berjalan.
 
+### v1.77 — Mesin CONVERT LINE00 native (Rust): pemrosesan berat pindah dari JavaScript ke host
+
+Sejauh ini host Rust hanya menjadi jembatan file; seluruh logika aplikasi berjalan di JavaScript di dalam WebView2. v1.77 memindahkan **pipeline pemrosesan terberat — FITUR CONVERT › PROSES LINE00 (14 langkah, gabung 3 CSV besar + filter + 4 keluaran)** — ke mesin Rust native di dalam host:
+
+- **Endpoint baru `POST /api/convert/line00`** (`src/convert.rs`): menerima teks CSV input + tanggal, menjalankan 14 langkah LINE00 secara native (parse CSV dengan deteksi delimiter `,`/`;`/`tab`/`|`, LEFT JOIN Minor×Lpp×hrgbeli, filter TDKPICK/qty/ptag/pluline00, keterangan ketplu), lalu **menulis keempat file hasil langsung ke folder data** (BOM UTF-8 + CRLF — persis `saveOutputs` lama).
+- **Port 1:1, terbukti identik**: perilaku mesin Rust dijaga **uji golden-vector** — keluaran (isi file byte-per-byte, semua 18 angka ringkasan, urutan baris log, pesan error) dibandingkan langsung dengan hasil mesin JavaScript ASLI yang dijalankan di Node pada 5 skenario (normal lengkap, delimiter campur + kolom hilang, qty fallback G034, dan 2 skenario error). Termasuk quirk JS yang dipertahankan setia: `PStr(null)→"None"`, `Math.round` half-up, format ribuan bertitik, `normPlu` buang nol depan.
+- **Fallback mulus, tanpa mode mati**: halaman mencoba mesin native hanya bila berjalan di dalam exe; bila host lama (endpoint 404), host tak merespons, atau folder data yang dipilih bukan folder utama host (dicek dari nama folder — balas `fallback:true`), pipeline otomatis lanjut ke mesin JS yang tetap utuh. **Mode browser biasa tidak tersentuh sama sekali.**
+- **Hasil nyata**: pengguna tidak melihat perbedaan UI (log langkah 1-14, ringkasan, progress bar tampil sama), tetapi pemrosesan CSV besar (file ritel puluhan ribu baris) berjalan di native code, bukan di JavaScript.
+- **Rust share naik 21,6% → 29,4%** dari seluruh baris kode program (host 2.775 → 4.457 baris Rust); total uji 107 → **133 lulus** (39 unit termasuk golden-vector + 64 API + 30 pembaruan).
+
 ### v1.76 — Server jauh lebih cepat (cache pintar) + rilis versi otomatis
 
 Hasil pengukuran nyata (Linux, build release, localhost, median 3 run × 200 permintaan per endpoint):
@@ -146,6 +156,8 @@ Bli/
 │   ├── state.rs           keadaan bersama + index.html bawaan (dekompresi gzip)
 │   ├── update.rs          sistem pembaruan MENYELURUH (zip multi-file + ganti exe,
 │   │                      cadangan, rollback, transaksi aman, pemangkasan)
+│   ├── convert.rs         mesin CONVERT LINE00 native (v1.77) — parser CSV,
+│   │                      pipeline 14 langkah, port 1:1 dari mesin JS
 │   ├── paths.rs           validasi jalur (anti path-traversal)
 │   └── timefmt.rs         format waktu tanpa dependensi
 ├── build-windows.bat      skrip build satu klik (di Windows)
@@ -183,7 +195,7 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 ## Pengujian
 
 Tiga lapis uji otomatis (semua lulus):
-- **26 uji unit** (`cargo test`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ).
+- **39 uji unit** (`cargo test`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), dan mesin CONVERT LINE00 native (v1.77) termasuk uji golden-vector byte-per-byte terhadap mesin JavaScript asli.
 - **51 uji integrasi API** (`test-api.sh`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html.
 - **30 uji pembaruan menyeluruh** (`test-update.sh`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (hash exe asli kembali identik), pembersihan versi bawaan.
 

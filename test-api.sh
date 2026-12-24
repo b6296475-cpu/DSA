@@ -180,6 +180,45 @@ if [ "$SESUDAH" = "3" ]; then ok "cadangan dipangkas $SEBELUM -> $SESUDAH (3 ter
 R=$(jpost versions '{}')
 echo "$R" | rg -q '"current":"v2.00"' && ok "versi terakhir aktif" || bad "versi terakhir = $R"
 
+echo "== 19. convert/line00 (mesin native v1.77) =="
+# payload dibangun via file agar escape JSON aman
+python3 - "$TESTDIR/conv.json" <<'PYEOF'
+import json, sys
+payload = {
+  "minor": {"name": "Minor.csv", "text": "PLU,PLANOGRAM,TYPE_RAK,FRACTION,MINOR_TOKO\n0001,A-01,TDKPICK,1,3\n0002,B-02,NONRAK,2,5\n"},
+  "lpp": {"name": "Lpp.csv", "text": "PLU,DESC2,PTAG,QTY_LPP\n0001,Indomie Goreng,Y,10\n0002,Chitato,Y,0\n"},
+  "hrgbeli": {"name": "hrgbeli.csv", "text": "PRDCD,KDSB,FRAC\n0001,SB-01,1\n0002,SB-02,2\n"},
+  "pluline00Text": None, "ketpluText": "PLU,KETERANGAN\n0001,PROMO\n",
+  "tanggal": "05/12/2026", "folderName": "maindata"
+}
+open(sys.argv[1], "w").write(json.dumps(payload))
+PYEOF
+# folderName salah -> fallback ke mesin JS
+python3 -c "import json,sys; d=json.load(open('$TESTDIR/conv.json')); d['folderName']='folder-lain'; json.dump(d, open('$TESTDIR/conv-lain.json','w'))"
+R=$(jpost convert/line00 "$(cat "$TESTDIR/conv-lain.json")")
+echo "$R" | rg -q '"fallback":true' && ok "folder beda -> fallback = $R" || bad "fallback folder beda = $R"
+# proses normal
+C=$(curl -s -o "$TESTDIR/conv-resp.json" -w '%{http_code}' -X POST "$BASE/api/convert/line00" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" --data-binary @"$TESTDIR/conv.json")
+[ "$C" = "200" ] && ok "convert status 200" || bad "convert status = $C"
+rg -q '"ok":true' "$TESTDIR/conv-resp.json" && ok "convert ok:true" || bad "convert ok"
+rg -q '"baris_akhir":1' "$TESTDIR/conv-resp.json" && ok "baris_akhir = 1 (filter TDKPICK)" || bad "baris_akhir"
+rg -q '"prddd_filename":"prd05.csv"' "$TESTDIR/conv-resp.json" && rg -q '"prddd_folder_name":"2612"' "$TESTDIR/conv-resp.json" && ok "prddd05.csv di folder 2612" || bad "nama file prddd"
+rg -q '"ket_cocok":1' "$TESTDIR/conv-resp.json" && ok "ketplu cocok 1" || bad "ket_cocok"
+# file benar-benar tertulis di folder data dengan BOM UTF-8 + CRLF
+if [ "$(head -c 3 "$MAINDIR/update/prodmast.csv" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then ok "prodmast.csv ber-BOM UTF-8"; else bad "BOM prodmast"; fi
+rg -q '0001,Indomie Goreng,A-01,TDKPICK,SB-01,Y,10' "$MAINDIR/update/prodmast.csv" && ok "isi prodmast benar" || bad "isi prodmast"
+rg -q '0001,Indomie Goreng,A-01,TDKPICK,SB-01,Y,10,PROMO' "$MAINDIR/output/line00.csv" && ok "line00.csv berkolom keterangan" || bad "isi line00"
+[ -f "$MAINDIR/output/2612/prd05.csv" ] && ok "copy folder YYMM ada" || bad "copy YYMM"
+# validasi: Lpp kosong -> 400 dengan pesan persis mesin JS
+python3 -c "import json; d=json.load(open('$TESTDIR/conv.json')); d['lpp']['text']='PLU,DESC2\n'; json.dump(d, open('$TESTDIR/conv-kosong.json','w'))"
+C=$(curl -s -o "$TESTDIR/conv-err.json" -w '%{http_code}' -X POST "$BASE/api/convert/line00" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" --data-binary @"$TESTDIR/conv-kosong.json")
+[ "$C" = "400" ] && ok "Lpp kosong -> 400" || bad "status Lpp kosong = $C"
+rg -q '"error":"Lpp.csv kosong."' "$TESTDIR/conv-err.json" && ok "pesan error persis mesin JS" || bad "pesan error"
+# tanggal tidak valid -> 400
+python3 -c "import json; d=json.load(open('$TESTDIR/conv.json')); d['tanggal']='99/99/9999'; json.dump(d, open('$TESTDIR/conv-tgl.json','w'))"
+C=$(jcode convert/line00 "$(cat "$TESTDIR/conv-tgl.json")")
+[ "$C" = "400" ] && ok "tanggal tidak valid -> 400" || bad "tanggal tidak valid = $C"
+
 echo
 echo "HASIL: $PASS lulus, $FAIL gagal"
 kill $SRV 2>/dev/null

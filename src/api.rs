@@ -88,6 +88,7 @@ pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body:
         }
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
+        ("POST", "/api/convert/line00") => api_convert_line00(state, body),
         _ => Reply::Json(404, json!({ "error": "Endpoint tidak dikenal", "code": "UnknownError" })),
     }
 }
@@ -433,6 +434,149 @@ fn api_restart(state: &AppState) -> Reply {
         state.log_line("info", "(mode uji) restart diabaikan");
     }
     Reply::ok_json(json!({}))
+}
+
+/// POST /api/convert/line00 — mesin CONVERT LINE00 native (v1.77).
+/// Menerima teks CSV input + tanggal, memproses 14 langkah di Rust, lalu
+/// menulis hasil (BOM UTF-8 + CRLF) langsung ke folder data utama.
+/// Bila folder yang dipilih halaman bukan folder utama host (atau belum
+/// ada), balas {"fallback":true} supaya halaman memakai mesin JS-nya.
+fn api_convert_line00(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize)]
+    struct ConvFile {
+        name: String,
+        text: String,
+    }
+    #[derive(Deserialize)]
+    struct ConvBody {
+        minor: ConvFile,
+        lpp: ConvFile,
+        hrgbeli: ConvFile,
+        #[serde(default, rename = "pluline00Text")]
+        pluline00_text: Option<String>,
+        #[serde(default, rename = "ketpluText")]
+        ketplu_text: Option<String>,
+        tanggal: String,
+        #[serde(default, rename = "folderName")]
+        folder_name: String,
+    }
+    let b: ConvBody = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => {
+            return err_reply(&ApiError::bad_request(format!(
+                "Parameter convert tidak valid: {}",
+                e
+            )))
+        }
+    };
+
+    // folder utama harus ada dan cocok dengan yang dipilih halaman
+    let main = match state.resolve_root("main") {
+        Ok(p) => p,
+        Err(_) => return Reply::ok_json(json!({ "fallback": true })),
+    };
+    if b.folder_name != folder_display_name(&main) {
+        return Reply::ok_json(json!({ "fallback": true }));
+    }
+
+    let tanggal = match crate::convert::parse_tanggal(&b.tanggal) {
+        Some(t) => t,
+        None => {
+            return err_reply(&ApiError::bad_request(
+                "Tanggal tidak valid (format DD/MM/YYYY)",
+            ))
+        }
+    };
+
+    let inp = crate::convert::Line00Input {
+        minor: crate::convert::NamedText {
+            name: b.minor.name,
+            text: b.minor.text,
+        },
+        lpp: crate::convert::NamedText {
+            name: b.lpp.name,
+            text: b.lpp.text,
+        },
+        hrgbeli: crate::convert::NamedText {
+            name: b.hrgbeli.name,
+            text: b.hrgbeli.text,
+        },
+        pluline00_text: b.pluline00_text,
+        ketplu_text: b.ketplu_text,
+        tanggal,
+        base_label: format!("[{}]", b.folder_name),
+    };
+
+    let mut out = match crate::convert::process_line00(&inp) {
+        Ok(o) => o,
+        Err(e) => {
+            return Reply::Json(
+                400,
+                json!({ "error": e.message.clone(), "code": "ConvertError", "log": e.log }),
+            )
+        }
+    };
+
+    // tulis hasil: BOM UTF-8 + isi (isi sudah CRLF) — sama dengan
+    // saveOutputs JS (withBom + teks)
+    let mut written: Vec<String> = Vec::new();
+    let mut failed: Vec<(String, String)> = Vec::new();
+    for f in &out.files {
+        let disp = format!("{}\\{}", inp.base_label, f.rel_path.replace('/', "\\"));
+        let rel = match sanitize_rel_path(&f.rel_path) {
+            Ok(r) => r,
+            Err(e) => {
+                failed.push((f.name.clone(), e.message.clone()));
+                out.log.push(format!("   \u{2717} GAGAL simpan {} ({})", disp, e.message));
+                continue;
+            }
+        };
+        let full = main.join(&rel);
+        if let Some(parent) = full.parent() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                let msg = io_err(e, "menyiapkan folder tujuan").message;
+                failed.push((f.name.clone(), msg.clone()));
+                out.log.push(format!("   \u{2717} GAGAL simpan {} ({})", disp, msg));
+                continue;
+            }
+        }
+        let mut bytes: Vec<u8> = "\u{FEFF}".as_bytes().to_vec();
+        bytes.extend_from_slice(f.data.as_bytes());
+        match std::fs::write(&full, &bytes) {
+            Ok(()) => {
+                written.push(disp.clone());
+                out.log.push(format!("   \u{2713} Tersimpan: {}", disp));
+            }
+            Err(e) => {
+                let msg = io_err(e, &format!("menulis '{}'", f.rel_path)).message;
+                failed.push((f.name.clone(), msg.clone()));
+                out.log.push(format!("   \u{2717} GAGAL simpan {} ({})", disp, msg));
+            }
+        }
+    }
+
+    if !failed.is_empty() {
+        let daftar: Vec<String> = failed.iter().map(|(n, _)| n.clone()).collect();
+        return Reply::Json(
+            500,
+            json!({
+                "error": format!(
+                    "{} file gagal disimpan ke folder data: {}. Cek log untuk penyebabnya.",
+                    failed.len(),
+                    daftar.join(", ")
+                ),
+                "code": "ConvertError",
+                "log": out.log,
+            }),
+        );
+    }
+
+    out.result.saved.written = written;
+    Reply::ok_json(json!({
+        "ok": true,
+        "log": out.log,
+        "result": serde_json::to_value(&out.result).unwrap_or(serde_json::Value::Null),
+    }))
 }
 
 /// Parse query string "a=1&b=2" (nilai ter-encode persen) menjadi peta.

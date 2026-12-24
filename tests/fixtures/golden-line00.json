@@ -1,0 +1,458 @@
+[
+ {
+  "name": "normal-lengkap",
+  "tanggal": [
+   2026,
+   12,
+   5
+  ],
+  "minor": {
+   "name": "Minor.csv",
+   "text": "PLU,PLANOGRAM,TYPE_RAK,FRACTION,MINOR_TOKO\n0001,A-01,TDKPICK,1,3\n0002,A-02,NONRAK,2,5\n0003,B-01,TDKPICK,,2\n0004,A-03,TDKPICK,4,1\n10,C-01,TDKPICK,2,7\n11,C-02,tdkpick,1,2\n\n"
+  },
+  "lpp": {
+   "name": "Lpp.csv",
+   "text": "PLU,DESC2,PTAG,QTY_LPP,G034,G139,G251\n0001,\"Indomie Goreng, Spesial\",Y,10,1,2,3\n0002,Chitato Sapi,Y,0,0,0,0\n0003,Aqua 600ml,R,5,0,0,0\n0004,\"Teh \"\"Kotak\"\" 250ml\",N,7,0,0,0\n0005,Sampo Mild,F,3,0,0,0\n10,Kopi Kapal Api,Y,8,0,0,0\n11, Sabun Lifebuoy ,Y,2,0,0,0\n0012,Baris Tanpa Minor,Y,4,0,0,0\n0001,Indomie Goreng Duplikat,Y,6,0,0,0\n"
+  },
+  "hrgbeli": {
+   "name": "hrgbeli.csv",
+   "text": "PRDCD,KDSB,FRAC\n0001,SB-01,1\n0002,SB-02,2\n10,SB-10,\n0012,SB-12,3\n0004,,9\n0004,SB-04,8\n"
+  },
+  "pluline00Text": "PLU\n0003\n11\n",
+  "ketpluText": "PLU,KETERANGAN\n0001,PROMO AKHIR TAHUN\n0004,\"DISKON, SISA 2\"\n10\n",
+  "log": [
+   "[Step 1/14] Membaca Minor.csv...",
+   "   ✓ 6 baris (0.0s)",
+   "[Step 2/14] Membaca Lpp.csv...",
+   "   ✓ 9 baris (0.0s)",
+   "[Step 3/14] Membaca hrgbeli.csv...",
+   "   ✓ 6 baris (0.0s)",
+   "[Step 4/14] Validasi kolom wajib...",
+   "   Sumber FRAC: Minor.csv 'FRACTION'",
+   "   Sumber MINOR_TOKO: Minor.csv 'MINOR_TOKO'",
+   "   Sumber DESC LPP: 'DESC2'",
+   "   Sumber PTAG LPP: 'PTAG'",
+   "   Sumber QTY LPP: 'QTY_LPP' + G034='G034' (fallback G034+G139+G251 bila TOTAL kosong)",
+   "   ✓ Semua kolom wajib ditemukan",
+   "[Step 5/14] Membangun kamus Minor (6 baris)...",
+   "   ✓ 6 PLU unik (0.0s)",
+   "[Step 6/14] Membangun kamus hrgbeli (6 baris)...",
+   "   ✓ 5 PRDCD unik, 5 dengan KDSB (0.0s)",
+   "[Step 7/14] Membangun kamus ketplu...",
+   "   ✓ 3 PLU unik di ketplu",
+   "[Step 8/14] Membangun kamus pluline00...",
+   "   ✓ 2 PLU akan dikeluarkan",
+   "[Step 9/14] LEFT JOIN LPP dengan Minor & hrgbeli (9 baris)...",
+   "   ✓ 9 baris PRODMAST, 8 baris prdDD (0.0s)",
+   "   Lokasi: 7 cocok / 2 tidak",
+   "   KDSB: 6 cocok / 3 tidak",
+   "   FRAC: 7 cocok / 2 tidak",
+   "   MINOR_TOKO: 7 cocok / 2 tidak",
+   "[Step 10/14] Menyimpan prodmast.csv + copy ke line00.csv...",
+   "   ✓ prodmast.csv: 9 baris",
+   "   ✓ Copy ke line00.csv (akan difilter di step berikutnya)",
+   "[Step 11/14] Filter line00.csv (type, qty_lpp, ptag, pluline00)...",
+   "   Dihapus type!=TDKPICK: 3 | qty<=0: 0 | ptag R/N/F: 2 | pluline00: 1",
+   "   Sisa: 3 baris",
+   "[Step 12/14] Tambah kolom keterangan dari ketplu...",
+   "   Keterangan: 2 cocok / 1 tidak",
+   "[Step 13/14] Menyimpan line00.csv (8 kolom)...",
+   "   ✓ line00.csv: 3 baris",
+   "[Step 14/14] Menyimpan prd05.csv (9 kolom dengan FRAC + MINOR_TOKO) + copy ke folder YYMM...",
+   "   ✓ prd05.csv: 8 baris",
+   "   ✓ Folder YYMM: [FOLDER DATA BELUM DIPILIH]\\output\\2612",
+   "   ✓ Copy: [FOLDER DATA BELUM DIPILIH]\\output\\2612\\prd05.csv",
+   "",
+   "✅ Proses selesai dalam 0.0 detik!",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\update\\prodmast.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\update\\prd05.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\output\\line00.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\output\\2612\\prd05.csv"
+  ],
+  "result": {
+   "jumlah_baris_prodmast": 9,
+   "prddd_baris": 8,
+   "jumlah_plu_unik_lpp": 8,
+   "lokasi_cocok": 7,
+   "lokasi_tidak": 2,
+   "kdsb_cocok": 6,
+   "kdsb_tidak": 3,
+   "frac_cocok": 7,
+   "frac_tidak": 2,
+   "minor_toko_cocok": 7,
+   "minor_toko_tidak": 2,
+   "type_hapus": 3,
+   "qty_hapus": 0,
+   "ptag_hapus": 2,
+   "plu_dihapus": 1,
+   "ket_cocok": 2,
+   "ket_tidak": 1,
+   "baris_akhir": 3,
+   "prddd_filename": "prd05.csv",
+   "prddd_folder_name": "2612",
+   "total_time": "0.0",
+   "saved": {
+    "written": [
+     "[FOLDER DATA BELUM DIPILIH]\\update\\prodmast.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\update\\prd05.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\output\\line00.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\output\\2612\\prd05.csv"
+    ],
+    "failed": []
+   },
+   "files": {
+    "prodmast.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp\r\n0001,\"Indomie Goreng, Spesial\",A-01,TDKPICK,SB-01,Y,10\r\n0002,Chitato Sapi,A-02,NONRAK,SB-02,Y,0\r\n0003,Aqua 600ml,B-01,TDKPICK,,R,5\r\n0004,\"Teh \"\"Kotak\"\" 250ml\",A-03,TDKPICK,SB-04,N,7\r\n0005,Sampo Mild,,,,F,3\r\n10,Kopi Kapal Api,C-01,TDKPICK,SB-10,Y,8\r\n11,Sabun Lifebuoy,C-02,tdkpick,,Y,2\r\n0012,Baris Tanpa Minor,,,SB-12,Y,4\r\n0001,Indomie Goreng Duplikat,A-01,TDKPICK,SB-01,Y,6\r\n",
+    "line00.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp,keterangan\r\n0001,\"Indomie Goreng, Spesial\",A-01,TDKPICK,SB-01,Y,10,PROMO AKHIR TAHUN\r\n10,Kopi Kapal Api,C-01,TDKPICK,SB-10,Y,8,\r\n0001,Indomie Goreng Duplikat,A-01,TDKPICK,SB-01,Y,6,PROMO AKHIR TAHUN\r\n",
+    "prd05.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n0001,\"Indomie Goreng, Spesial\",A-01,TDKPICK,SB-01,Y,1,3,10\r\n0002,Chitato Sapi,A-02,NONRAK,SB-02,Y,2,5,0\r\n0003,Aqua 600ml,B-01,TDKPICK,,R,,2,5\r\n0004,\"Teh \"\"Kotak\"\" 250ml\",A-03,TDKPICK,SB-04,N,4,1,7\r\n0005,Sampo Mild,,,,F,,,3\r\n10,Kopi Kapal Api,C-01,TDKPICK,SB-10,Y,2,7,8\r\n11,Sabun Lifebuoy,C-02,tdkpick,,Y,1,2,2\r\n0012,Baris Tanpa Minor,,,SB-12,Y,3,,4\r\n",
+    "copy_2612_prd05.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n0001,\"Indomie Goreng, Spesial\",A-01,TDKPICK,SB-01,Y,1,3,10\r\n0002,Chitato Sapi,A-02,NONRAK,SB-02,Y,2,5,0\r\n0003,Aqua 600ml,B-01,TDKPICK,,R,,2,5\r\n0004,\"Teh \"\"Kotak\"\" 250ml\",A-03,TDKPICK,SB-04,N,4,1,7\r\n0005,Sampo Mild,,,,F,,,3\r\n10,Kopi Kapal Api,C-01,TDKPICK,SB-10,Y,2,7,8\r\n11,Sabun Lifebuoy,C-02,tdkpick,,Y,1,2,2\r\n0012,Baris Tanpa Minor,,,SB-12,Y,3,,4\r\n"
+   }
+  },
+  "files": [
+   {
+    "name": "prodmast.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp\r\n0001,\"Indomie Goreng, Spesial\",A-01,TDKPICK,SB-01,Y,10\r\n0002,Chitato Sapi,A-02,NONRAK,SB-02,Y,0\r\n0003,Aqua 600ml,B-01,TDKPICK,,R,5\r\n0004,\"Teh \"\"Kotak\"\" 250ml\",A-03,TDKPICK,SB-04,N,7\r\n0005,Sampo Mild,,,,F,3\r\n10,Kopi Kapal Api,C-01,TDKPICK,SB-10,Y,8\r\n11,Sabun Lifebuoy,C-02,tdkpick,,Y,2\r\n0012,Baris Tanpa Minor,,,SB-12,Y,4\r\n0001,Indomie Goreng Duplikat,A-01,TDKPICK,SB-01,Y,6\r\n",
+    "virtual": false
+   },
+   {
+    "name": "prd05.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n0001,\"Indomie Goreng, Spesial\",A-01,TDKPICK,SB-01,Y,1,3,10\r\n0002,Chitato Sapi,A-02,NONRAK,SB-02,Y,2,5,0\r\n0003,Aqua 600ml,B-01,TDKPICK,,R,,2,5\r\n0004,\"Teh \"\"Kotak\"\" 250ml\",A-03,TDKPICK,SB-04,N,4,1,7\r\n0005,Sampo Mild,,,,F,,,3\r\n10,Kopi Kapal Api,C-01,TDKPICK,SB-10,Y,2,7,8\r\n11,Sabun Lifebuoy,C-02,tdkpick,,Y,1,2,2\r\n0012,Baris Tanpa Minor,,,SB-12,Y,3,,4\r\n",
+    "virtual": false
+   },
+   {
+    "name": "line00.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp,keterangan\r\n0001,\"Indomie Goreng, Spesial\",A-01,TDKPICK,SB-01,Y,10,PROMO AKHIR TAHUN\r\n10,Kopi Kapal Api,C-01,TDKPICK,SB-10,Y,8,\r\n0001,Indomie Goreng Duplikat,A-01,TDKPICK,SB-01,Y,6,PROMO AKHIR TAHUN\r\n",
+    "virtual": false
+   },
+   {
+    "name": "2612_prd05.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n0001,\"Indomie Goreng, Spesial\",A-01,TDKPICK,SB-01,Y,1,3,10\r\n0002,Chitato Sapi,A-02,NONRAK,SB-02,Y,2,5,0\r\n0003,Aqua 600ml,B-01,TDKPICK,,R,,2,5\r\n0004,\"Teh \"\"Kotak\"\" 250ml\",A-03,TDKPICK,SB-04,N,4,1,7\r\n0005,Sampo Mild,,,,F,,,3\r\n10,Kopi Kapal Api,C-01,TDKPICK,SB-10,Y,2,7,8\r\n11,Sabun Lifebuoy,C-02,tdkpick,,Y,1,2,2\r\n0012,Baris Tanpa Minor,,,SB-12,Y,3,,4\r\n",
+    "virtual": true
+   }
+  ]
+ },
+ {
+  "name": "edge-delimiter-kosong",
+  "tanggal": [
+   2026,
+   2,
+   9
+  ],
+  "minor": {
+   "name": "Minor.csv",
+   "text": "PLU\tPLANOGRAM\tTYPE_RAK\n0001\tD-01\tTDKPICK\n0007\t\tTDKPICK\n\n0008\tD-02\t\n"
+  },
+  "lpp": {
+   "name": "Lpp.csv",
+   "text": "PRDCD;DESC;QTY\n0001;Rinso 800g;1.5\n0007;;0\n0008;Sunlight 750;\n0009;Mie Sedaap;\n0001;Rinso duplikat;2\n"
+  },
+  "hrgbeli": {
+   "name": "hrgbeli.csv",
+   "text": "KODE;KDSB;FRAC\n0001;SB01;\n0009;;2\n"
+  },
+  "pluline00Text": null,
+  "ketpluText": null,
+  "log": [
+   "[Step 1/14] Membaca Minor.csv...",
+   "   ✓ 3 baris (0.0s)",
+   "[Step 2/14] Membaca Lpp.csv...",
+   "   ✓ 5 baris (0.0s)",
+   "[Step 3/14] Membaca hrgbeli.csv...",
+   "   ✓ 2 baris (0.0s)",
+   "[Step 4/14] Validasi kolom wajib...",
+   "   Sumber FRAC: hrgbeli.csv 'FRAC'",
+   "   [PERINGATAN] Kolom MINOR_TOKO tidak ditemukan - minor_toko akan kosong",
+   "   Sumber DESC LPP: 'DESC'",
+   "   [PERINGATAN] Kolom PTAG LPP tidak ditemukan - ptag akan kosong",
+   "   Sumber QTY LPP: 'QTY'",
+   "   ✓ Semua kolom wajib ditemukan",
+   "[Step 5/14] Membangun kamus Minor (3 baris)...",
+   "   ✓ 3 PLU unik (0.0s)",
+   "[Step 6/14] Membangun kamus hrgbeli (2 baris)...",
+   "   ✓ 2 PRDCD unik, 1 dengan KDSB (0.0s)",
+   "[Step 7/14] Membangun kamus ketplu...",
+   "   [PERINGATAN] ketplu.csv belum diupload - keterangan akan kosong",
+   "[Step 8/14] Membangun kamus pluline00...",
+   "   pluline00.csv belum diupload - tidak ada PLU yang dikeluarkan",
+   "[Step 9/14] LEFT JOIN LPP dengan Minor & hrgbeli (5 baris)...",
+   "   ✓ 5 baris PRODMAST, 4 baris prdDD (0.0s)",
+   "   Lokasi: 4 cocok / 1 tidak",
+   "   KDSB: 2 cocok / 3 tidak",
+   "   FRAC: 1 cocok / 4 tidak",
+   "   MINOR_TOKO: 0 cocok / 5 tidak",
+   "[Step 10/14] Menyimpan prodmast.csv + copy ke line00.csv...",
+   "   ✓ prodmast.csv: 5 baris",
+   "   ✓ Copy ke line00.csv (akan difilter di step berikutnya)",
+   "[Step 11/14] Filter line00.csv (type, qty_lpp, ptag, pluline00)...",
+   "   Dihapus type!=TDKPICK: 2 | qty<=0: 1 | ptag R/N/F: 0 | pluline00: 0",
+   "   Sisa: 2 baris",
+   "[Step 12/14] Tambah kolom keterangan dari ketplu...",
+   "   Keterangan: 0 cocok / 2 tidak",
+   "[Step 13/14] Menyimpan line00.csv (8 kolom)...",
+   "   ✓ line00.csv: 2 baris",
+   "[Step 14/14] Menyimpan prd09.csv (9 kolom dengan FRAC + MINOR_TOKO) + copy ke folder YYMM...",
+   "   ✓ prd09.csv: 4 baris",
+   "   ✓ Folder YYMM: [FOLDER DATA BELUM DIPILIH]\\output\\2602",
+   "   ✓ Copy: [FOLDER DATA BELUM DIPILIH]\\output\\2602\\prd09.csv",
+   "",
+   "✅ Proses selesai dalam 0.0 detik!",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\update\\prodmast.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\update\\prd09.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\output\\line00.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\output\\2602\\prd09.csv"
+  ],
+  "result": {
+   "jumlah_baris_prodmast": 5,
+   "prddd_baris": 4,
+   "jumlah_plu_unik_lpp": 4,
+   "lokasi_cocok": 4,
+   "lokasi_tidak": 1,
+   "kdsb_cocok": 2,
+   "kdsb_tidak": 3,
+   "frac_cocok": 1,
+   "frac_tidak": 4,
+   "minor_toko_cocok": 0,
+   "minor_toko_tidak": 5,
+   "type_hapus": 2,
+   "qty_hapus": 1,
+   "ptag_hapus": 0,
+   "plu_dihapus": 0,
+   "ket_cocok": 0,
+   "ket_tidak": 2,
+   "baris_akhir": 2,
+   "prddd_filename": "prd09.csv",
+   "prddd_folder_name": "2602",
+   "total_time": "0.0",
+   "saved": {
+    "written": [
+     "[FOLDER DATA BELUM DIPILIH]\\update\\prodmast.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\update\\prd09.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\output\\line00.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\output\\2602\\prd09.csv"
+    ],
+    "failed": []
+   },
+   "files": {
+    "prodmast.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp\r\n0001,Rinso 800g,D-01,TDKPICK,SB01,,1.5\r\n0007,,,TDKPICK,,,0\r\n0008,Sunlight 750,D-02,,,,\r\n0009,Mie Sedaap,,,,,\r\n0001,Rinso duplikat,D-01,TDKPICK,SB01,,2\r\n",
+    "line00.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp,keterangan\r\n0001,Rinso 800g,D-01,TDKPICK,SB01,,1.5,\r\n0001,Rinso duplikat,D-01,TDKPICK,SB01,,2,\r\n",
+    "prd09.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n0001,Rinso 800g,D-01,TDKPICK,SB01,,,,1.5\r\n0007,,,TDKPICK,,,,,0\r\n0008,Sunlight 750,D-02,,,,,,\r\n0009,Mie Sedaap,,,,,2,,\r\n",
+    "copy_2602_prd09.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n0001,Rinso 800g,D-01,TDKPICK,SB01,,,,1.5\r\n0007,,,TDKPICK,,,,,0\r\n0008,Sunlight 750,D-02,,,,,,\r\n0009,Mie Sedaap,,,,,2,,\r\n"
+   }
+  },
+  "files": [
+   {
+    "name": "prodmast.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp\r\n0001,Rinso 800g,D-01,TDKPICK,SB01,,1.5\r\n0007,,,TDKPICK,,,0\r\n0008,Sunlight 750,D-02,,,,\r\n0009,Mie Sedaap,,,,,\r\n0001,Rinso duplikat,D-01,TDKPICK,SB01,,2\r\n",
+    "virtual": false
+   },
+   {
+    "name": "prd09.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n0001,Rinso 800g,D-01,TDKPICK,SB01,,,,1.5\r\n0007,,,TDKPICK,,,,,0\r\n0008,Sunlight 750,D-02,,,,,,\r\n0009,Mie Sedaap,,,,,2,,\r\n",
+    "virtual": false
+   },
+   {
+    "name": "line00.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp,keterangan\r\n0001,Rinso 800g,D-01,TDKPICK,SB01,,1.5,\r\n0001,Rinso duplikat,D-01,TDKPICK,SB01,,2,\r\n",
+    "virtual": false
+   },
+   {
+    "name": "2602_prd09.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n0001,Rinso 800g,D-01,TDKPICK,SB01,,,,1.5\r\n0007,,,TDKPICK,,,,,0\r\n0008,Sunlight 750,D-02,,,,,,\r\n0009,Mie Sedaap,,,,,2,,\r\n",
+    "virtual": true
+   }
+  ]
+ },
+ {
+  "name": "error-lpp-kosong",
+  "tanggal": [
+   2026,
+   12,
+   5
+  ],
+  "minor": {
+   "name": "Minor.csv",
+   "text": "PLU,PLANOGRAM,TYPE_RAK\n0001,A-01,TDKPICK\n"
+  },
+  "lpp": {
+   "name": "Lpp.csv",
+   "text": "PLU,DESC2\n"
+  },
+  "hrgbeli": {
+   "name": "hrgbeli.csv",
+   "text": "PRDCD,KDSB\n0001,SB\n"
+  },
+  "pluline00Text": null,
+  "ketpluText": null,
+  "log": [
+   "[Step 1/14] Membaca Minor.csv...",
+   "   ✓ 1 baris (0.0s)",
+   "[Step 2/14] Membaca Lpp.csv...",
+   "   ✓ 0 baris (0.0s)",
+   "[Step 3/14] Membaca hrgbeli.csv...",
+   "   ✓ 1 baris (0.0s)"
+  ],
+  "error": "Lpp.csv kosong."
+ },
+ {
+  "name": "error-kolom-wajib",
+  "tanggal": [
+   2026,
+   12,
+   5
+  ],
+  "minor": {
+   "name": "Minor.csv",
+   "text": "KODEBARANG,PLANOGRAM,TYPE_RAK\n0001,A-01,TDKPICK\n"
+  },
+  "lpp": {
+   "name": "Lpp.csv",
+   "text": "PLU,DESC2,QTY_LPP\n0001,Sabun,3\n"
+  },
+  "hrgbeli": {
+   "name": "hrgbeli.csv",
+   "text": "PRDCD,KDSB\n0001,SB\n"
+  },
+  "pluline00Text": null,
+  "ketpluText": null,
+  "log": [
+   "[Step 1/14] Membaca Minor.csv...",
+   "   ✓ 1 baris (0.0s)",
+   "[Step 2/14] Membaca Lpp.csv...",
+   "   ✓ 1 baris (0.0s)",
+   "[Step 3/14] Membaca hrgbeli.csv...",
+   "   ✓ 1 baris (0.0s)",
+   "[Step 4/14] Validasi kolom wajib..."
+  ],
+  "error": "Minor.csv kekurangan kolom wajib: PLU"
+ },
+ {
+  "name": "qty-fallback-g034",
+  "tanggal": [
+   2026,
+   1,
+   31
+  ],
+  "minor": {
+   "name": "Minor.csv",
+   "text": "PRDCD,LOKASI,TYPE,TIPE_KOSONG\n777,X-01,TDKPICK,\n"
+  },
+  "lpp": {
+   "name": "Lpp.csv",
+   "text": "KODE,NAMA_BARANG,PRICE_TAG,TOTAL,G034,G139,G251\n777,Coca Kaleng 250,PTAG-Y,3,2,1.5,0.5\n888,Pepsi Kaleng,,0,0,0,0\n999,Fanta,,2,2,0,0\n"
+  },
+  "hrgbeli": {
+   "name": "hrgbeli.csv",
+   "text": "PRD,KDSB,FRAC\n888,SB88,FRX\n999,SB99,\n777,,\n"
+  },
+  "pluline00Text": "PLU\r\n888\r\n",
+  "ketpluText": "PLU;KET\r\n777;MINUMAN DINGIN\r\n",
+  "log": [
+   "[Step 1/14] Membaca Minor.csv...",
+   "   ✓ 1 baris (0.0s)",
+   "[Step 2/14] Membaca Lpp.csv...",
+   "   ✓ 3 baris (0.0s)",
+   "[Step 3/14] Membaca hrgbeli.csv...",
+   "   ✓ 3 baris (0.0s)",
+   "[Step 4/14] Validasi kolom wajib...",
+   "   Sumber FRAC: hrgbeli.csv 'FRAC'",
+   "   [PERINGATAN] Kolom MINOR_TOKO tidak ditemukan - minor_toko akan kosong",
+   "   Sumber DESC LPP: 'NAMA_BARANG'",
+   "   Sumber PTAG LPP: 'PRICE_TAG'",
+   "   Sumber QTY LPP: 'TOTAL' + G034='G034' (fallback G034+G139+G251 bila TOTAL kosong)",
+   "   ✓ Semua kolom wajib ditemukan",
+   "[Step 5/14] Membangun kamus Minor (1 baris)...",
+   "   ✓ 1 PLU unik (0.0s)",
+   "[Step 6/14] Membangun kamus hrgbeli (3 baris)...",
+   "   ✓ 3 PRDCD unik, 2 dengan KDSB (0.0s)",
+   "[Step 7/14] Membangun kamus ketplu...",
+   "   ✓ 1 PLU unik di ketplu",
+   "[Step 8/14] Membangun kamus pluline00...",
+   "   ✓ 1 PLU akan dikeluarkan",
+   "[Step 9/14] LEFT JOIN LPP dengan Minor & hrgbeli (3 baris)...",
+   "   ✓ 3 baris PRODMAST, 3 baris prdDD (0.0s)",
+   "   Lokasi: 1 cocok / 2 tidak",
+   "   KDSB: 2 cocok / 1 tidak",
+   "   FRAC: 1 cocok / 2 tidak",
+   "   MINOR_TOKO: 0 cocok / 3 tidak",
+   "[Step 10/14] Menyimpan prodmast.csv + copy ke line00.csv...",
+   "   ✓ prodmast.csv: 3 baris",
+   "   ✓ Copy ke line00.csv (akan difilter di step berikutnya)",
+   "[Step 11/14] Filter line00.csv (type, qty_lpp, ptag, pluline00)...",
+   "   Dihapus type!=TDKPICK: 2 | qty<=0: 0 | ptag R/N/F: 0 | pluline00: 0",
+   "   Sisa: 1 baris",
+   "[Step 12/14] Tambah kolom keterangan dari ketplu...",
+   "   Keterangan: 1 cocok / 0 tidak",
+   "[Step 13/14] Menyimpan line00.csv (8 kolom)...",
+   "   ✓ line00.csv: 1 baris",
+   "[Step 14/14] Menyimpan prd31.csv (9 kolom dengan FRAC + MINOR_TOKO) + copy ke folder YYMM...",
+   "   ✓ prd31.csv: 3 baris",
+   "   ✓ Folder YYMM: [FOLDER DATA BELUM DIPILIH]\\output\\2601",
+   "   ✓ Copy: [FOLDER DATA BELUM DIPILIH]\\output\\2601\\prd31.csv",
+   "",
+   "✅ Proses selesai dalam 0.0 detik!",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\update\\prodmast.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\update\\prd31.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\output\\line00.csv",
+   "   ✓ Tersimpan: [FOLDER DATA BELUM DIPILIH]\\output\\2601\\prd31.csv"
+  ],
+  "result": {
+   "jumlah_baris_prodmast": 3,
+   "prddd_baris": 3,
+   "jumlah_plu_unik_lpp": 3,
+   "lokasi_cocok": 1,
+   "lokasi_tidak": 2,
+   "kdsb_cocok": 2,
+   "kdsb_tidak": 1,
+   "frac_cocok": 1,
+   "frac_tidak": 2,
+   "minor_toko_cocok": 0,
+   "minor_toko_tidak": 3,
+   "type_hapus": 2,
+   "qty_hapus": 0,
+   "ptag_hapus": 0,
+   "plu_dihapus": 0,
+   "ket_cocok": 1,
+   "ket_tidak": 0,
+   "baris_akhir": 1,
+   "prddd_filename": "prd31.csv",
+   "prddd_folder_name": "2601",
+   "total_time": "0.0",
+   "saved": {
+    "written": [
+     "[FOLDER DATA BELUM DIPILIH]\\update\\prodmast.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\update\\prd31.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\output\\line00.csv",
+     "[FOLDER DATA BELUM DIPILIH]\\output\\2601\\prd31.csv"
+    ],
+    "failed": []
+   },
+   "files": {
+    "prodmast.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp\r\n777,Coca Kaleng 250,X-01,TDKPICK,,PTAG-Y,3\r\n888,Pepsi Kaleng,,,SB88,,0\r\n999,Fanta,,,SB99,,2\r\n",
+    "line00.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp,keterangan\r\n777,Coca Kaleng 250,X-01,TDKPICK,,PTAG-Y,3,MINUMAN DINGIN\r\n",
+    "prd31.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n777,Coca Kaleng 250,X-01,TDKPICK,,PTAG-Y,,,3\r\n888,Pepsi Kaleng,,,SB88,,FRX,,0\r\n999,Fanta,,,SB99,,,,2\r\n",
+    "copy_2601_prd31.csv": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n777,Coca Kaleng 250,X-01,TDKPICK,,PTAG-Y,,,3\r\n888,Pepsi Kaleng,,,SB88,,FRX,,0\r\n999,Fanta,,,SB99,,,,2\r\n"
+   }
+  },
+  "files": [
+   {
+    "name": "prodmast.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp\r\n777,Coca Kaleng 250,X-01,TDKPICK,,PTAG-Y,3\r\n888,Pepsi Kaleng,,,SB88,,0\r\n999,Fanta,,,SB99,,2\r\n",
+    "virtual": false
+   },
+   {
+    "name": "prd31.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n777,Coca Kaleng 250,X-01,TDKPICK,,PTAG-Y,,,3\r\n888,Pepsi Kaleng,,,SB88,,FRX,,0\r\n999,Fanta,,,SB99,,,,2\r\n",
+    "virtual": false
+   },
+   {
+    "name": "line00.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,qty_lpp,keterangan\r\n777,Coca Kaleng 250,X-01,TDKPICK,,PTAG-Y,3,MINUMAN DINGIN\r\n",
+    "virtual": false
+   },
+   {
+    "name": "2601_prd31.csv",
+    "data": "plu,diskripsi,lokasi,type,kdsb,ptag,frac,minor_toko,qty_lpp\r\n777,Coca Kaleng 250,X-01,TDKPICK,,PTAG-Y,,,3\r\n888,Pepsi Kaleng,,,SB88,,FRX,,0\r\n999,Fanta,,,SB99,,,,2\r\n",
+    "virtual": true
+   }
+  ]
+ }
+]
