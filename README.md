@@ -98,6 +98,18 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
+### v1.84 — OTP Telegram khusus OPERATOR; tombol PENGATURAN khusus admin; admin update tanpa OTP
+
+Penyempurnaan v1.83 sesuai masukan pemilik: **persetujuan OTP kini hanya menggerbangi OPERATOR** — **ADMIN memasang pembaruan versi TANPA minta OTP**; tampilan pengaturan **token bot + user id (chat id) Telegram** dipindahkan dari jendela versi ke **jendela PENGATURAN tersendiri yang hanya bisa dibuka admin**; tampilan tombol **UPDATE+OTP** di menu akun **dihapus** (panel "Persetujuan OTP Telegram" di jendela versi ikut dihapus).
+
+- **Menu AKUN**: tombol lama `UPDATE+OTP` dihapus. Tombol baru **PENGATURAN** hanya muncul untuk **admin** (dan hanya di dalam aplikasi Bli) — membuka jendela pengaturan OTP Telegram: isi token bot (dari @BotFather) + chat id (dari @userinfobot) → **SIMPAN** → **UJI KIRIM**. Operator tidak melihat pengaturan itu sama sekali.
+- **Update versi untuk OPERATOR** (saat OTP aktif): operator klik update di jendela versi (tombol NPB NYELL, pojok kanan atas; pembaruan manual `update\` maupun repo GitHub) → panel **MINTA OTP** → kode 6 digit masuk ke Telegram pemilik (5 menit, sekali pakai) → masukkan kode → **VERIFIKASI & PASANG** → aplikasi mengunduh, memasang, dan mulai ulang **OTOMATIS**.
+- **Update versi untuk ADMIN**: langsung jalan **tanpa OTP** — permintaan dari sesi admin menyertai `role:"admin"`; host memasang serta menawarkan mulai ulang seperti biasa.
+- **Gerbang HOST per-peran** (bukan sekadar tampilan): selama OTP aktif, `POST /api/update/apply` tanpa `role:"admin"` wajib kode OTP sah — tanpa itu **403**; operator tidak bisa memasang pembaruan bagaimanapun caranya. `POST /api/otp/config` dan `/api/otp/test` kini **menolak non-admin (403 AdminOnly)** — permintaan operator ditolak host sebelum menyentuh konfigurasi; mengubah konfigurasi yang sudah aktif tetap wajib OTP sah (operator tidak bisa mematikan proteksi diam-diam).
+- Pesan OTP di Telegram kini menyebut pemohon lengkap dengan perannya (mis. *"budi (operator)"*) dan tanpa menyebut tombol lama; `POST /api/otp/status` tetap terbuka (tanpa token bot utuh — hanya versi tertutup).
+- **Kompatibel mundur**: selama OTP belum dikonfigurasi, semua pengguna (admin/operator) memasang pembaruan seperti biasa tanpa OTP.
+- **Uji**: uji alur OTP ditulis ulang untuk model peran — operator ditolak dari pengaturan/uji kirim (403 AdminOnly), apply operator tanpa OTP 403, **apply admin tanpa OTP terpasang**, admin bebas memasang berulang, operator lewat OTP sah, sekali-pakai, jeda anti-spam, ubah konfigurasi aktif (operator 403 / admin tanpa OTP 403 / admin dengan OTP sah), rollback tetap bebas.
+
 ### v1.83 — OTP Telegram untuk persetujuan pembaruan + tombol UPDATE+OTP di menu AKUN
 
 Pembaruan versi aplikasi kini **wajib disetujui pemilik lewat kode OTP yang dikirim ke Telegram** — user/operator tidak bisa mengubah aplikasi tanpa persetujuan itu (permintaan: *"jika ada update, minta OTP, OTP masuk ke Telegram saya, dan sesudah approve aplikasi otomatis mengupdate aplikasinya sendiri"*).

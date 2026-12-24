@@ -1,8 +1,9 @@
 // v1.83 — OTP TELEGRAM UNTUK PERSETUJUAN PEMBARUAN APLIKASI.
 //
 // Fitur (permintaan pemilik): pembaruan versi aplikasi dilindungi OTP.
-// Alur: ada pembaruan -> tombol update meminta OTP -> OTP dikirim ke
-// Telegram pemilik aplikasi -> kode dimasukkan di menu AKUN (UPDATE+OTP)
+// Alur (v1.84 — khusus OPERATOR; admin bebas tanpa OTP): ada pembaruan ->
+// operator klik update -> panel OTP meminta kode -> OTP dikirim ke
+// Telegram pemilik aplikasi -> kode dimasukkan di panel persetujuan
 // -> host memverifikasi -> aplikasi meng-update dirinya sendiri dan mulai
 // ulang OTOMATIS (tanpa konfirmasi tambahan).
 //
@@ -201,7 +202,7 @@ pub fn otp_message(code: &str, pemohon: &str, dari: &str, ke: &str) -> String {
         s.push_str(" \u{2192} ");
         s.push_str(ke);
     }
-    s.push_str("\n\nMasukkan kode ini di menu AKUN \u{2192} UPDATE+OTP aplikasi untuk \
+    s.push_str("\n\nMasukkan kode ini di panel persetujuan OTP (menu AKUN) aplikasi untuk \
                 menyetujui pemasangan pembaruan (aplikasi lalu memperbarui dirinya sendiri).");
     s.push_str("\nJika Anda TIDAK meminta kode ini, abaikan pesan ini.");
     s

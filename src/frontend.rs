@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.83">
+<meta name="npb-version" content="v1.84">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -146,8 +146,8 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
   function ui(){
     var st=document.createElement("style");
     st.textContent="#npbVer{position:fixed;top:6px;right:8px;z-index:99998;font:600 12px system-ui,sans-serif;background:#1f3b63;color:#fff;border:0;border-radius:14px;padding:5px 12px;cursor:pointer;opacity:.9}#npbVer:hover{opacity:1}"+
-    "#npbBox{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center}#npbBox .c{background:#fff;color:#111;border-radius:10px;padding:18px 20px;width:min(560px,92vw);max-height:86vh;overflow:auto;font:14px system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.4)}"+
-    "#npbBox h3{margin:0 0 8px}#npbBox button{font:600 13px system-ui;padding:6px 12px;border-radius:6px;border:1px solid #1f3b63;background:#1f3b63;color:#fff;cursor:pointer;margin:2px 4px 2px 0}#npbBox button.s{background:#fff;color:#1f3b63}#npbBox table{width:100%;border-collapse:collapse;margin:8px 0}#npbBox td{padding:4px 6px;border-bottom:1px solid #ddd;font-size:13px}#npbBox .m{background:#eef4ff;border-radius:6px;padding:8px;margin:8px 0;white-space:pre-wrap}";
+    "#npbBox,#npbSBox{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center}#npbBox .c,#npbSBox .c{background:#fff;color:#111;border-radius:10px;padding:18px 20px;width:min(560px,92vw);max-height:86vh;overflow:auto;font:14px system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.4)}"+
+    "#npbBox h3,#npbSBox h3{margin:0 0 8px}#npbBox button,#npbSBox button{font:600 13px system-ui;padding:6px 12px;border-radius:6px;border:1px solid #1f3b63;background:#1f3b63;color:#fff;cursor:pointer;margin:2px 4px 2px 0}#npbBox button.s,#npbSBox button.s{background:#fff;color:#1f3b63}#npbBox table,#npbSBox table{width:100%;border-collapse:collapse;margin:8px 0}#npbBox td,#npbSBox td{padding:4px 6px;border-bottom:1px solid #ddd;font-size:13px}#npbBox .m,#npbSBox .m{background:#eef4ff;border-radius:6px;padding:8px;margin:8px 0;white-space:pre-wrap}";
     document.head.appendChild(st);
     var b=document.createElement("button");b.id="npbVer";b.textContent="NPB NYELL";b.title="Versi & pembaruan";document.body.appendChild(b);
     var box=document.createElement("div");box.id="npbBox";box.innerHTML='<div class="c"></div>';document.body.appendChild(box);
@@ -168,8 +168,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       var h="<h3>NPB NYELL — versi & pembaruan</h3><p>Versi aktif: <b>"+esc(v.current)+"</b>"+(v.custom?"":" (bawaan exe)")+"<br>Versi bawaan exe: "+esc(v.builtin)+"</p>";
       if(msg)h+="<div class='m'>"+esc(msg)+"</div>";
       h+="<p>Salin file pembaruan (.html / .zip) ke folder:<br><code>"+esc(v.updateDir)+"</code></p><button id='npbUp'>Pasang pembaruan sekarang</button>";
-      /* v1.83: status & pengaturan OTP Telegram (persetujuan pembaruan) */
-      h+="<h4 style='margin:14px 0 4px'>Persetujuan OTP Telegram</h4><div id='npbOtpBox'></div>";
       /* v1.74: PEMBARUAN OTOMATIS DARI REPO GITHUB (permintaan: aplikasi
          mengambil pembaruan dari repo github) — kotak alamat + tombol cek. */
       var gr=(ghStore().repo)||"";
@@ -189,21 +187,23 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       h+="<div style='text-align:right;margin-top:10px'><button class='s' id='npbX'>Tutup</button></div>";
       c.innerHTML=h;
       c.querySelector("#npbX").onclick=close;
-      /* v1.83: isi bagian OTP Telegram (status + pengaturan admin) */
-      var ob=c.querySelector("#npbOtpBox");
-      if(ob)npbRenderOtp(ob);
       c.querySelector("#npbUp").onclick=async function(){
-        /* v1.83: bila OTP Telegram aktif, pemasangan manual dari folder
-           update\ juga WAJIB disetujui lewat OTP pemilik aplikasi. */
-        var st=null;try{st=await pj("otp/status");}catch(eOtp){}
-        if(st&&st.enabled){
-          npbPanelOtp(c,"Persetujuan OTP — pembaruan dari folder update\\",
-            "Pemasangan file pembaruan dari folder update\\ menunggu persetujuan: klik MINTA OTP, masukkan kode dari Telegram, lalu aplikasi memasang pembaruan dan mulai ulang OTOMATIS.",
-            {dari:v.current,ke:""},
-            async function(kode){var r=await pj("update/apply",{otp:kode});npbSelesaiPasang(r,null);});
-          return;
+        /* v1.84: OTP Telegram hanya menggerbangi OPERATOR. Admin yang
+           login memasang pembaruan LANGSUNG tanpa OTP (permintaan
+           pemilik); operator tetap wajib kode dari Telegram selama
+           fitur aktif. */
+        var s=npbSess(),admin=!!(s&&s.r==="admin");
+        if(!admin){
+          var st=null;try{st=await pj("otp/status");}catch(eOtp){}
+          if(st&&st.enabled){
+            npbPanelOtp(c,"Persetujuan OTP — pembaruan dari folder update\\",
+              "Pemasangan file pembaruan dari folder update\\ menunggu persetujuan: klik MINTA OTP, masukkan kode dari Telegram, lalu aplikasi memasang pembaruan dan mulai ulang OTOMATIS.",
+              {dari:v.current,ke:""},
+              async function(kode){var r=await pj("update/apply",{otp:kode});npbSelesaiPasang(r,null);});
+            return;
+          }
         }
-        try{var r=await pj("update/apply");
+        try{var r=await pj("update/apply",{role:(s&&s.r)||""});
           if(r.status==="installed"){
             /* v1.16: begitu pembaruan terpasang (cadangan versi lama otomatis
                tersimpan di folder backup), cadangan terlama LANGSUNG dihapus
@@ -318,17 +318,19 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     b.onclick=function(){box.style.display="flex";render();};
     pj("versions").then(function(v){b.textContent="NPB NYELL "+v.current;}).catch(function(){});
 
-    /* ============ v1.83: OTP TELEGRAM — PERSETUJUAN PEMBARUAN ============
-       Permintaan pemilik: pembaruan versi aplikasi hanya boleh dipasang
-       setelah DISETUJUI lewat kode OTP yang masuk ke Telegram pemilik.
-       Alur: ada pembaruan -> tombol update membuka panel OTP -> MINTA OTP
-       -> kode dikirim ke Telegram pemilik -> masukkan 6 digit -> host
-       memverifikasi -> aplikasi MENG-UPDATE DIRINYA SENDIRI dan mulai ulang
-       OTOMATIS (tanpa konfirmasi tambahan).
-       Dipakai oleh dua pintu: pemasangan manual (folder update\) dan
-       pembaruan otomatis dari repo GitHub. Pembaruan tanpa OTP ditolak
-       HOST (403) selama fitur aktif — operator/user tidak bisa memasang
-       pembaruan tanpa persetujuan pemilik. */
+    /* ============ v1.83/v1.84: OTP TELEGRAM — PERSETUJUAN PEMBARUAN ========
+       Permintaan pemilik: pembaruan versi aplikasi yang dipasang OPERATOR
+       hanya boleh jalan setelah DISETUJUI lewat kode OTP yang masuk ke
+       Telegram pemilik. Alur operator: ada pembaruan -> klik update ->
+       panel OTP MINTA OTP -> kode dikirim ke Telegram pemilik ->
+       masukkan 6 digit -> host memverifikasi -> aplikasi MENG-UPDATE
+       DIRINYA SENDIRI dan mulai ulang OTOMATIS (tanpa konfirmasi tambahan).
+       v1.84: ADMIN (sesi login role admin) TIDAK diminta OTP — memasang
+       langsung. Dipakai oleh dua pintu: pemasangan manual (folder
+       update\) dan pembaruan otomatis dari repo GitHub. Pembaruan
+       operator tanpa OTP ditolak HOST (403) selama fitur aktif; panel
+       pengaturan token bot + chat id kini hanya ada di jendela
+       PENGATURAN (tombol khusus admin di menu AKUN). */
     function npbSess(){try{return JSON.parse(sessionStorage.getItem("npb_session_v1")||"null");}catch(e){return null;}}
     function npbUserLabel(){
       var s=npbSess();
@@ -396,17 +398,20 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       lanjut.onclick=kirim;
       kode.onkeydown=function(ev){if(ev.key==="Enter"){ev.preventDefault();kirim();}};
     }
-    /* Pengaturan OTP Telegram (jendela versi, bagian "menu AKUN -> UPDATE+OTP").
-       Hanya ADMIN dapat menyimpan; host tetap mengunci: mengubah konfigurasi
-       yang SUDAH aktif meminta OTP sah (mencegah operator mematikan proteksi). */
+    /* Pengaturan OTP Telegram (v1.84: jendela PENGATURAN tersendiri —
+       tombol khusus ADMIN di menu AKUN; panel ini DIHAPUS dari jendela
+       versi agar operator tidak melihat pengaturan sama sekali).
+       Hanya ADMIN dapat menyimpan; host juga mengunci: permintaan non-admin
+       ditolak 403, dan mengubah konfigurasi yang SUDAH aktif meminta OTP
+       sah (mencegah operator mematikan proteksi). */
     async function npbRenderOtp(el){
       var st;try{st=await pj("otp/status");}catch(e){el.innerHTML="<div class='m'>Gagal membaca status OTP: "+esc(e.message)+"</div>";return;}
       var s=npbSess(),admin=!!(s&&s.r==="admin");
       var h="";
       if(st.enabled){
-        h+="<div class='m' style='background:#e8f8ee'>AKTIF \u2014 setiap pembaruan WAJIB disetujui lewat kode OTP dari Telegram: chat <b>"+esc(st.chatId)+"</b>, bot <code>"+esc(st.botTokenMasked)+"</code>.</div>";
+        h+="<div class='m' style='background:#e8f8ee'>AKTIF \u2014 pembaruan oleh OPERATOR wajib disetujui lewat kode OTP dari Telegram: chat <b>"+esc(st.chatId)+"</b>, bot <code>"+esc(st.botTokenMasked)+"</code>. ADMIN memasang pembaruan tanpa OTP.</div>";
       }else{
-        h+="<div class='m'>NONAKTIF \u2014 pembaruan dipasang tanpa persetujuan. Isi token bot &amp; chat id lalu SIMPAN agar pembaruan hanya bisa dipasang setelah Anda menyetujui OTP dari Telegram Anda.</div>";
+        h+="<div class='m'>NONAKTIF \u2014 semua pengguna bisa memasang pembaruan tanpa persetujuan. Isi token bot &amp; chat id lalu SIMPAN agar pembaruan oleh OPERATOR hanya bisa dipasang setelah Anda menyetujui OTP dari Telegram Anda (admin tetap bebas tanpa OTP).</div>";
       }
       h+="<div style='margin:6px 0 4px;font-size:12px;color:#555;line-height:1.5'>Cara: (1) buat bot lewat <b>@BotFather</b> di Telegram, salin tokennya; (2) kirim pesan apa pun ke bot Anda, ambil chat id dari <b>@userinfobot</b>; (3) isi keduanya \u2192 SIMPAN \u2192 UJI KIRIM. Bila Telegram lama rusak hingga OTP tidak terkirim: tutup aplikasi, sunting %LOCALAPPDATA%\\Bli\\config.json (kosongkan otp_bot_token &amp; otp_chat_id), lalu buka lagi.</div>";
       if(admin){
@@ -425,7 +430,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       var tokI=el.querySelector("#npbOtgTok"),chatI=el.querySelector("#npbOtgChat");
       if(st.botTokenMasked)tokI.placeholder=st.botTokenMasked+" (terpasang \u2014 isi baru untuk mengganti)";
       if(st.chatId)chatI.value=st.chatId;
-      function simpan(otp){return pj("otp/config",{botToken:(tokI.value||"").trim(),chatId:(chatI.value||"").trim(),otp:otp||""});}
+      function simpan(otp){return pj("otp/config",{botToken:(tokI.value||"").trim(),chatId:(chatI.value||"").trim(),otp:otp||"",role:"admin"});}
       var simpanBtn=el.querySelector("#npbOtgSave"),otpRow=null;
       simpanBtn.onclick=async function(){
         simpanBtn.disabled=true;simpanBtn.textContent="MENYIMPAN…";
@@ -470,11 +475,37 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       var testBtn=el.querySelector("#npbOtgTest");
       testBtn.onclick=async function(){
         testBtn.disabled=true;testBtn.textContent="MENGIRIM…";
-        try{await pj("otp/test");say("Pesan uji terkirim (memakai konfigurasi TERSIMPAN) \u2014 cek Telegram Anda.",true);}
+        try{await pj("otp/test",{role:"admin"});say("Pesan uji terkirim (memakai konfigurasi TERSIMPAN) \u2014 cek Telegram Anda.",true);}
         catch(e){say("Gagal: "+((e&&e.message)||e),false);}
         testBtn.disabled=false;testBtn.textContent="UJI KIRIM";
       };
     }
+
+    /* ============ v1.84: JENDELA PENGATURAN — KHUSUS ADMIN ============
+       Permintaan pemilik: tampilan pengaturan token bot + user id (chat
+       id) Telegram (dulu menempel di jendela versi, terlihat semua
+       pengguna) DIHAPUS dari sana dan dipindah ke jendela PENGATURAN
+       tersendiri yang hanya bisa dibuka lewat tombol PENGATURAN di menu
+       AKUN — tombol itu hanya muncul untuk admin yang login, dan host
+       juga menolak permintaan non-admin (403 AdminOnly). */
+    var sBox=document.createElement("div");
+    sBox.id="npbSBox";
+    sBox.innerHTML="<div class='c'>"+
+      "<h3>PENGATURAN \u2014 Persetujuan OTP Telegram</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Operator tidak melihat pengaturan ini; saat memasang pembaruan versi, operator wajib kode OTP dari Telegram Anda, sedangkan ADMIN langsung memasang tanpa OTP.</div>"+
+      "<div id='npbOtpBox'></div>"+
+      "<div style='text-align:right;margin-top:10px'><button class='s' id='npbSBoxX'>Tutup</button></div></div>";
+    document.body.appendChild(sBox);
+    function tutupS(){sBox.style.display="none";}
+    sBox.addEventListener("click",function(e){if(e.target===sBox)tutupS();});
+    try{document.getElementById("npbSBoxX").onclick=tutupS;}catch(eS){}
+    window.npbOpenOtpSettings=function(){
+      var s=npbSess();
+      if(!s||s.r!=="admin"){alert("Pengaturan hanya dapat dibuka oleh ADMIN.");return;}
+      sBox.style.display="flex";
+      var ob=document.getElementById("npbOtpBox");
+      if(ob)npbRenderOtp(ob);
+    };
 
     /* ============ v1.74: PEMBARUAN OTOMATIS DARI REPO GITHUB ============
        (permintaan: "tolong perbaiki pada fitur update yang dimana
@@ -589,23 +620,27 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
           function say(t){if(msg){msg.style.display="block";msg.textContent=t;}}
           var bt=c.querySelector("#npbGhPull");
           if(bt)bt.onclick=async function(){
-            /* v1.83: bila OTP Telegram aktif, pembaruan GitHub WAJIB
-               disetujui lewat OTP: MINTA OTP -> kode masuk Telegram pemilik
-               -> verifikasi -> unduh + pasang + mulai ulang OTOMATIS. */
-            var st=null;try{st=await pj("otp/status");}catch(eOtp){}
-            if(st&&st.enabled){
-              npbPanelOtp(c,"Persetujuan OTP — pembaruan "+esc(info.ver)+" dari repo "+esc(repo),
-                "Pembaruan "+esc(info.ver)+" lebih baru dari versi aktif ("+esc(cur||"?")+"). Klik MINTA OTP \u2014 kode dikirim ke Telegram pemilik aplikasi \u2014 lalu masukkan 6 digitnya: paket diunduh, dipasang, dan aplikasi mulai ulang OTOMATIS.",
-                {dari:cur,ke:info.ver},
-                async function(kode){
-                  say("Mengunduh paket dari repo "+repo+" ...");
-                  var z=await ghFetchZip(repo);
-                  await ghStageZip(z.blob);
-                  say("Paket "+z.name+" siap di update\\ — memasang ...");
-                  var r=await pj("update/apply",{otp:kode});
-                  npbSelesaiPasang(r,say);
-                });
-              return;
+            /* v1.84: OTP hanya untuk OPERATOR — admin memasang langsung
+               tanpa OTP (permintaan pemilik). Operator tetap: MINTA OTP
+               -> kode masuk Telegram pemilik -> verifikasi -> unduh +
+               pasang + mulai ulang OTOMATIS. */
+            var sGh=npbSess(),adminGh=!!(sGh&&sGh.r==="admin");
+            if(!adminGh){
+              var st=null;try{st=await pj("otp/status");}catch(eOtp){}
+              if(st&&st.enabled){
+                npbPanelOtp(c,"Persetujuan OTP — pembaruan "+esc(info.ver)+" dari repo "+esc(repo),
+                  "Pembaruan "+esc(info.ver)+" lebih baru dari versi aktif ("+esc(cur||"?")+"). Klik MINTA OTP \u2014 kode dikirim ke Telegram pemilik aplikasi \u2014 lalu masukkan 6 digitnya: paket diunduh, dipasang, dan aplikasi mulai ulang OTOMATIS.",
+                  {dari:cur,ke:info.ver},
+                  async function(kode){
+                    say("Mengunduh paket dari repo "+repo+" ...");
+                    var z=await ghFetchZip(repo);
+                    await ghStageZip(z.blob);
+                    say("Paket "+z.name+" siap di update\\ — memasang ...");
+                    var r=await pj("update/apply",{otp:kode});
+                    npbSelesaiPasang(r,say);
+                  });
+                return;
+              }
             }
             bt.disabled=true;bt.textContent="Mengunduh ...";
             try{
@@ -614,7 +649,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
               say("Paket ditemukan: "+z.name+" ("+Math.round(z.blob.size/1024)+" KB). Menulis ke folder update\\ ...");
               await ghStageZip(z.blob);
               say("Paket sudah di update\\Bli-update.zip. Memasang ...");
-              var r=await pj("update/apply");
+              var r=await pj("update/apply",{role:(sGh&&sGh.r)||""});
               if(r.status==="installed"){
                 say("Terpasang: "+r.oldVersion+" -> "+r.newVersion+(r.exeUpdated?" (host exe ikut diganti)":""));
                 try{await window.npbPruneSilent();}catch(eP){}
@@ -1445,7 +1480,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     "#npbChip .npbRole{color:#55d5ce;font-size:11px}" +
     "#npbChip .npbWarn{color:#ffc46b;font-size:11px}" +
     "#npbChip button{border:0;border-radius:14px;padding:5px 11px;font:bold 11px Arial,sans-serif;cursor:pointer}" +
-    "#npbChip .bOtp{color:#d9f7e7;background:#16523f}" +
+    "#npbChip .bSet{color:#d9f7e7;background:#16523f}" +
     "#npbChip .bUser{background:#2b5a8f;color:#fff}" +
     "#npbChip .bPw{color:#bcd7f5;background:#1d3252}" +
     "#npbChip .bOut{background:#5a2430;color:#ffb3b3}" +
@@ -1484,7 +1519,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     ".npbModal .npbSyncTxt{flex:1;min-width:220px;font-size:12px;color:#9eb0c7;line-height:1.5}";
 
   /* ---------------- markup & wiring ---------------- */
-  var gate, chip, chipName, chipRole, chipWarn, btnUsers, boxU, boxP;
+  var gate, chip, chipName, chipRole, chipWarn, btnUsers, btnSet, boxU, boxP;
 
   function buildUI() {
     var st = document.createElement("style");
@@ -1553,16 +1588,11 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       '<span class="npbName" id="npbCName"></span>' +
       '<span class="npbRole" id="npbCRole"></span>' +
       '<span class="npbWarn" id="npbCWarn"></span>' +
-      '<button class="bOtp" id="npbCOtp" title="Update aplikasi + persetujuan OTP Telegram">UPDATE+OTP</button>' +
+      '<button class="bSet" id="npbCSet" title="Pengaturan persetujuan OTP Telegram (khusus admin)">PENGATURAN</button>' +
       '<button class="bUser" id="npbCUsers" title="Kelola pengguna (khusus admin)">PENGGUNA</button>' +
       '<button class="bPw" id="npbCPw" title="Ganti kata sandi sendiri">SANDI</button>' +
       '<button class="bOut" id="npbCOut" title="Keluar">KELUAR</button>';
     document.body.appendChild(chip);
-    /* v1.83: tombol UPDATE+OTP butuh jembatan host (tombol versi aplikasi);
-       di browser biasa disembunyikan saja. */
-    var btnOtpA = $("npbCOtp");
-    if (btnOtpA && !window.__NPB) btnOtpA.style.display = "none";
-
     /* v1.15: TES FOLDER — tombol KECIL tetap di POJOK KANAN BAWAH (halaman login
        & layar utama) + panel hasil kecil yang bisa ditutup. Di halaman login,
        hasil tes juga otomatis tampil di kotak FOLDER DATA pada kartu login. */
@@ -1643,15 +1673,14 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     $("npbCOut").addEventListener("click", doLogout);
     $("npbCPw").addEventListener("click", function () { openPw(false); });
     $("npbCUsers").addEventListener("click", openUsers);
-    /* v1.83: UPDATE+OTP (menu AKUN) — buka jendela versi & pembaruan yang
-       memuat alur persetujuan OTP Telegram + pengaturan bot (khusus admin).
-       Tersedia untuk semua yang sudah login; pemasangan tetap mustahil
-       tanpa kode OTP yang masuk ke Telegram pemilik aplikasi. */
-    var btnOtpB = $("npbCOtp");
-    if (btnOtpB) btnOtpB.addEventListener("click", function () {
-      var b = document.getElementById("npbVer");
-      if (b) b.click();
-      else alert("Fitur update + OTP hanya tersedia di dalam aplikasi Bli (NPB NYELL).");
+    /* v1.84: PENGATURAN (menu AKUN) — jendela pengaturan OTP Telegram
+       (token bot + chat id). Tombol HANYA untuk admin (disembunyikan di
+       doUnlock untuk operator / browser biasa); host juga menolak
+       permintaan non-admin. Tampilan UPDATE+OTP lama DIHAPUS. */
+    var btnSetChip = $("npbCSet");
+    if (btnSetChip) btnSetChip.addEventListener("click", function () {
+      if (window.npbOpenOtpSettings) window.npbOpenOtpSettings();
+      else alert("Pengaturan hanya tersedia di dalam aplikasi Bli (NPB NYELL).");
     });
     $("npbUClose").addEventListener("click", function () { boxU.style.display = "none"; });
     $("npbPClose").addEventListener("click", function () { boxP.style.display = "none"; });
@@ -1707,6 +1736,10 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     chipRole.textContent = u.r === "admin" ? "Admin" : "Operator";
     chipWarn.textContent = u.m ? "\u26a0 wajib ganti sandi" : "";
     btnUsers.style.display = u.r === "admin" ? "" : "none";
+    /* v1.84: tombol PENGATURAN (OTP Telegram) hanya untuk admin DAN hanya
+       di dalam aplikasi (butuh jembatan host) — operator tidak pernah
+       melihat pengaturan token bot / user id Telegram. */
+    btnSet.style.display = (u.r === "admin" && window.__NPB) ? "" : "none";
     chip.style.display = "flex";
     if (u.m) setTimeout(function () { openPw(true); }, 350);
   }
@@ -2122,7 +2155,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
   }
   function init() {
     buildUI();
-    chipName = $("npbCName"); chipRole = $("npbCRole"); chipWarn = $("npbCWarn"); btnUsers = $("npbCUsers");
+    chipName = $("npbCName"); chipRole = $("npbCRole"); chipWarn = $("npbCWarn"); btnUsers = $("npbCUsers"); btnSet = $("npbCSet");
     var ls = readLS();
     if (ls) { state = ls; }
     refreshAfterLoad();          /* tampilkan gerbang dulu, sinkron folder akun menyusul */

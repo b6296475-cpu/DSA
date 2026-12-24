@@ -1,6 +1,7 @@
-// Uji alur OTP TELEGRAM untuk PERSETUJUAN PEMBARUAN (v1.83):
-//   status, konfigurasi pertama (bebas) & terlindungi-OTP, gerbang
-//   /api/update/apply (403 tanpa/salah kode), sekali-pakai, jeda
+// Uji alur OTP TELEGRAM untuk PERSETUJUAN PEMBARUAN (v1.83/v1.84):
+//   status, gerbang per-PERAN (operator wajib OTP; admin bebas tanpa OTP),
+//   konfigurasi khusus admin (operator ditolak 403 AdminOnly; mengubah
+//   konfigurasi yang sudah aktif tetap wajib OTP), sekali-pakai, jeda
 //   anti-spam, pemasangan pakai kode sah, dan rollback yang tetap bebas
 //   (jalur pemulihan darurat).
 //
@@ -70,10 +71,29 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("request tanpa konfigurasi: {} {}", r.status, r.text()),
     );
 
-    println!("== D. konfigurasi pertama: bebas disimpan, token TIDAK dibalas utuh ==");
+    println!("== D. konfigurasi oleh OPERATOR => 403 AdminOnly (khusus admin) ==");
     let r = srv.jpost(
         "otp/config",
-        r#"{"botToken":"123456789:AAHfakeTokenUjiRahasia","chatId":"-100999"}"#,
+        r#"{"botToken":"123456789:AAHfakeTokenUjiRahasia","chatId":"-100999","role":"operator"}"#,
+    );
+    pf.cek(
+        r.status == 403 && r.ada("AdminOnly"),
+        "operator ditolak dari pengaturan OTP",
+        &format!("config oleh operator: {} {}", r.status, r.text()),
+    );
+
+    println!("== E. uji kirim oleh OPERATOR => 403 AdminOnly ==");
+    let r = srv.jpost("otp/test", r#"{"role":"operator"}"#);
+    pf.cek(
+        r.status == 403 && r.ada("AdminOnly"),
+        "operator ditolak dari uji kirim",
+        &format!("test oleh operator: {} {}", r.status, r.text()),
+    );
+
+    println!("== F. konfigurasi pertama oleh ADMIN: bebas, token TIDAK dibalas utuh ==");
+    let r = srv.jpost(
+        "otp/config",
+        r#"{"botToken":"123456789:AAHfakeTokenUjiRahasia","chatId":"-100999","role":"admin"}"#,
     );
     let t = r.text();
     let j = r.json();
@@ -93,7 +113,7 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("chat id: {}", t),
     );
 
-    println!("== E. status: aktif + token tertutup + pending kosong ==");
+    println!("== G. status: aktif + token tertutup + pending kosong ==");
     let r = srv.jpost("otp/status", "{}");
     let t = r.text();
     pf.cek(
@@ -107,16 +127,50 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("status token: {}", t),
     );
 
-    println!("== F. apply TANPA OTP saat aktif => 403 OtpRequired (belum minta) ==");
-    let r = srv.jpost("update/apply", "{}");
+    println!("== H. apply TANPA OTP oleh OPERATOR saat aktif => 403 OtpRequired ==");
+    let r = srv.jpost("update/apply", r#"{"role":"operator"}"#);
     pf.cek(
         r.status == 403 && r.ada("OtpRequired"),
-        &format!("apply ditolak 403 ({})", r.text()),
-        &format!("apply tanpa OTP: {} {}", r.status, r.text()),
+        "apply operator tanpa OTP ditolak 403",
+        &format!("apply operator tanpa OTP: {} {}", r.status, r.text()),
     );
 
-    println!("== G. minta OTP => terbit (mode uji), 300 detik ==");
-    let r = srv.jpost("otp/request", r#"{"user":"npb (admin)","fromVersion":"v1.83","toVersion":"v3.10"}"#);
+    println!("== I. apply oleh ADMIN tanpa OTP saat aktif => TERPASANG (v1.84) ==");
+    let upd = appdir.join("update");
+    std::fs::create_dir_all(&upd).unwrap();
+    buat_zip(
+        &srv.test_dir.join("paket-v3.10.zip"),
+        &[("paket-v3.10/index.html", html_v("v3.10"))],
+    );
+    std::fs::copy(srv.test_dir.join("paket-v3.10.zip"), upd.join("paket-v3.10.zip")).unwrap();
+    let r = srv.jpost("update/apply", r#"{"role":"admin"}"#);
+    let j = r.json();
+    pf.cek(
+        j["status"] == json!("installed") && j["newVersion"] == json!("v3.10"),
+        "admin memasang pembaruan TANPA OTP (paket v3.10)",
+        &format!("apply admin tanpa OTP: {}", r.text()),
+    );
+
+    println!("== J. admin bisa memasang lagi tanpa OTP (paket v3.11) ==");
+    buat_zip(
+        &srv.test_dir.join("paket-v3.11.zip"),
+        &[("paket-v3.11/index.html", html_v("v3.11"))],
+    );
+    std::fs::copy(srv.test_dir.join("paket-v3.11.zip"), upd.join("paket-v3.11.zip")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let r = srv.jpost("update/apply", r#"{"role":"admin"}"#);
+    let j = r.json();
+    pf.cek(
+        j["status"] == json!("installed") && j["newVersion"] == json!("v3.11"),
+        "admin bebas memasang berulang tanpa OTP",
+        &format!("apply admin kedua: {}", r.text()),
+    );
+
+    println!("== K. minta OTP (operator) => terbit (mode uji), 300 detik ==");
+    let r = srv.jpost(
+        "otp/request",
+        r#"{"user":"budi (operator)","fromVersion":"v3.11","toVersion":"v3.12"}"#,
+    );
     let j = r.json();
     pf.cek(
         j["ok"] == json!(true) && j["via"] == json!("test") && j["expiresInSeconds"] == json!(300),
@@ -131,50 +185,61 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("status pending: {}", t),
     );
 
-    println!("== H. apply OTP SALAH => 403 OtpInvalid ==");
-    let r = srv.jpost("update/apply", r#"{"otp":"000000"}"#);
+    println!("== L. apply operator OTP SALAH => 403 OtpInvalid ==");
+    let r = srv.jpost("update/apply", r#"{"role":"operator","otp":"000000"}"#);
     pf.cek(
         r.status == 403 && r.ada("OtpInvalid"),
-        &format!("OTP salah ditolak ({})", r.text()),
+        "OTP salah ditolak",
         &format!("OTP salah: {} {}", r.status, r.text()),
     );
 
-    println!("== I. apply OTP BENAR + paket v3.10 => terpasang ==");
-    let upd = appdir.join("update");
-    std::fs::create_dir_all(&upd).unwrap();
+    println!("== M. apply operator OTP BENAR + paket v3.12 => terpasang ==");
     buat_zip(
-        &srv.test_dir.join("paket-v3.10.zip"),
-        &[("paket-v3.10/index.html", html_v("v3.10"))],
+        &srv.test_dir.join("paket-v3.12.zip"),
+        &[("paket-v3.12/index.html", html_v("v3.12"))],
     );
-    std::fs::copy(srv.test_dir.join("paket-v3.10.zip"), upd.join("paket-v3.10.zip")).unwrap();
-    let r = srv.jpost("update/apply", r#"{"otp":"424242"}"#);
+    std::fs::copy(srv.test_dir.join("paket-v3.12.zip"), upd.join("paket-v3.12.zip")).unwrap();
+    let r = srv.jpost("update/apply", r#"{"role":"operator","otp":"424242"}"#);
     let j = r.json();
     pf.cek(
-        j["status"] == json!("installed") && j["newVersion"] == json!("v3.10"),
-        &format!("paket v3.10 terpasang lewat OTP ({})", r.text()),
-        &format!("pasang dengan OTP: {}", r.text()),
+        j["status"] == json!("installed") && j["newVersion"] == json!("v3.12"),
+        "operator memasang lewat OTP sah (paket v3.12)",
+        &format!("pasang operator dengan OTP: {}", r.text()),
     );
 
-    println!("== J. kode yang sama tak bisa dipakai lagi (sekali pakai) ==");
+    println!("== N. kode yang sama tak bisa dipakai lagi (sekali pakai) ==");
     buat_zip(
-        &srv.test_dir.join("paket-v3.11.zip"),
-        &[("paket-v3.11/index.html", html_v("v3.11"))],
+        &srv.test_dir.join("paket-v3.13.zip"),
+        &[("paket-v3.13/index.html", html_v("v3.13"))],
     );
-    std::fs::copy(srv.test_dir.join("paket-v3.11.zip"), upd.join("paket-v3.11.zip")).unwrap();
+    std::fs::copy(srv.test_dir.join("paket-v3.13.zip"), upd.join("paket-v3.13.zip")).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    let r = srv.jpost("update/apply", r#"{"otp":"424242"}"#);
+    let r = srv.jpost("update/apply", r#"{"role":"operator","otp":"424242"}"#);
     pf.cek(
         r.status == 403 && r.ada("OtpRequired"),
-        "kode terpakai otomatis hangus",
+        "kode terpakai otomatis hangus (v3.13 tertunda)",
         &format!("kode terpakai masih lolos: {} {}", r.status, r.text()),
     );
 
-    println!("== K. mengubah konfigurasi yang AKTIF wajib OTP ==");
-    // tanpa OTP => ditolak
-    let r = srv.jpost("otp/config", r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888"}"#);
+    println!("== O. mengubah konfigurasi yang AKTIF: operator & tanpa-OTP ditolak ==");
+    // oleh operator => 403 AdminOnly
+    let r = srv.jpost(
+        "otp/config",
+        r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888","role":"operator"}"#,
+    );
+    pf.cek(
+        r.status == 403 && r.ada("AdminOnly"),
+        "operator ditolak dari ubah konfigurasi",
+        &format!("ubah konfig oleh operator: {} {}", r.status, r.text()),
+    );
+    // oleh admin tapi tanpa OTP => 403 OtpRequired
+    let r = srv.jpost(
+        "otp/config",
+        r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888","role":"admin"}"#,
+    );
     pf.cek(
         r.status == 403 && r.ada("OtpRequired"),
-        "ubah konfigurasi tanpa OTP ditolak",
+        "admin mengubah konfigurasi aktif tanpa OTP ditolak",
         &format!("ubah konfig tanpa OTP: {} {}", r.status, r.text()),
     );
     // minta OTP baru (jeda uji = 0) lalu ubah dengan kode sah
@@ -186,7 +251,7 @@ fn uji_otp_persetujuan_pembaruan() {
     );
     let r = srv.jpost(
         "otp/config",
-        r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888","otp":"424242"}"#,
+        r#"{"botToken":"123456789:TokenBaru456","chatId":"-100888","otp":"424242","role":"admin"}"#,
     );
     pf.cek(
         r.json()["enabled"] == json!(true),
@@ -200,7 +265,7 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("chat id baru: {}", r.text()),
     );
 
-    println!("== L. rollback TETAP tanpa OTP (jalur pemulihan darurat) ==");
+    println!("== P. rollback TETAP tanpa OTP (jalur pemulihan darurat) ==");
     let nama = std::fs::read_dir(appdir.join("backup"))
         .map(|rd| {
             rd.filter_map(|e| e.ok())
@@ -218,14 +283,17 @@ fn uji_otp_persetujuan_pembaruan() {
         &format!("rollback: {} {}", r.status, r.text()),
     );
 
-    println!("== M. nonaktifkan OTP (dengan kode sah) => apply bebas lagi ==");
+    println!("== Q. nonaktifkan OTP oleh admin (dengan kode sah) => apply bebas lagi ==");
     let r = srv.jpost("otp/request", "{}");
     pf.cek(
         r.json()["ok"] == json!(true),
         "OTP terbit untuk nonaktifkan",
         &format!("OTP: {}", r.text()),
     );
-    let r = srv.jpost("otp/config", r#"{"botToken":"","chatId":"","otp":"424242"}"#);
+    let r = srv.jpost(
+        "otp/config",
+        r#"{"botToken":"","chatId":"","otp":"424242","role":"admin"}"#,
+    );
     pf.cek(
         r.json()["enabled"] == json!(false),
         &format!("OTP dinonaktifkan ({})", r.text()),
@@ -233,8 +301,8 @@ fn uji_otp_persetujuan_pembaruan() {
     );
     let r = srv.jpost("update/apply", "{}");
     pf.cek(
-        r.status == 200,
-        "apply kini bebas tanpa OTP",
+        r.status == 200 && r.json()["status"] == json!("installed"),
+        "apply kini bebas tanpa OTP (paket v3.13 tertunda terpasang)",
         &format!("apply setelah nonaktif: {} {}", r.status, r.text()),
     );
 
@@ -251,7 +319,7 @@ fn uji_otp_jeda_anti_spam() {
     );
     srv.jpost(
         "otp/config",
-        r#"{"botToken":"111:Uji","chatId":"42"}"#,
+        r#"{"botToken":"111:Uji","chatId":"42","role":"admin"}"#,
     );
     let r = srv.jpost("otp/request", "{}");
     pf.cek(

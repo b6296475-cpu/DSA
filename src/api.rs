@@ -6,6 +6,9 @@
 //   PUT  /api/fs/write?root=&path=  (isi = bytes mentah)
 //   v1.83: POST /api/otp/status, /api/otp/config, /api/otp/request,
 //        /api/otp/test — OTP Telegram untuk persetujuan pembaruan.
+//   v1.84: gerbang OTP kini PER-PERAN — OTP hanya menggerbangi OPERATOR;
+//        admin ("role":"admin" dari sesi login) memasang pembaruan tanpa
+//        OTP, dan /api/otp/config + /api/otp/test HANYA menerima admin.
 // Semua endpoint (kecuali ping & focus) dicek token X-NPB-Token.
 
 use crate::paths::{io_err, sanitize_rel_path, ApiError};
@@ -88,7 +91,7 @@ pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body:
         ("POST", "/api/otp/status") => api_otp_status(state),
         ("POST", "/api/otp/config") => api_otp_config(state, body),
         ("POST", "/api/otp/request") => api_otp_request(state, body),
-        ("POST", "/api/otp/test") => api_otp_test(state),
+        ("POST", "/api/otp/test") => api_otp_test(state, body),
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
         ("POST", "/api/convert/line00") => api_convert_line00(state, body),
@@ -395,32 +398,45 @@ fn api_log(state: &AppState, body: &[u8]) -> Reply {
 }
 
 /// POST /api/update/apply — pasang pembaruan dari folder update\.
-/// v1.83: bila fitur OTP Telegram AKTIF, isi permintaan wajib memuat
+/// v1.84: OTP Telegram kini menggerbangi OPERATOR SAJA. Permintaan yang
+/// menyertai {"role":"admin"} (dari sesi admin yang login) memasang
+/// pembaruan LANGSUNG tanpa OTP (permintaan pemilik: admin tidak usah
+/// minta OTP saat update versi). Tanpa peran admin — operator maupun
+/// yang belum login — bila fitur OTP aktif, permintaan wajib memuat
 /// {"otp":"<6 digit>"} yang sah (dikirim ke Telegram pemilik aplikasi
-/// lewat /api/otp/request). Tanpa OTP sah => 403, pembaruan TIDAK
-/// dipasang — operator/user tidak bisa memperbarui aplikasi tanpa
-/// persetujuan pemilik lewat Telegram. Bila OTP belum dikonfigurasi,
-/// perilaku lama berlaku (kompatibel exe/halaman versi sebelumnya).
+/// lewat /api/otp/request); tanpa OTP sah => 403, pembaruan TIDAK
+/// dipasang. Bila OTP belum dikonfigurasi, perilaku lama berlaku
+/// (kompatibel exe/halaman versi sebelumnya).
 fn api_update_apply(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
     struct ApplyBody {
         #[serde(default)]
         otp: String,
+        #[serde(default)]
+        role: String,
     }
     let b: ApplyBody = parse_body(body).unwrap_or_default();
+    let admin = b.role.trim().eq_ignore_ascii_case("admin");
     if state.otp_enabled() {
-        let now = crate::timefmt::now_ms();
-        match state.otp.lock().unwrap().verify(b.otp.trim(), now) {
-            Ok(()) => state.log_line(
+        if admin {
+            state.log_line(
                 "info",
-                "OTP pembaruan TERVERIFIKASI — pemasangan disetujui lewat Telegram",
-            ),
-            Err(e) => {
-                state.log_line(
-                    "warn",
-                    &format!("Pemasangan pembaruan DITOLAK: OTP tidak sah ({})", e.code),
-                );
-                return err_reply(&e);
+                "Pemasangan pembaruan oleh ADMIN — tanpa OTP (v1.84: admin bebas memasang)",
+            );
+        } else {
+            let now = crate::timefmt::now_ms();
+            match state.otp.lock().unwrap().verify(b.otp.trim(), now) {
+                Ok(()) => state.log_line(
+                    "info",
+                    "OTP pembaruan TERVERIFIKASI — pemasangan operator disetujui lewat Telegram",
+                ),
+                Err(e) => {
+                    state.log_line(
+                        "warn",
+                        &format!("Pemasangan pembaruan DITOLAK: OTP tidak sah ({})", e.code),
+                    );
+                    return err_reply(&e);
+                }
             }
         }
     }
@@ -450,12 +466,15 @@ fn env_u64(nama: &str, bawaan: u64) -> u64 {
     std::env::var(nama).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(bawaan)
 }
 
-/// POST /api/otp/config {botToken, chatId, otp?} — simpan / nonaktifkan
-/// konfigurasi OTP Telegram. Bila OTP SUDAH aktif, SETIAP perubahan
-/// (termasuk menonaktifkan) wajib disertai OTP sah — operator tidak bisa
-/// mematikan proteksi diam-diam. Pengaturan pertama kali bebas (belum ada
-/// yang dilindungi). Pemulihan darurat bila Telegram/OTP terkunci: sunting
-/// config.json saat aplikasi tertutup.
+/// POST /api/otp/config {botToken, chatId, otp?, role?} — simpan /
+/// nonaktifkan konfigurasi OTP Telegram. v1.84: HANYA ADMIN (sesi login
+/// dengan role "admin", tombol PENGATURAN di menu akun) yang boleh
+/// menyimpan — permintaan lain ditolak 403 AdminOnly. Bila OTP SUDAH
+/// aktif, SETIAP perubahan (termasuk menonaktifkan) tetap wajib disertai
+/// OTP sah — operator tidak bisa mematikan proteksi diam-diam.
+/// Pengaturan pertama kali bebas (belum ada yang dilindungi). Pemulihan
+/// darurat bila Telegram/OTP terkunci: sunting config.json saat aplikasi
+/// tertutup.
 fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
     struct CfgBody {
@@ -465,11 +484,26 @@ fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
         chat_id: String,
         #[serde(default)]
         otp: String,
+        #[serde(default)]
+        role: String,
     }
     let b: CfgBody = match parse_body(body) {
         Ok(b) => b,
         Err(e) => return err_reply(&e),
     };
+    if !b.role.trim().eq_ignore_ascii_case("admin") {
+        state.log_line(
+            "warn",
+            "Perubahan konfigurasi OTP DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
+        );
+        return err_reply(&ApiError {
+            status: 403,
+            code: "AdminOnly",
+            message: "Pengaturan OTP Telegram hanya dapat diubah oleh ADMIN \u{2014} lewat tombol \
+                     PENGATURAN di menu akun (khusus admin)."
+                .into(),
+        });
+    }
     let tok = b.bot_token.trim().to_string();
     let chat = b.chat_id.trim().to_string();
     let aktif = !tok.is_empty() && !chat.is_empty();
@@ -534,7 +568,7 @@ fn api_otp_request(state: &AppState, body: &[u8]) -> Reply {
     };
     if tok.is_empty() || chat.is_empty() {
         return err_reply(&ApiError::bad_request(
-            "OTP Telegram belum dikonfigurasi — admin membuka menu AKUN (UPDATE+OTP) dan mengisi token bot + chat id terlebih dulu.",
+            "OTP Telegram belum dikonfigurasi \u{2014} admin membuka tombol PENGATURAN (khusus admin, menu akun) dan mengisi token bot + chat id terlebih dulu.",
         ));
     }
     let now = crate::timefmt::now_ms();
@@ -588,10 +622,25 @@ fn api_otp_request(state: &AppState, body: &[u8]) -> Reply {
     }
 }
 
-/// POST /api/otp/test — kirim pesan uji ke chat Telegram tujuan (memastikan
-/// token bot & chat id benar SEBELUM berpegang padanya untuk persetujuan
-/// pembaruan). Tidak menerbitkan OTP.
-fn api_otp_test(state: &AppState) -> Reply {
+/// POST /api/otp/test {role?} — kirim pesan uji ke chat Telegram tujuan
+/// (memastikan token bot & chat id benar SEBELUM berpegang padanya untuk
+/// persetujuan pembaruan). Tidak menerbitkan OTP. v1.84: HANYA ADMIN.
+fn api_otp_test(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct TestBody {
+        #[serde(default)]
+        role: String,
+    }
+    let b: TestBody = parse_body(body).unwrap_or_default();
+    if !b.role.trim().eq_ignore_ascii_case("admin") {
+        state.log_line("warn", "Uji kirim Telegram OTP DITOLAK: hanya ADMIN");
+        return err_reply(&ApiError {
+            status: 403,
+            code: "AdminOnly",
+            message: "Uji kirim hanya dapat dilakukan oleh ADMIN dari tombol PENGATURAN."
+                .into(),
+        });
+    }
     let (tok, chat) = {
         let cfg = state.cfg.lock().unwrap().clone();
         (

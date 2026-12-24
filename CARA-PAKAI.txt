@@ -91,30 +91,38 @@ KEMBALIKAN VERSI (ROLLBACK) MENYELURUH:
   - "Versi bawaan exe" = kembali ke versi tertanam di dalam Bli.exe;
     semua file pembaruan dibersihkan
 
-PERSETUJUAN OTP TELEGRAM UNTUK PEMBARUAN (v1.83)
+PERSETUJUAN OTP TELEGRAM UNTUK PEMBARUAN (v1.83, disempurnakan v1.84)
 ------------------------------------------------
-Bila diaktifkan, setiap pembaruan aplikasi HANYA bisa dipasang setelah
-pemilik menyetujui kode OTP yang dikirim ke Telegram-nya. User/operator
-tetap bisa memakai aplikasi seperti biasa, tetapi TIDAK BISA memasang
-pembaruan tanpa kode OTP dari Telegram pemilik (ditolak langsung oleh
-host, bukan sekadar disembunyikan di tombol).
+Bila diaktifkan, pembaruan aplikasi yang dipasang oleh OPERATOR hanya
+bisa jalan setelah pemilik menyetujui kode OTP yang dikirim ke
+Telegram-nya. Operator tetap bisa memakai aplikasi seperti biasa,
+tetapi TIDAK BISA memasang pembaruan tanpa kode OTP dari Telegram
+pemilik (ditolak langsung oleh host, bukan sekadar disembunyikan di
+tombol). ADMIN tidak diminta OTP sama sekali - langsung memasang
+pembaruan.
 
 Cara mengaktifkan (SEKALI SAJA, oleh ADMIN):
   1. Di Telegram, buat bot lewat @BotFather (/newbot) -> salin TOKEN bot.
   2. Kirim pesan apa pun ke bot Anda, lalu ambil CHAT ID Anda dari
      @userinfobot.
-  3. Di aplikasi: login -> tombol UPDATE+OTP (menu akun, kanan atas)
-     -> bagian "Persetujuan OTP Telegram" -> isi token + chat id
-     -> SIMPAN -> UJI KIRIM (cek Telegram Anda, harus ada pesan tes).
-  4. Selesai. Sejak itu setiap tombol pembaruan meminta OTP dulu.
+  3. Di aplikasi: login sebagai ADMIN -> tombol PENGATURAN (menu akun,
+     kanan atas; tombol ini HANYA muncul untuk admin) -> isi token +
+     chat id -> SIMPAN -> UJI KIRIM (cek Telegram Anda, harus ada pesan
+     tes). Tampilan UPDATE+OTP lama sudah dihapus; pengaturan token dan
+     user id Telegram kini hanya terlihat oleh admin.
+  4. Selesai. Sejak itu pembaruan oleh operator selalu meminta OTP
+     dulu; admin bebas tanpa OTP.
 
 Cara kerja saat ada pembaruan:
-  ada pembaruan -> klik update -> panel MINTA OTP -> kode 6 digit
-  masuk ke Telegram pemilik (berlaku 5 menit, sekali pakai) ->
-  masukkan kodenya -> aplikasi otomatis meng-unduh, memasang, dan
-  memulai ulang dirinya sendiri (tanpa konfirmasi tambahan).
+  - OPERATOR: klik update -> panel MINTA OTP -> kode 6 digit masuk ke
+    Telegram pemilik (berlaku 5 menit, sekali pakai) -> masukkan
+    kodenya -> aplikasi otomatis meng-unduh, memasang, dan memulai
+    ulang dirinya sendiri (tanpa konfirmasi tambahan).
+  - ADMIN: klik update -> langsung terpasang tanpa OTP.
 
 Catatan:
+  - Pengaturan OTP (tombol PENGATURAN) HANYA untuk admin; operator
+    ditolak host (403) bila mencoba mengubahnya.
   - Mengubah/menonaktifkan pengaturan OTP yang sudah aktif juga
     diminta kode OTP (agar operator tidak bisa mematikan proteksi).
   - Tombol PENGGUNA (kelola akun) tetap HANYA untuk admin.
