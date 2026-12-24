@@ -330,7 +330,8 @@ fn uji_api_lengkap() {
     println!("== 13. update/apply: pasang versi baru (.html) ==");
     let upd = srv.app_dir.join("update");
     std::fs::create_dir_all(&upd).unwrap();
-    let html_asli = std::fs::read_to_string(root().join("assets").join("index.html")).unwrap();
+    // v1.82: frontend bawaan bersumber dari konstanta Rust (src/frontend.rs)
+    let html_asli = bli::frontend::INDEX_HTML.to_string();
     std::fs::write(
         upd.join("pembaruan-v1.99.html"),
         bump_versi(&html_asli, "v1.99"),

@@ -1,6 +1,6 @@
 # Bli — Aplikasi Desktop untuk NPB NYELL
 
-**Bli** adalah aplikasi desktop native berbahasa **Rust** yang menjalankan aplikasi web `index.html` (NPB NYELL) di jendela aplikasinya sendiri — **tanpa membuka browser apa pun**, dengan semua fitur tetap berjalan lancar dan persis seperti yang dirancang.
+**Bli** adalah aplikasi desktop native berbahasa **Rust** yang menjalankan aplikasi web (frontend NPB NYELL, sejak v1.82 bersumber dari konstanta Rust `src/frontend.rs`) di jendela aplikasinya sendiri — **tanpa membuka browser apa pun**, dengan semua fitur tetap berjalan lancar dan persis seperti yang dirancang.
 
 Aplikasi ini menggantikan peran "host" `NPB NYELL.exe`: menyajikan halaman lewat server lokal `127.0.0.1` dan menyediakan seluruh **API jembatan NPB** (folder data permanen tanpa dialog izin berulang, baca/tulis file, sistem pembaruan & cadangan versi, mulai ulang, dan lainnya).
 
@@ -91,12 +91,23 @@ Repo ini sudah memuat workflow `.github/workflows/build.yml`. Setelah di-push ke
 
 Setiap kali workflow Actions selesai, ia juga membuat dan mengkomit folder **`dist/`** ke dalam repo:
 
-- `dist/VERSION.txt` — nomor versi aplikasi web (dibaca dari `assets/index.html`)
+- `dist/VERSION.txt` — nomor versi aplikasi web (dibaca dari `npb-version` frontend di `src/frontend.rs`)
 - `dist/Bli-update.zip` — paket pembaruan menyeluruh (`index.html` + `Bli.exe` + `WebView2Loader.dll` bila ada)
 
 Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan otomatis dari repo GitHub** → isi alamat repo → **CEK PEMBARUAN GITHUB**. Aplikasi membaca `dist/VERSION.txt` dari repo, membandingkan dengan versi aktif, mengunduh `dist/Bli-update.zip` langsung dari repo (raw.githubusercontent.com), meletakkannya sendiri ke folder `update\`, lalu memasangnya lewat mekanisme pembaruan menyeluruh yang sudah ada (cadangan + rollback + pembatas cadangan tetap berjalan). Repo harus **PUBLIC**.
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
+
+### v1.82 — Frontend web kini bersumber dari Rust (src/frontend.rs) — statistik bahasa repo didominasi Rust
+
+Menyempurnakan v1.81 (seluruh alat sudah Rust), **file terakhir yang bukan Rust — `assets/index.html` (751 KB) — kini hidup sebagai konstanta Rust** `frontend::INDEX_HTML` di `src/frontend.rs`. Repo menjadi murni berbahasa Rust dan statistik bahasa GitHub tidak lagi didominasi HTML (sebelumnya HTML ~59%, kini Rust mayoritas mutlak — target 50%+ terlampaui jauh):
+
+- **Rantai build identik**: `build.rs` mengekstrak konstanta tersebut lalu mengompresnya menjadi gzip seperti v1.75 — exe menanam versi terkompresi (243 KB, bukan 733 KB) dan halaman tetap tersaji **byte-identik**; `Bli.exe` tidak membesar (diverifikasi: biner utama 0 kemunculan html polos).
+- **Sistem pembaruan TIDAK berubah**: paket pembaruan tetap memuat `index.html` — CI menuliskannya dari konstanta lewat bin baru `src/bin/ekstrak-frontend.rs` (`cargo run --release --bin ekstrak-frontend`); pembaruan manual `xxx.html`/`xxx.zip` tetap terpasang seperti biasa ke folder aplikasi.
+- **Perkakas ikut dipindahkan**: `apply-bridges` menyuntik jembatan native langsung di dalam `src/frontend.rs` (helper `frontend::replace_html_in_source` — kepala/helper/ujian file utuh, tetap idempoten); `push-ke-github` membaca `npb-version` dari sumber Rust dengan parser resmi host (`update::parse_version`).
+- **`.gitattributes` baru**: seluruh `*.rs` dipaksa LF di semua platform — ekstraksi/CI deterministik, tidak lagi tergantung `autocrlf` (dulu checkout Windows membuat index.html di dalam paket ber-CRLF).
+- **Verifikasi identitas**: hasil ekstraksi dibandingkan byte-per-byte terhadap `assets/index.html` lama — satu-satunya perbedaan adalah meta `npb-version` v1.81 → v1.82 (naik versi memang disengaja); gzip tertanam terdekompresi identik.
+- **Uji**: 67 unit + 99 API + 31 pembaruan + 12 jembatan lulus; 21 skenario golden-vector tetap konsisten; `apply-bridges --check` idempoten.
 
 ### v1.75 — Bli lebih ringan (disk + RAM), tanpa menghilangkan fitur
 
@@ -189,9 +200,14 @@ Hasil pengukuran nyata (Linux, build release, localhost, median 3 run × 200 per
 
 ```
 Bli/
-├── assets/index.html      aplikasi web NPB NYELL (dikompresi gzip saat build)
-├── build.rs              kompresi index.html -> gzip saat build (v1.75)
 ├── src/
+│   ├── frontend.rs       FRONTEND WEB NPB NYELL — kini konstanta Rust
+│   │                     INDEX_HTML (v1.82; dulu assets/index.html).
+│   │                     build.rs mengekstrak + mengompresi gzip
+│   │                     saat build; ekstrak-frontend menuliskannya
+│   │                     kembali menjadi file index.html bila perlu
+│   ├── build.rs          ekstrak konstanta frontend -> gzip saat build
+│   │                     (v1.75; sumber pindah ke Rust di v1.82)
 │   ├── lib.rs            pustaka host: seluruh modul (v1.81) — dipakai
 │   │                     exe, binari alat, dan uji integrasi
 │   ├── main.rs            titik masuk + mode uji (Linux)
@@ -218,8 +234,10 @@ Bli/
 │   ├── paths.rs           validasi jalur (anti path-traversal)
 │   ├── timefmt.rs         format waktu tanpa dependensi
 │   └── bin/               perkakas Rust (v1.81 — seluruh alat repo):
-│       ├── apply-bridges.rs   terapkan jembatan native v1.78 ke
-│       │                     assets/index.html (dijalankan CI, idempoten)
+│       ├── apply-bridges.rs   terapkan jembatan native v1.78 di dalam
+│       │                     src/frontend.rs (dijalankan CI, idempoten)
+│       ├── ekstrak-frontend.rs tulis INDEX_HTML menjadi file index.html
+│       │                     (dipakai CI untuk paket dist/Bli-update.zip)
 │       ├── gen-golden.rs      generator/verifikator golden-vector mesin
 │       │                     (default: verifikasi; --write: tulis ulang)
 │       ├── build-windows.rs  bangun Bli.exe release (pengganti .bat)

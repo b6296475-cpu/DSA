@@ -3,7 +3,7 @@
 //   - log langkah otomatis ke push-log.txt di sebelah file ini
 //   - identitas git + safe.directory disiapkan otomatis bila belum ada
 //   - .gitignore dibuat ulang bila hilang
-//   - dist/VERSION.txt disinkronkan dari npb-version di assets/index.html
+//   - dist/VERSION.txt disinkronkan dari npb-version di src/frontend.rs
 //   - push biasa; bila ditolak diulang sekali dengan mode PENIMPA (--force)
 // Semua kegagalan berhenti dengan pesan jelas + jeda Enter.
 //
@@ -88,31 +88,13 @@ fn buat_gitignore(dir: &Path) {
     let _ = std::fs::write(dir.join(".gitignore"), isi);
 }
 
-/// Ambil nilai npb-version dari assets/index.html (mis. "v1.81").
-/// Meniru regex batch lama: npb-version.\s*content=.\s*([A-Za-z0-9.]+)
+/// Ambil nilai npb-version dari frontend bawaan (v1.82: src/frontend.rs —
+/// dulu assets/index.html), mis. "v1.82". Memakai parser resmi host
+/// (update::parse_version) agar tak pernah beda hasil dengan aplikasi.
 fn baca_versi_web(dir: &Path) -> Option<String> {
-    let h = std::fs::read_to_string(dir.join("assets").join("index.html")).ok()?;
-    let b = h.as_bytes();
-    let mut pos = 0usize;
-    while let Some(rel) = h[pos..].find("npb-version") {
-        let mut m = pos + rel + "npb-version".len();
-        // cari "content" berikutnya
-        let jarak = h[m..].find("content=")?;
-        m += jarak + "content=".len();
-        // lewati pemisah (spasi/kutip)
-        while m < b.len() && (b[m] as char).is_whitespace() || (m < b.len() && (b[m] == b'"' || b[m] == b'\'')) {
-            m += 1;
-        }
-        let mulai = m;
-        while m < b.len() && (b[m].is_ascii_alphanumeric() || b[m] == b'.') {
-            m += 1;
-        }
-        if m > mulai {
-            return Some(h[mulai..m].to_string());
-        }
-        pos = pos + rel + 1;
-    }
-    None
+    let source = std::fs::read_to_string(dir.join("src").join("frontend.rs")).ok()?;
+    let html = bli::frontend::html_from_source(&source)?;
+    bli::update::parse_version(html.as_bytes())
 }
 
 fn main() {
@@ -214,7 +196,7 @@ fn main() {
         println!("    aktifkan Hidden items di menu View Explorer supaya terlihat.");
     }
 
-    // PERBAIKAN 3: dist\VERSION.txt disamakan dengan assets\index.html
+    // PERBAIKAN 3: dist\VERSION.txt disamakan dengan npb-version frontend
     if let Some(v) = baca_versi_web(&dir) {
         let _ = std::fs::create_dir_all(dir.join("dist"));
         let _ = std::fs::write(

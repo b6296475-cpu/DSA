@@ -1,7 +1,37 @@
-<!DOCTYPE html>
+// FRONTEND NPB NYELL - sumber Rust (v1.82).
+//
+// Sebelum v1.82 frontend web hidup sebagai file assets/index.html; kini
+// SELURUH isinya menjadi konstanta Rust di bawah - satu-satunya sumber
+// frontend bawaan di repo. Rantai build tidak berubah: build.rs
+// mengekstrak string ini, mengompresnya menjadi gzip, lalu exe menanam
+// hasil kompresi persis seperti v1.75 - halaman tetap tersaji
+// byte-identik dan exe tetap ramping (frontend tidak membesarkan
+// Bli.exe karena yang tertanam tetap versi gzip-nya).
+//
+// Konsekuensi: repo kini murni berbahasa Rust (statistik bahasa GitHub
+// tidak lagi didominasi HTML) dan frontend bawaan mustahil terpisah
+// dari kode hostnya.
+//
+// Yang memakai modul ini:
+//   - build.rs          ekstrak + kompres gzip -> tertanam di exe
+//   - apply-bridges     suntik jembatan native (idempoten)
+//   - ekstrak-frontend  tulis index.html (untuk paket dist/)
+//   - push-ke-github    baca npb-version -> dist/VERSION.txt
+//   - tests/api.rs      bandingkan halaman tersaji dengan sumber
+//
+// Cara menyunting frontend: ubah langsung isi konstanta di bawah.
+// JANGAN menambah string mentah dengan penanda yang sama di file ini -
+// pengekstrak memakai kemunculan PERTAMA yang ia temukan.
+
+use std::path::PathBuf;
+
+/// Seluruh isi index.html bawaan - frontend aplikasi web NPB NYELL,
+/// sudah memuat jembatan native v1.77/v1.78. Jangan disunting lewat
+/// file lain; ini sumber tunggalnya.
+pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.81">
+<meta name="npb-version" content="v1.82">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -10980,3 +11010,79 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
 </script>
 </body>
 </html>
+"####;
+
+/// Penanda pembuka/penutup string mentah yang membungkus INDEX_HTML
+/// di file ini (dipakai oleh pengekstrak - build.rs & apply-bridges).
+/// CATATAN: pengekstrak selalu memakai kemunculan pertama di file.
+const RAW_OPEN: &str = "r####\"";
+const RAW_CLOSE: &str = "\"####";
+
+/// Jalur file sumber modul ini (relatif repo).
+pub fn source_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("frontend.rs")
+}
+
+/// Ambil potongan html dari isi file sumber ini (di antara penanda
+/// string mentah). None = format file rusak / penanda tidak ketemu.
+pub fn html_from_source(source: &str) -> Option<&str> {
+    let start = source.find(RAW_OPEN)? + RAW_OPEN.len();
+    let end = start + source[start..].find(RAW_CLOSE)?;
+    Some(&source[start..end])
+}
+
+/// Baca isi frontend bawaan langsung dari file sumber di repo
+/// (untuk perkakas pendamping; aplikasi sendiri memakai versi gzip
+/// yang tertanam oleh build.rs).
+pub fn load_html() -> Option<String> {
+    let source = std::fs::read_to_string(source_path()).ok()?;
+    html_from_source(&source).map(|s| s.to_string())
+}
+
+/// Ganti isi html di dalam teks sumber file ini, TANPA menyentuh
+/// bagian lain (kepala, helper, uji). None = penanda tidak ketemu.
+pub fn replace_html_in_source(source: &str, html: &str) -> Option<String> {
+    let start = source.find(RAW_OPEN)? + RAW_OPEN.len();
+    let end = start + source[start..].find(RAW_CLOSE)?;
+    let mut out = String::with_capacity(source.len() + html.len());
+    out.push_str(&source[..start]);
+    out.push_str(html);
+    out.push_str(&source[end..]);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_index_html_utuh() {
+        assert!(INDEX_HTML.len() > 100_000, "frontend bawaan harus lengkap");
+        assert!(INDEX_HTML.starts_with("<!DOCTYPE html>"));
+        assert!(INDEX_HTML.contains("npb-version"));
+    }
+
+    #[test]
+    fn test_ekstraksi_round_trip() {
+        let dummy = format!(
+            "// kepala\npub const X: &str = {}dummy{};\n// ekor\n",
+            RAW_OPEN, RAW_CLOSE
+        );
+        assert_eq!(html_from_source(&dummy), Some("dummy"));
+        let ganti = replace_html_in_source(&dummy, "baru").unwrap();
+        assert_eq!(html_from_source(&ganti), Some("baru"));
+        assert!(ganti.starts_with("// kepala"));
+        assert!(ganti.ends_with("// ekor\n"));
+    }
+
+    #[test]
+    fn test_sumber_file_konsisten_dengan_konstanta() {
+        // file ini sendiri harus bisa diekstrak dan identik dengan
+        // konstanta (menjaga sinkron penanda vs isi).
+        let source = std::fs::read_to_string(source_path()).unwrap();
+        let html = html_from_source(&source).expect("sumber frontend rusak");
+        assert_eq!(html, INDEX_HTML, "konstanta harus identik dengan file");
+    }
+}

@@ -1,5 +1,49 @@
-PERUBAHAN - SELURUH ALAT KINI BERBAHASA RUST (untuk Bli v1.81)
+PERUBAHAN - REPO MURNI RUST, FRONTEND BERSUMBER DARI RUST (untuk Bli v1.82)
 ==========================================================================
+
+PEMBARUAN v1.82: FILE TERAKHIR NON-RUST (assets/index.html) KINI
+KONSTANTA RUST - STATISTIK BAHASA REPO DIDOMINASI RUST
+---------------------------------------------------------------------
+Melengkapi v1.81, frontend web (751 KB) yang masih hidup sebagai file
+assets/index.html - penyebab HTML ~59% pada statistik bahasa GitHub -
+kini menjadi konstanta Rust murni:
+
+A. assets/index.html -> src/frontend.rs (modul frontend)
+   - seluruh isi html menjadi konstanta INDEX_HTML (string mentah);
+   - file assets/index.html DIHAPUS dari repo; statistik bahasa
+     GitHub kini didominasi Rust jauh melampaui target 50%;
+   - identitas byte diverifikasi: hasil ekstraksi == file lama
+     byte-per-byte, satu-satunya beda meta npb-version v1.81->v1.82.
+
+B. build.rs: sumber gzip kini src/frontend.rs (perilaku v1.75 sama -
+   exe tetap ramping; biner utama diverifikasi 0 kemunculan html
+   polos, hanya gzip 243 KB yang tertanam).
+
+C. src/bin/ekstrak-frontend.rs (BARU): tulis konstanta menjadi file
+   index.html - dipakai CI untuk menyusun dist/Bli-update.zip
+   (sistem pembaruan tetap memasang file index.html; perilaku
+   pembaruan .html/.zip TIDAK berubah sama sekali).
+
+D. src/bin/apply-bridges.rs: target suntikan jembatan pindah ke
+   src/frontend.rs lewat helper frontend::replace_html_in_source
+   (tetap idempoten; kepala/helper/ujian file tidak tersentuh).
+
+E. src/bin/push-ke-github.rs: baca_versi_web kini membaca
+   npb-version dari src/frontend.rs dengan parser resmi host
+   (update::parse_version).
+
+F. .github/workflows/build.yml: langkah sinkron versi + susun
+   dist/ + komit dist memakai sumber Rust; index.html di dalam ZIP
+   paket ditulis oleh ekstrak-frontend (target/frontend/, tidak
+   dikomit).
+
+G. .gitattributes (BARU): *.rs dipaksa LF di semua platform agar
+   ekstraksi/CI deterministik (dulu checkout Windows membuat
+   index.html dalam paket ber-CRLF).
+
+H. Uji penuh lulus: 67 unit + 99 API + 31 pembaruan + 12 jembatan;
+   21 skenario golden-vector konsisten; apply-bridges --check
+   idempoten; ekstraksi byte-identik.
 
 PEMBARUAN v1.81: SELURUH FILE PROGRAM NON-RUST DIKONVERSI KE RUST
 ---------------------------------------------------------------------

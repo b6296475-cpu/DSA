@@ -11,6 +11,7 @@ pub mod kkso;
 pub mod dpddup;
 pub mod expdate;
 pub mod convert;
+pub mod frontend;
 pub mod perubahan;
 pub mod paths;
 pub mod server;

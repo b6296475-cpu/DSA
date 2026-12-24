@@ -38,8 +38,10 @@ jobs:
 
       # v1.81: jembatan native v1.78 diterapkan oleh port Rust
       # (src/bin/apply-bridges.rs — idempoten, jangkar terverifikasi).
-      # index.html terlalu besar untuk diedit lewat antarmuka web GitHub.
-      - name: Terapkan jembatan native v1.78 ke index.html
+      # v1.82: targetnya src/frontend.rs (frontend kini konstanta Rust;
+      # file assets/index.html sudah tidak ada — file html terlalu besar
+      # untuk diedit lewat antarmuka web GitHub).
+      - name: Terapkan jembatan native v1.78 ke frontend
         run: cargo run --bin apply-bridges
 
       # v1.78: golden-vector kini REFERENSI BEKU yang dibangkitkan mesin JS
@@ -48,9 +50,10 @@ jobs:
       - name: Uji unit mesin (golden-vector)
         run: cargo test --lib
 
-      # v1.76: sinkronkan versi web (npb-version) di assets/index.html dengan
-      # `version` di Cargo.toml SEBELUM build — berjalan otomatis pada SETIAP
-      # rilis. Cargo.toml sumber tunggal nomor versi.
+      # v1.76: sinkronkan versi web (npb-version) dengan `version` di
+      # Cargo.toml SEBELUM build — berjalan otomatis pada SETIAP rilis.
+      # Cargo.toml sumber tunggal nomor versi. (v1.82: npb-version hidup
+      # di dalam konstanta src/frontend.rs, bukan assets/index.html.)
       - name: Sinkronkan versi web dengan Cargo.toml
         shell: pwsh
         run: |
@@ -61,7 +64,7 @@ jobs:
           $cargoVer = $Matches[1]
           $webVer = 'v' + (($cargoVer -split '\.')[0..1] -join '.')
           Write-Host "Cargo.toml $cargoVer -> versi web $webVer"
-          $p = 'assets/index.html'
+          $p = 'src/frontend.rs'
           $h = Get-Content -Raw $p
           $new = $h -replace '(?i)(name\s*=\s*["'']npb-version["'']\s+content\s*=\s*["''])v[0-9]+(\.[0-9]+)?(["''])', ('${1}' + $webVer + '${3}')
           if ($new -ne $h) {
@@ -77,8 +80,12 @@ jobs:
       # v1.74: siapkan PAKET PEMBARUAN yang bisa diambil aplikasi langsung
       # dari repo GitHub (raw.githubusercontent.com - CORS "*" sehingga
       # aplikasi lokal boleh mengunduh TANPA LOGIN):
-      #   dist/VERSION.txt     nomor versi dari assets/index.html (npb-version)
+      #   dist/VERSION.txt     nomor versi frontend (npb-version)
       #   dist/Bli-update.zip  index.html + Bli.exe (+ CARA-PAKAI.txt)
+      # v1.82: index.html ditulis dari konstanta Rust (src/frontend.rs)
+      # lewat bin ekstrak-frontend — sistem pembaruan tetap memasang file
+      # index.html, jadi ZIP tetap memuatnya (target/frontend/ tidak
+      # dikomit ke repo).
       # Perbaikan: file paket difilter yang benar-benar ada saja, karena
       # build MSVC tidak selalu menghasilkan WebView2Loader.dll di folder
       # target (loader sudah tertanam di dalam exe) - zip tidak boleh
@@ -87,16 +94,17 @@ jobs:
         id: ver
         shell: pwsh
         run: |
-          $html = Get-Content -Raw assets/index.html
+          cargo run --release --target x86_64-pc-windows-msvc --bin ekstrak-frontend -- target/frontend/index.html
+          $html = Get-Content -Raw target/frontend/index.html
           if ($html -notmatch 'npb-version"?\s+content="?([^">\r\n]+)"?') {
-            Write-Error "npb-version tidak ditemukan di assets/index.html"; exit 1
+            Write-Error "npb-version tidak ditemukan di frontend"; exit 1
           }
           $v = $Matches[1].Trim()
           Write-Host "Versi web: $v"
           "ver=$v" >> $env:GITHUB_OUTPUT
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           ($v -replace '^v','') | Out-File -Encoding ascii dist/VERSION.txt -NoNewline
-          $pkg = @('assets/index.html',
+          $pkg = @('target/frontend/index.html',
                    'target/x86_64-pc-windows-msvc/release/Bli.exe',
                    'target/x86_64-pc-windows-msvc/release/WebView2Loader.dll',
                    'CARA-PAKAI.txt') | Where-Object { Test-Path $_ }
@@ -112,18 +120,19 @@ jobs:
           path: target/x86_64-pc-windows-msvc/release/Bli.exe
           if-no-files-found: error
 
-      # v1.75: komit dist/ + Bli.exe segar di akar repo + assets/index.html
-      # yang sudah dinaikkan versinya + Cargo.lock hasil resolusi cargo,
-      # agar raw.githubusercontent.com bisa menyajikannya (raw hanya memuat
-      # file yang ada di dalam repo), unduhan manual Bli.exe tidak basi,
-      # dan lock tetap sinkron dengan Cargo.toml baru (flate2).
+      # v1.75: komit dist/ + Bli.exe segar di akar repo + Cargo.lock hasil
+      # resolusi cargo, agar raw.githubusercontent.com bisa menyajikannya
+      # (raw hanya memuat file yang ada di dalam repo) dan unduhan manual
+      # Bli.exe tidak basi. (v1.82: src/frontend.rs ikut dikomit bila
+      # langkah sinkronisasi versi mengubahnya; assets/index.html sudah
+      # tidak ada lagi.)
       - name: Komit dist/ ke repo
         shell: pwsh
         run: |
           git config user.name  "bli-build"
           git config user.email "bli-build@users.noreply.github.com"
           Copy-Item -Force target/x86_64-pc-windows-msvc/release/Bli.exe Bli.exe
-          git add dist Bli.exe assets/index.html Cargo.lock
+          git add dist Bli.exe src/frontend.rs Cargo.lock
           if (git diff --cached --quiet) {
             Write-Host "dist/ tidak berubah - tidak ada yang dikomit"
           } else {

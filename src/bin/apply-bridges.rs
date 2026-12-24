@@ -1,5 +1,6 @@
 // Terapkan jembatan native v1.78 (KKSO / DPD DOUBLE / EXPDATE) ke
-// assets/index.html.
+// frontend bawaan — sejak v1.82 frontend hidup sebagai konstanta Rust
+// di src/frontend.rs (file assets/index.html sudah tidak ada).
 //
 // Port Rust (v1.81) dari scripts/apply-v1-78-bridges.py — perilaku identik:
 // menambah 3 fungsi host di CORE CONVERT (api.processKksoHost,
@@ -10,8 +11,9 @@
 // JS yang tetap utuh.
 //
 // Idempoten: bila jembatan sudah teraplikasi, keluar tanpa mengubah apa pun.
-// Dijalankan otomatis oleh GitHub Actions (build.yml) sebelum build, lalu
-// index.html yang sudah berjembatan dikomit balik ke repo.
+// Dijalankan otomatis oleh GitHub Actions (build.yml) sebelum build; hasil
+// suntingan tetap berada di dalam src/frontend.rs (diganti lewat helper
+// frontend::replace_html_in_source — kepala/helper/ujian file utuh).
 //
 // Pemakaian manual: cargo run --bin apply-bridges [-- --check]
 //   --check : hanya periksa status, jangan menulis (keluar 2 bila jangkar
@@ -19,8 +21,10 @@
 
 use std::path::PathBuf;
 
-fn target_html() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/index.html")
+fn target_source() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("frontend.rs")
 }
 
 const MARKER: &str = "v1.78: mesin native KKSO di host (Rust)";
@@ -169,11 +173,21 @@ const EXP_NEW: &str = r#"      var inp = {
 
 fn main() {
     let check_only = std::env::args().any(|a| a == "--check");
-    let path = target_html();
-    let html = match std::fs::read_to_string(&path) {
-        Ok(h) => h,
+    let path = target_source();
+    let source = match std::fs::read_to_string(&path) {
+        Ok(s) => s,
         Err(e) => {
             eprintln!("apply-bridges: GAGAL membaca {}: {}", path.display(), e);
+            std::process::exit(2);
+        }
+    };
+    let html = match bli::frontend::html_from_source(&source) {
+        Some(h) => h.to_string(),
+        None => {
+            eprintln!(
+                "apply-bridges: GAGAL - penanda string mentah tidak ketemu di {}",
+                path.display()
+            );
             std::process::exit(2);
         }
     };
@@ -215,11 +229,20 @@ fn main() {
         html = html.replacen(old, new.as_str(), 1);
         println!("apply-bridges: teraplikasi - {}", label);
     }
-    if let Err(e) = std::fs::write(&path, &html) {
+    let new_source = match bli::frontend::replace_html_in_source(&source, &html) {
+        Some(s) => s,
+        None => {
+            eprintln!("apply-bridges: GAGAL menyusun ulang {}", path.display());
+            std::process::exit(2);
+        }
+    };
+    if let Err(e) = std::fs::write(&path, &new_source) {
         eprintln!("apply-bridges: GAGAL menulis {}: {}", path.display(), e);
         std::process::exit(2);
     }
-    println!("apply-bridges: selesai - assets/index.html kini berjembatan native v1.78.");
+    println!(
+        "apply-bridges: selesai - frontend bawaan di src/frontend.rs kini berjembatan native v1.78."
+    );
 }
 
 #[cfg(test)]

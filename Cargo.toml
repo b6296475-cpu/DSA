@@ -1,6 +1,6 @@
 [package]
 name = "bli"
-version = "1.81.0"
+version = "1.82.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
@@ -28,8 +28,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
 ] }
 
-# build.rs: kompres assets/index.html -> gzip agar exe menanam versi jauh
-# lebih kecil (v1.75) — dekompresi lewat flate2 saat dibutuhkan.
+# build.rs: kompres frontend (konstanta Rust src/frontend.rs) -> gzip agar
+# exe menanam versi jauh lebih kecil (v1.75; sumber pindah ke Rust di
+# v1.82) — dekompresi lewat flate2 saat dibutuhkan.
 [build-dependencies]
 flate2 = "1"
 

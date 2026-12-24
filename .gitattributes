@@ -1,0 +1,5 @@
+# v1.82: pastikan seluruh file Rust (termasuk src/frontend.rs yang
+# memuat konstanta frontend 750 KB) selalu LF di semua platform —
+# build/pengekstrak/CI jadi deterministik (tidak tergantung
+# autocrlf siapa yang men-checkout).
+*.rs text eol=lf

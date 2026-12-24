@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// index.html bawaan exe, terkompresi gzip saat build (lihat build.rs):
-/// ukuran tertanam jauh lebih kecil (isi asli ~733 KB) sehingga exe, paket
-/// pembaruan, dan folder cadangan ikut ringan.
+/// index.html bawaan exe, terkompresi gzip saat build (lihat build.rs dan
+/// src/frontend.rs — sumber frontend kini konstanta Rust): ukuran tertanam
+/// jauh lebih kecil (isi asli ~733 KB) sehingga exe, paket pembaruan, dan
+/// folder cadangan ikut ringan.
 static BUILTIN_HTML_GZ: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/embed/index.html.gz"));
 
@@ -25,9 +26,13 @@ fn decompress_builtin() -> Vec<u8> {
         return out;
     }
     // cadangan tak terduga (gzip rusak — seharusnya tidak pernah): pakai
-    // file asli di sebelah exe bila ada
-    if let Ok(b) = std::fs::read(std::path::Path::new("assets/index.html")) {
-        return b;
+    // index.html terpasang di sebelah exe bila ada (v1.82: sumber lama
+    // assets/index.html sudah tidak ada — frontend kini bersumber dari
+    // src/frontend.rs)
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+        if let Ok(b) = std::fs::read(dir.join("index.html")) {
+            return b;
+        }
     }
     Vec::new()
 }

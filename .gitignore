@@ -23,3 +23,7 @@
 # dist/ TIDAK diabaikan (v1.74): berisi VERSION.txt + Bli-update.zip yang
 # dibuat GitHub Actions dan DIKOMIT ke repo agar aplikasi bisa mengambil
 # pembaruan langsung dari repo (raw.githubusercontent.com) tanpa login.
+
+# v1.82: frontend kini bersumber dari Rust (src/frontend.rs) — file html
+# di sini hanyalah artefak ekstrak-frontend lokal, bukan sumber repo
+/assets/
