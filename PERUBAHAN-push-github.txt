@@ -1,6 +1,35 @@
 PERUBAHAN - REPO MURNI RUST, FRONTEND BERSUMBER DARI RUST (untuk Bli v1.89)
 ==========================================================================
 
+PEMBARUAN ALAT v1.91: PENIMPA TIDAK LAGI MENGHAPUS PAKET PEMBARUAN ACTIONS
+---------------------------------------------------------------------
+Laporan pengguna: "aplikasi versi sekarang tidak mendeteksi update versi
+terbarunya". Penyebabnya BUKAN di aplikasi: setelah push v1.90, GitHub
+Actions menambahkan commit "dist: paket pembaruan v1.90" (dist/VERSION.txt
+= 1.90 + dist/Bli-update.zip berisi index.html & Bli.exe v1.90), lalu
+push berikutnya dari push-ke-github DITOLAK (repo lebih maju) dan tool
+lama otomatis mengulang dengan --force - commit dist itu TERHAPUS,
+dist/VERSION.txt di repo kembali "1.89", dan tombol CEK PEMBARUAN GITHUB
+menganggap tidak ada versi baru.
+
+Perbaikan pada src/bin/push-ke-github.rs (alur setelah push ditolak):
+A. Kondisi remote dibaca dulu: fetch origin main + hitung commit remote
+   yang belum ada di lokal (rev-list HEAD..FETCH_HEAD) + cek riwayat
+   sejalur (merge-base).
+B. Remote lebih maju & sejalur -> MERGE --no-edit -X ours FETCH_HEAD:
+   commit dist Actions DIPERTAHANKAN di riwayat; bila bentrok, file
+   lokal yang menang (Actions membangun ulang paket dist setelah push
+   ini berhasil) -> push ulang. Bila push ulang ditolak lagi (Actions
+   menambah commit baru di antara fetch dan push), fetch+merge+push
+   diulang SEKALI; tetap gagal -> berhenti TANPA menimpa.
+C. PENIMPA (--force) hanya dijalankan bila riwayat berbeda total /
+   remote tidak lebih maju (kasus unggahan manual lama) - tujuan
+   aslinya.
+
+Paket v1.90 diterbitkan ulang oleh Actions setelah perbaikan ini
+di-push (dist/VERSION.txt = 1.90 + Bli-update.zip v1.90), sehingga
+aplikasi v1.89 kembali mendeteksi pembaruan 1.90 dan memasangnya.
+
 PEMBARUAN v1.89: PERUBAHAN FRAC/KDSB/MINOR - PRD.CSV TERBACA LAGI (h-1 & h)
 ---------------------------------------------------------------------
 Laporan pengguna: "file prd sudah ada di output akan tetapi tidak terbaca

@@ -1,10 +1,14 @@
 // Unggah kode sumber Bli ke GitHub — port Rust (v1.81) dari push-ke-github.bat
-// v2 TAHAN-BANTING. Perilaku & pesan identik dengan batch lama:
+// v2 TAHAN-BANTING. Perilaku & pesan mengikuti batch lama (v1.91: alur
+// PENIMPA dibuat AMAN - lihat poin push di bawah):
 //   - log langkah otomatis ke push-log.txt di sebelah file ini
 //   - identitas git + safe.directory disiapkan otomatis bila belum ada
 //   - .gitignore dibuat ulang bila hilang
 //   - dist/VERSION.txt disinkronkan dari npb-version di src/frontend.rs
-//   - push biasa; bila ditolak diulang sekali dengan mode PENIMPA (--force)
+//   - push biasa; bila ditolak: kondisi remote diperiksa dulu — bila repo
+//     lebih maju (commit "dist: paket pembaruan" buatan Actions) commit itu
+//     DIPERTAHANKAN lewat merge; PENIMPA (--force) hanya untuk riwayat yang
+//     berbeda total (unggahan manual lama)
 // Semua kegagalan berhenti dengan pesan jelas + jeda Enter.
 //
 // Pemakaian:
@@ -236,14 +240,81 @@ fn main() {
     println!();
 
     let push = git_tampil(&dir, &["push", "-u", "origin", "main"]);
-    match push {
-        Ok(s) if s.success() => {
-            log.tulis("push ok");
-        }
-        _ => {
-            println!();
-            println!("[!] Push biasa ditolak - biasanya karena repo sudah berisi file dari");
-            println!("    unggahan manual sebelumnya. Diulang dengan mode PENIMPA:");
+    let mut push_ok = push.map(|s| s.success()).unwrap_or(false);
+    if push_ok {
+        log.tulis("push ok");
+    } else {
+        println!();
+        println!("[!] Push biasa ditolak. Kondisi repo di GitHub diperiksa dulu supaya");
+        println!("    commit paket pembaruan otomatis (Actions) tidak ikut hilang ...");
+
+        // v1.91: commit "dist: paket pembaruan ..." dibuat otomatis oleh
+        // GitHub Actions setelah setiap push. PENIMPA --force buta menghapus
+        // commit itu - akibatnya dist/VERSION.txt di repo mundur ke versi
+        // lama dan aplikasi TIDAK mendeteksi versi terbaru (padahal kode
+        // sudah di-push). Karena itu kondisi remote dibaca dulu:
+        //   - remote lebih maju + riwayat sejalur -> MERGE (-X ours: isi
+        //     lokal menang saat bentrok; Actions membangun ulang paket dist
+        //     setelah push ini) -> push ulang. Commit dist TETAP UTUH.
+        //   - riwayat berbeda total (unggahan manual lama) -> PENIMPA
+        //     seperti semula, memang itu tujuannya.
+        let _ = git(&dir, &["fetch", "origin", "main"]);
+        let remote_maju = git(&dir, &["rev-list", "--count", "HEAD..FETCH_HEAD"])
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<u32>().ok())
+            .map(|n| n > 0);
+        let sejalur = git(&dir, &["merge-base", "HEAD", "FETCH_HEAD"])
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+
+        if remote_maju == Some(true) && sejalur {
+            println!("[*] Repo GitHub lebih maju - kemungkinan commit \"dist: paket");
+            println!("    pembaruan\" buatan Actions. Commit itu DIPERTAHANKAN: isi lokal");
+            println!("    digabungkan di atasnya (bila bentrok, file lokal yang menang;");
+            println!("    Actions membangun ulang paket dist setelah push ini berhasil).");
+            let merge = git(&dir, &["merge", "--no-edit", "-X", "ours", "FETCH_HEAD"]);
+            if merge.map(|o| o.status.success()).unwrap_or(false) {
+                let push2 = git_tampil(&dir, &["push", "-u", "origin", "main"]);
+                push_ok = push2.map(|s| s.success()).unwrap_or(false);
+                if push_ok {
+                    log.tulis("push ok setelah merge origin/main (dist Actions utuh)");
+                    println!("[v] Push berhasil - paket pembaruan otomatis tetap utuh.");
+                } else {
+                    // Actions bisa menambah commit BARU di antara fetch dan
+                    // push ulang - ambil lagi lalu coba sekali lagi.
+                    println!("[*] Push ulang ditolak - repo berubah lagi. Diulang sekali ...");
+                    let _ = git(&dir, &["fetch", "origin", "main"]);
+                    if git(&dir, &["merge", "--no-edit", "-X", "ours", "FETCH_HEAD"])
+                        .map(|o| o.status.success())
+                        .unwrap_or(false)
+                    {
+                        let push3 = git_tampil(&dir, &["push", "-u", "origin", "main"]);
+                        push_ok = push3.map(|s| s.success()).unwrap_or(false);
+                    } else {
+                        let _ = git(&dir, &["merge", "--abort"]);
+                    }
+                    if push_ok {
+                        log.tulis("push ok setelah merge ulang");
+                        println!("[v] Push berhasil (percobaan kedua).");
+                    }
+                }
+            } else {
+                let _ = git(&dir, &["merge", "--abort"]);
+            }
+            if !push_ok {
+                log.tulis("push gagal walau merge (PENIMPA tidak dijalankan)");
+                println!();
+                println!("[X] Penggabungan/push ulang gagal. PENIMPA sengaja TIDAK");
+                println!("    dijalankan supaya paket pembaruan otomatis (Actions) tidak");
+                println!("    hilang. Tunggu 1-2 menit - Actions mungkin sedang membangun -");
+                println!("    lalu jalankan file ini sekali lagi.");
+                pause();
+                std::process::exit(1);
+            }
+        } else {
+            println!("[!] Riwayat repo GitHub berbeda (biasanya repo berisi unggahan");
+            println!("    manual sebelumnya). Diulang dengan mode PENIMPA:");
             println!("    isi repo dibuat sama dengan isi folder ini.");
             match git_tampil(&dir, &["push", "-u", "origin", "main", "--force"]) {
                 Ok(s) if s.success() => log.tulis("push force ok"),
