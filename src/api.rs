@@ -805,7 +805,10 @@ fn api_otp_test(state: &AppState, body: &[u8]) -> Reply {
 /// v1.86/v1.87: POST /api/deteksi/status {paksa?} — status APLIKASI
 /// PENDUKUNG yang dibutuhkan program. v1.87: daftar disesuaikan dengan
 /// yang DIPAKAI repo (WebView2 Runtime WAJIB, Rust/cargo, Git — Node.js
-/// dihapus: repo tidak memakainya). Deteksi hanya berjalan SEKALI per
+/// dihapus: repo tidak memakainya). v1.88: + Visual C++ Redistributable
+/// (x64) — penyedia VCRUNTIME140.dll (laporan pengguna: galat sistem
+/// "VCRUNTIME140.dll was not found" di PC tanpa pendukung; sejak v1.88
+/// exe CRT-statis sehingga item ini opsional). Deteksi hanya berjalan SEKALI per
 /// versi aplikasi; hasilnya TERSIMPAN di komputer (deteksi.json di
 /// sebelah config.json). paksa=true memeriksa ulang (tombol CEK ULANG).
 /// v1.87 BARU: bila deteksi BARU menemukan alat yang belum terpasang,
@@ -839,7 +842,7 @@ fn api_deteksi_status(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
     state.log_line(
         "info",
         &format!(
-            "Deteksi aplikasi pendukung ({}): {} alat (WebView2 wajib; Rust, Git), wajib lengkap: {}, semua lengkap: {}{}",
+            "Deteksi aplikasi pendukung ({}): {} alat (WebView2 wajib; VC++ Redist, Rust, Git opsional), wajib lengkap: {}, semua lengkap: {}{}",
             if baru { "baru saja dijalankan" } else { "dari simpanan komputer" },
             hasil.alat.len(),
             ok,
@@ -900,9 +903,9 @@ fn api_deteksi_pasang(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
         Err(e) => return err_reply(&e),
     };
     let id = b.id.trim().to_string();
-    if !matches!(id.as_str(), "webview2" | "rust" | "git") {
+    if !matches!(id.as_str(), "webview2" | "vcredist" | "rust" | "git") {
         return err_reply(&ApiError::bad_request(format!(
-            "Alat '{}' tidak dikenal — gunakan webview2 / rust / git.",
+            "Alat '{}' tidak dikenal — gunakan webview2 / vcredist / rust / git.",
             id
         )));
     }
@@ -911,8 +914,9 @@ fn api_deteksi_pasang(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
             status: 400,
             code: "PasangWindowsSaja",
             message: "Pemasangan otomatis hanya didukung di Windows \u{2014} di sistem \
-                     ini pasang manual (WebView2: developer.microsoft.com; Rust: \
-                     rustup.rs; Git: git-scm.com)."
+                     ini pasang manual (WebView2: developer.microsoft.com; Visual \
+                     C++: aka.ms/vs/17/release/vc_redist.x64.exe; Rust: rustup.rs; \
+                     Git: git-scm.com)."
                 .into(),
         });
     }

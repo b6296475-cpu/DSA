@@ -13,12 +13,15 @@
 // OTOMATIS MEMASANGKANNYA":
 //   * daftar alat kini SESUAI KEBUTUHAN REPO (hasil menguji programnya):
 //     WebView2 (wajib), Rust/cargo, Git — Node.js TIDAK dipakai repo.
+//   v1.88: + Visual C++ Redistributable (x64) — penyedia VCRUNTIME140.dll
+//   (laporan pengguna: galat "VCRUNTIME140.dll was not found" di PC tanpa
+//   pendukung; Bli.exe kini CRT-statis dan item ini opsional).
 //   * pemasangan otomatis berjalan di Windows; di server uji Linux
 //     (/api/deteksi/pasang) harus menolak dengan pesan jelas, bukan
 //     macet/panik.
 //
 // Yang diuji terhadap server uji nyata (binari Bli mode Linux):
-//   1. POST /api/deteksi/status -> 200 + daftar 3 alat dengan field
+//   1. POST /api/deteksi/status -> 200 + daftar 4 alat dengan field
 //      utuh + field baru pasangOtomatis/memasang; flag baru=true.
 //   2. File simpanan deteksi.json DIBUAT di sebelah config.json.
 //   3. Panggilan kedua -> baru=false (HASIL DARI SIMPANAN — "sekali saja")
@@ -62,9 +65,10 @@ fn uji_deteksi_sekali_saja() {
         "versiApp kosong",
     );
     // v1.87: daftar alat SESUAI KEBUTUHAN REPO — WebView2, Rust, Git;
+    // v1.88: + Visual C++ Redistributable (x64).
     // Node.js TIDAK dipakai repo mana pun.
     let ids = id_alat(&j1);
-    for wajib in ["webview2", "rust", "git"] {
+    for wajib in ["webview2", "vcredist", "rust", "git"] {
         pf.cek(
             ids.iter().any(|i| i == wajib),
             &format!("alat '{}' ada di daftar", wajib),
@@ -72,8 +76,8 @@ fn uji_deteksi_sekali_saja() {
         );
     }
     pf.cek(
-        ids.len() == 3,
-        &format!("tepat 3 alat sesuai kebutuhan repo ({:?})", ids),
+        ids.len() == 4,
+        &format!("tepat 4 alat sesuai kebutuhan repo ({:?})", ids),
         &format!("jumlah alat salah: {:?} (Node.js seharusnya hilang)", ids),
     );
     pf.cek(
@@ -120,8 +124,8 @@ fn uji_deteksi_sekali_saja() {
     if let Ok(teks) = std::fs::read_to_string(&path_simpanan) {
         let s: serde_json::Value = serde_json::from_str(&teks).unwrap_or(serde_json::Value::Null);
         pf.cek(
-            s["versi_app"].is_string() && s["alat"].as_array().map(|a| a.len()) == Some(3),
-            "isi simpanan sah (3 alat)",
+            s["versi_app"].is_string() && s["alat"].as_array().map(|a| a.len()) == Some(4),
+            "isi simpanan sah (4 alat)",
             "isi simpanan tidak sah",
         );
     }
@@ -183,8 +187,8 @@ fn uji_deteksi_simpanan_versi_lama_diperbarui() {
     );
     let ids = id_alat(&j);
     pf.cek(
-        ids.len() == 3 && ids.iter().any(|i| i == "webview2"),
-        "hasil deteksi baru lengkap (3 alat, tanpa Node.js)",
+        ids.len() == 4 && ids.iter().any(|i| i == "webview2"),
+        "hasil deteksi baru lengkap (4 alat, tanpa Node.js)",
         &format!("hasil deteksi baru tidak lengkap: {:?}", ids),
     );
     // simpanan kini diganti dengan versi sekarang
@@ -219,7 +223,7 @@ fn uji_deteksi_pasang_endpoint() {
     // (Saat cargo test berjalan di Windows, endpoint ini akan benar-benar
     // menyalakan pemasangan — uji ini khusus jalur CI Linux.)
     if !cfg!(windows) {
-        for id in ["webview2", "rust", "git"] {
+        for id in ["webview2", "vcredist", "rust", "git"] {
             let r = srv.jpost("deteksi/pasang", &format!("{{\"id\":\"{}\"}}", id));
             pf.cek(
                 r.status == 400 && r.ada("PasangWindowsSaja"),

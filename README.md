@@ -9,13 +9,14 @@ Aplikasi ini menggantikan peran "host" `NPB NYELL.exe`: menyajikan halaman lewat
 ## Cara Pakai (hasil build siap jalan)
 
 1. Ekstrak **seluruh isi ZIP** ke satu folder (misal `D:\Bli`):
-   - `Bli.exe` — aplikasinya
-   - `WebView2Loader.dll` — WAJIB berada di sebelah `Bli.exe`
+   - `Bli.exe` — aplikasinya (**cukup satu file ini saja**, v1.88: exe MANDIRI — CRT statis, tidak butuh VCRUNTIME140.dll / VC++ Redistributable; loader WebView2 tertanam)
 2. Klik dua kali `Bli.exe`.
 3. Saat pertama kali dibuka, di halaman login pilih **FOLDER DATA** (folder tempat data JadwalSync disimpan — mis. folder `report\NPB TITIP` di jaringan). Pilihan ini **tersimpan permanen** — tidak ditanya lagi pada pembukaan berikutnya.
 4. Selesai. Semua fitur (login, proses, ekspor Excel/CSV, SUMBER otomatis, dan lainnya) berjalan di dalam aplikasi.
 
 > Prasyarat: Windows 10 (64-bit) yang pernah di-update — memakai **WebView2 Runtime** bawaan sistem. Bila muncul pesan "WebView2 tidak ditemukan", pasang sekali dari: https://developer.microsoft.com/microsoft-edge/webview2/
+>
+> Sejak v1.88 **Bli.exe MANDIRI (CRT statis)** — tidak lagi memerlukan Visual C++ Redistributable; galat *"VCRUNTIME140.dll was not found"* tidak muncul lagi di PC mana pun. (Exe v1.87 dan lebih lama di PC tanpa VC++ Redistributable: pasang `vc_redist.x64.exe` dari https://aka.ms/vs/17/release/vc_redist.x64.exe — atau cukup perbarui ke v1.88+.)
 
 ## Fitur pembaruan manual MENYELURUH
 
@@ -81,7 +82,7 @@ atau manual:
 cargo build --release
 ```
 
-Hasilnya: `target\release\Bli.exe` (build MSVC tidak memerlukan `WebView2Loader.dll` — loader tertanam statis di dalam exe).
+Hasilnya: `target\release\Bli.exe` — MANDIRI: build MSVC tidak memerlukan `WebView2Loader.dll` (loader tertanam statis di dalam exe) dan sejak v1.88 juga TIDAK memerlukan VCRUNTIME140.dll / Visual C++ Redistributable (CRT statis — otomatis lewat `.cargo/config.toml`).
 
 ### Membangun lewat GitHub Actions (tanpa pasang apa pun)
 
@@ -97,6 +98,15 @@ Setiap kali workflow Actions selesai, ia juga membuat dan mengkomit folder **`di
 Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan otomatis dari repo GitHub** → isi alamat repo → **CEK PEMBARUAN GITHUB**. Aplikasi membaca `dist/VERSION.txt` dari repo, membandingkan dengan versi aktif, mengunduh `dist/Bli-update.zip` langsung dari repo (raw.githubusercontent.com), meletakkannya sendiri ke folder `update\`, lalu memasangnya lewat mekanisme pembaruan menyeluruh yang sudah ada (cadangan + rollback + pembatas cadangan tetap berjalan). Repo harus **PUBLIC**.
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
+
+### v1.88 — Bli.exe MANDIRI (CRT statis): galat "VCRUNTIME140.dll was not found" hilang + deteksi Visual C++ Redistributable + pemasangan otomatisnya
+
+Laporan pemilik: *"tolong perbaiki muncul keterangan berikut ketika aplikasi dibuka di PC yang tidak punya aplikasi pendukung seperti rust dll, harusnya fitur deteksi dipakai untuk hal semacam ini"* — di PC tanpa **Visual C++ Redistributable**, Windows menolak menjalankan `Bli.exe` v1.87 dengan *"The code execution cannot proceed because VCRUNTIME140.dll was not found"* (juga varian `VCRUNTIME140_1.dll`) **sebelum satu baris kode pun berjalan**, sehingga fitur deteksi di dalam aplikasi tidak pernah sempat menyala. Diperbaiki dua lapis:
+
+- **EXE MANDIRI — CRT (C runtime) STATIS** (`.cargo/config.toml` → `target-feature=+crt-static` untuk semua target `*-pc-windows-msvc`): runtime Visual C++ **menyatu di dalam Bli.exe**, jadi pesan `VCRUNTIME140.dll / VCRUNTIME140_1.dll / MSVCP140.dll not found` **tidak mungkin muncul lagi** di PC mana pun — dan fitur deteksi pendukung **selalu sempat berjalan**. Berlaku otomatis untuk build CI **maupun** build lokal (`cargo build --release` / `cargo run --bin build-windows`). Ukuran exe bertambah sedikit sebagai ganti jaminan jalan di PC bersih.
+- **DETEKSI "Visual C++ Redistributable (x64)"** (permintaan: *"harusnya fitur deteksi dipakai untuk hal semacam ini"*): item baru **opsional** di daftar deteksi (WebView2 tetap satu-satunya WAJIB) — memeriksa `vcruntime140.dll` + `vcruntime140_1.dll` di System32. Bila kurang → **PEMASANGAN OTOMATIS** lewat `vc_redist.x64.exe` resmi Microsoft (`https://aka.ms/vs/17/release/vc_redist.x64.exe`, senyap `/install /quiet /norestart`; kode selesai 1638 = sudah terpasang versi sama/lebih baru dan 3010 = sukses tapi butuh restart tetap dianggap BERHASIL; galat elevasi 740 → pesan "jalankan sebagai Administrator lalu COBA PASANG LAGI"). Karena Bli.exe kini mandiri, item ini menjaga kelengkapan sistem — banyak aplikasi Windows lain tetap membutuhkan runtime ini.
+- Endpoint `POST /api/deteksi/pasang` kini menerima `webview2 / vcredist / rust / git`; simpanan `deteksi.json` versi lama otomatis dibuat ulang (deteksi dijalankan sekali lagi) karena versi aplikasi naik — daftar 4 alat tersimpan.
+- **Uji**: total **100 uji lulus tanpa galat** — 92 unit (termasuk uji baru pencarian `vcruntime140.dll` di folder) + 2 uji alur persetujuan tombol + 3 uji alur deteksi (kini 4 alat) + 1 API + 1 pembaruan menyeluruh + 1 jembatan host; golden-vector konsisten; build CI Windows membuktikan tautan CRT statis bersih (exe baru tidak lagi mengimpor VCRUNTIME140).
 
 ### v1.87 — Persetujuan TOMBOL Telegram (APPROVE/REJECT, tanpa input kode) + deteksi disesuaikan kebutuhan repo + PEMASANGAN OTOMATIS pendukung yang belum terpasang
 
@@ -330,7 +340,7 @@ Bli/
 | `POST /api/fs/mkdir`, `/api/fs/touch`, `/api/fs/remove` | buat folder/file, hapus |
 | `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh (apply operator wajib persetujuan tombol bila aktif, v1.83–v1.87) |
 | `POST /api/otp/status`, `/api/otp/config`, `/api/otp/request`, `/api/otp/test` | persetujuan Telegram ber-tombol APPROVE/REJECT untuk pembaruan (v1.83; tombol tanpa kode v1.87) |
-| `POST /api/deteksi/status` | deteksi aplikasi pendukung (WebView2, Rust, Git — sesuai kebutuhan repo) — sekali jalan, hasil tersimpan di komputer; `{"paksa":true}` = cek ulang; memuat `memasang` + `pasangOtomatis` (v1.86/v1.87) |
+| `POST /api/deteksi/status` | deteksi aplikasi pendukung (WebView2, Visual C++ Redistributable, Rust, Git — sesuai kebutuhan repo) — sekali jalan, hasil tersimpan di komputer; `{"paksa":true}` = cek ulang; memuat `memasang` + `pasangOtomatis` (v1.86–v1.88) |
 | `POST /api/deteksi/pasang` | nyalakan pemasangan otomatis satu alat pendukung — tombol COBA PASANG LAGI (v1.87) |
 | `POST /api/restart` | mulai ulang aplikasi |
 | `POST /api/log` | catat ke `error-log.txt` |
@@ -344,12 +354,12 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 ## Pengujian
 
 Lima lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (curl/python3/node tidak dibutuhkan lagi, v1.81):
-- **91 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, jeda anti-spam, mask token), v1.86/v1.87: deteksi pendukung (simpanan, versi WebView2, URL penginstal resmi, aset Git, perbarui simpanan pasca-pasang) + persetujuan tombol (tekan APPROVE/REJECT, keyboard JSON, parse callback getUpdates) — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
+- **92 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, jeda anti-spam, mask token), v1.86/v1.87: deteksi pendukung (simpanan, versi WebView2, URL penginstal resmi, aset Git, perbarui simpanan pasca-pasang) + persetujuan tombol (tekan APPROVE/REJECT, keyboard JSON, parse callback getUpdates), v1.88: pencarian `vcruntime140.dll`/`vcruntime140_1.dll` di folder — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
 - **99 uji integrasi API** (`cargo test --test api`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk mesin native v1.77–v1.80: line00, perubahan, kkso, dpddup, expdate).
 - **31 uji pembaruan menyeluruh** (`cargo test --test update_flow`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (host exe kembali identik), pembersihan versi bawaan.
 - **12 uji jembatan host** (`cargo test --test bridge_host`) — kontrak jembatan native vs golden (hasil identik, log, replay progress, fallback 404 host-lama, penerusan error mesin).
 - **2 uji alur persetujuan tombol** (`cargo test --test otp_flow`, v1.83→v1.87) — status, konfigurasi pertama bebas lalu terlindungi persetujuan, gerbang `update/apply` (403 OtpRequired/OtpPending/OtpRejected), tombol APPROVE → pemasangan operator, sekali pakai, tombol REJECT menolak, jeda anti-spam 429, ubah konfigurasi aktif lewat APPROVE, rollback tetap bebas.
-- **3 uji alur deteksi pendukung** (`cargo test --test deteksi_flow`, v1.86/v1.87) — daftar 3 alat sesuai kebutuhan repo (tanpa Node.js) + notifikasi terbentuk, simpanan deteksi.json dibuat di komputer, panggilan kedua membaca simpanan ("sekali saja"), `paksa:true` memaksa cek ulang, simpanan versi lama dideteksi ulang, endpoint `deteksi/pasang` menolak anggun di Linux (400 PasangWindowsSaja).
+- **3 uji alur deteksi pendukung** (`cargo test --test deteksi_flow`, v1.86–v1.88) — daftar 4 alat sesuai kebutuhan repo, termasuk Visual C++ Redistributable x64, tanpa Node.js + notifikasi terbentuk, simpanan deteksi.json dibuat di komputer, panggilan kedua membaca simpanan ("sekali saja"), `paksa:true` memaksa cek ulang, simpanan versi lama dideteksi ulang, endpoint `deteksi/pasang` menolak anggun di Linux (400 PasangWindowsSaja).
 - **Verifikasi golden-vector** (`cargo run --bin gen-golden`) — 21 skenario (input, log, statistik, CSV & XLSX byte-per-byte) dibandingkan dengan fixture; dijalankan CI Linux sebelum `cargo test`.
 
 Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc` (dipakai CI) dan `x86_64-pc-windows-gnu`.

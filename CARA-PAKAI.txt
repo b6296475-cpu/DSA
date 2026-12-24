@@ -3,7 +3,9 @@ CARA PAKAI APLIKASI BLI
 
 1. EKSTRAK SEMUA FILE ke satu folder yang sama, minimal:
    - Bli.exe
-   - WebView2Loader.dll   <- WAJIB ada di sebelah Bli.exe
+   (v1.88: CUKUP Bli.exe SAJA - exe MANDIRI: WebView2Loader sudah
+    tertanam dan CRT statis sehingga TIDAK butuh file lain, TIDAK
+    butuh VCRUNTIME140.dll / Visual C++ Redistributable.)
 
 2. Klik dua kali Bli.exe.
    (Tidak perlu Python, Node.js, atau browser apa pun.
@@ -133,14 +135,15 @@ Catatan:
   - Rollback (kembalikan versi) tetap tanpa persetujuan - jalur
     darurat bila pembaruan bermasalah.
 
-DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS (v1.86/v1.87)
+DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS (v1.86-v1.88)
 -----------------------------------
 Saat aplikasi dibuka, program memeriksa sekali aplikasi pendukung
 yang DIBUTUHKAN REPO (v1.87 — daftar disesuaikan setelah program
 yang ada diuji dulu): WebView2 Runtime (WAJIB untuk jendela
-aplikasi), Rust/cargo (membangun ulang exe), dan Git (push ke
-GitHub). Node.js tidak dideteksi lagi karena repo tidak
-memakainya sama sekali.
+aplikasi), Visual C++ Redistributable x64 (v1.88 — penyedia
+VCRUNTIME140.dll; opsional karena Bli.exe kini mandiri), Rust/cargo
+(membangun ulang exe), dan Git (push ke GitHub). Node.js tidak
+dideteksi lagi karena repo tidak memakainya sama sekali.
 
   - NOTIFIKASI muncul di pojok kiri bawah: hijau bila semua lengkap
     (menutup sendiri), merah bila pendukung WAJIB kurang + saran
@@ -155,6 +158,8 @@ memakainya sama sekali.
     TERPASANG, aplikasi mengunduh penginstal RESMINYA lalu
     memasang sendiri secara senyap di latar belakang:
       * WebView2 Runtime -> penginstal resmi Microsoft (Evergreen)
+      * Visual C++ Redistributable x64 -> vc_redist.x64.exe resmi
+        Microsoft (aka.ms — BUTUH hak Administrator)
       * Rust/cargo -> rustup resmi (static.rust-lang.org)
       * Git -> Git for Windows 64-bit resmi
     Notifikasi memantau progresnya (MEMASANG OTOMATIS...).
@@ -171,6 +176,26 @@ pemasangan otomatisnya gagal, pasang manual sekali dari situs
 resmi Microsoft:
 https://developer.microsoft.com/microsoft-edge/webview2/
 lalu buka Bli lagi.
+
+BILA MUNCUL PESAN "VCRUNTIME140.dll TIDAK DITEMUKAN"
+----------------------------------------------------
+(atau VCRUNTIME140_1.dll / MSVCP140.dll - "The code execution
+cannot proceed because ... was not found")
+
+Penyebab: Bli.exe versi LAMA (v1.87 ke bawah) dibuka di PC yang
+BELUM punya Visual C++ Redistributable. Sejak v1.88 Bli.exe
+MANDIRI (CRT statis) - pesan ini TIDAK MUNCUL LAGI di PC mana
+pun. Solusinya (pilih salah satu):
+  1. PERBARUI aplikasi ke v1.88+ (paling disarankan - cukup
+     Bli.exe saja, tanpa file pendukung), ATAU
+  2. pasang Visual C++ Redistributable x64 sekali dari tautan
+     resmi Microsoft:
+     https://aka.ms/vs/17/release/vc_redist.x64.exe
+     lalu buka aplikasi lagi.
+Sejak v1.88 fitur DETEKSI APLIKASI PENDUKUNG juga memeriksa
+Visual C++ Redistributable ini dan MEMASANGKANNYA OTOMATIS bila
+kurang (butuh hak Administrator - jalankan aplikasi sebagai
+Administrator lalu tekan COBA PASANG LAGI bila diminta).
 
 FILE YANG MUNCUL DI SEBELAH BLI.EXE (normal)
 --------------------------------------------

@@ -1,0 +1,19 @@
+# v1.88 — CRT (C runtime) STATIS untuk semua target Windows MSVC.
+#
+# Masalah yang diperbaiki (laporan pengguna): di PC yang TIDAK punya
+# aplikasi pendukung, membuka Bli.exe memunculkan galat sistem:
+#   "The code execution cannot proceed because VCRUNTIME140.dll
+#    was not found."  (dan varian VCRUNTIME140_1.dll)
+# Penyebab: exe v1.87 tertaut DINAMIS ke runtime Visual C++, sehingga di
+# PC tanpa "Visual C++ 2015-2022 Redistributable" Windows MENOLAK
+# menjalankan exe SEBELUM satu baris kode pun jalan — fitur deteksi
+# pendukung di dalam aplikasi tidak pernah sempat menyala.
+#
+# Solusi: tautkan CRT secara statis (libcmt) — runtime C MENYATU di
+# dalam Bli.exe. Exe menjadi MANDIRI: langsung terbuka di PC mana pun
+# tanpa VCRUNTIME140.dll / VCRUNTIME140_1.dll / MSVCP140.dll.
+# Berlaku untuk build CI (x86_64-pc-windows-msvc) DAN build lokal
+# (cargo build --release / build-windows). Target Linux (uji CI) tidak
+# terpengaruh — bagian target hanya berlaku untuk msvc.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

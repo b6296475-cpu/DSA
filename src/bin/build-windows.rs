@@ -88,5 +88,10 @@ fn main() {
     println!("     Catatan: build MSVC tidak butuh WebView2Loader.dll");
     println!("     (loader sudah tertanam di dalam exe).");
     println!();
+    println!("     v1.88: CRT STATIS — hasil build TIDAK butuh VCRUNTIME140.dll");
+    println!("     / VCRUNTIME140_1.dll (Visual C++ Redistributable) di komputer;");
+    println!("     exe MANDIRI, langsung jalan di PC mana pun.");
+    println!("     (tata letak CRT diatur otomatis lewat .cargo/config.toml).");
+    println!();
     pause();
 }

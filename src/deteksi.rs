@@ -1,6 +1,18 @@
 // v1.87 — DETEKSI APLIKASI PENDUKUNG SAAT APLIKASI DIJALANKAN + PEMASANGAN
 // OTOMATIS bila ada yang belum terpasang.
 //
+// v1.88: laporan pengguna — "muncul keterangan ketika aplikasi dibuka di
+// PC yang tidak punya aplikasi pendukung seperti rust dll, harusnya fitur
+// deteksi dipakai untuk hal semacam ini" (galat sistem "VCRUNTIME140.dll /
+// VCRUNTIME140_1.dll was not found" saat Bli.exe dibuka):
+//   * EXE KINI CRT-STATIS (lihat .cargo/config.toml) — Bli.exe tidak lagi
+//     butuh Visual C++ Redistributable untuk bisa START, sehingga fitur
+//     deteksi SELALU sempat berjalan di PC mana pun.
+//   * "Visual C++ Redistributable (x64)" ditambahkan ke daftar deteksi
+//     (penyedia VCRUNTIME140.dll) + PEMASANGAN OTOMATIS lewat penginstal
+//     resmi Microsoft (aka.ms/vs/17/release/vc_redist.x64.exe) — karena
+//     banyak aplikasi Windows lain tetap membutuhkannya.
+//
 // Permintaan pengguna (v1.86): "tambahkan deteksi yang bisa memberi notif
 // yang dimana mendeteksi apk" pendukung yang dibutuhkan program seperti
 // rust, codejs atau semacamnya, saat dijalankan simpan deteksi pada
@@ -59,6 +71,10 @@ pub const URL_WEBVIEW2: &str = "https://go.microsoft.com/fwlink/p/?LinkId=212470
 /// rustup-init.exe resmi (static.rust-lang.org) — memasang Rust per-pengguna
 /// TANPA hak admin.
 pub const URL_RUSTUP: &str = "https://win.rustup.rs/x86_64";
+/// v1.88: penginstal resmi Microsoft "Visual C++ 2015-2022 Redistributable
+/// (x64)" — penyedia VCRUNTIME140.dll & VCRUNTIME140_1.dll (tautan aka.ms
+/// resmi Microsoft, diarahkan ke download.visualstudio.microsoft.com).
+pub const URL_VCREDIST: &str = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
 /// API rilis resmi Git for Windows — dipakai untuk mencari aset penginstal
 /// 64-bit terbaru ("Git-<versi>-64-bit.exe").
 pub const URL_GIT_API: &str = "https://api.github.com/repos/git-for-windows/git/releases/latest";
@@ -228,6 +244,29 @@ const ALAT_PERINTAH: &[DefAlat] = &[
 fn deteksi_semua() -> HasilDeteksi {
     let mut alat: Vec<AlatHasil> = Vec::new();
 
+    // v1.88: Visual C++ Redistributable (x64) — penyedia VCRUNTIME140.dll
+    // & VCRUNTIME140_1.dll. Sejak v1.88 Bli.exe memakai CRT statik sehingga
+    // TIDAK wajib untuk aplikasi ini — tetap dideteksi & dipasang otomatis
+    // bila kurang karena banyak aplikasi Windows lain membutuhkannya
+    // (permintaan pengguna: "harusnya fitur deteksi dipakai untuk hal
+    // semacam ini").
+    let (ada_vc, versi_vc) = cek_vcruntime();
+    alat.push(AlatHasil {
+        id: "vcredist".into(),
+        nama: "Visual C++ Redistributable (x64)".into(),
+        ada: ada_vc,
+        versi: versi_vc,
+        wajib: false,
+        keterangan: "Penyedia VCRUNTIME140.dll & VCRUNTIME140_1.dll untuk banyak \
+                     aplikasi Windows. Sejak v1.88 aplikasi Bli sudah MANDIRI \
+                     (CRT statik — pesan galat \"VCRUNTIME140.dll was not found\" \
+                     tidak muncul lagi). Bila kurang, aplikasi MEMASANGNYA \
+                     OTOMATIS (vc_redist.x64.exe resmi Microsoft — butuh hak \
+                     Administrator) — atau unduh sendiri dari \
+                     https://aka.ms/vs/17/release/vc_redist.x64.exe."
+            .into(),
+    });
+
     // WebView2 Runtime — satu-satunya pendukung WAJIB di Windows.
     let (ada, versi) = cek_webview2();
     alat.push(AlatHasil {
@@ -280,6 +319,7 @@ fn deteksi_semua() -> HasilDeteksi {
 pub fn deteksi_satu(id: &str) -> (bool, String) {
     match id {
         "webview2" => cek_webview2(),
+        "vcredist" => cek_vcruntime(),
         "rust" => deteksi_rust(),
         "git" => deteksi_git(),
         _ => (false, String::new()),
@@ -339,6 +379,7 @@ pub fn perbarui_simpanan_alat(state: &AppState, id: &str, ada: bool, versi: &str
     });
     let nama = match id {
         "webview2" => "WebView2 Runtime",
+        "vcredist" => "Visual C++ Redistributable (x64)",
         "rust" => "Rust (cargo)",
         "git" => "Git",
         _ => return,
@@ -455,6 +496,7 @@ pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool
 pub fn nama_alat(id: &str) -> &'static str {
     match id {
         "webview2" => "WebView2 Runtime",
+        "vcredist" => "Visual C++ Redistributable (x64)",
         "rust" => "Rust (cargo)",
         "git" => "Git",
         _ => "alat tidak dikenal",
@@ -469,13 +511,15 @@ pub fn pasang_alat(id: &str) -> Result<(), String> {
     if !cfg!(windows) {
         return Err(
             "Pemasangan otomatis hanya didukung di Windows \u{2014} di sistem ini \
-             pasang manual (WebView2: developer.microsoft.com; Rust: rustup.rs; \
+             pasang manual (WebView2: developer.microsoft.com; Visual C++: \
+             aka.ms/vs/17/release/vc_redist.x64.exe; Rust: rustup.rs; \
              Git: git-scm.com)."
                 .into(),
         );
     }
     match id {
         "webview2" => pasang_webview2(),
+        "vcredist" => pasang_vcredist(),
         "rust" => pasang_rust(),
         "git" => pasang_git(),
         _ => Err(format!("Alat '{}' tidak dikenal.", id)),
@@ -525,27 +569,44 @@ pub fn unduh_ke(url: &str, tujuan: &Path) -> Result<(), String> {
 /// Jalankan penginstal + argumen, tunggu selesai dengan batas waktu,
 /// sembunyikan jendela konsol di Windows. Ok hanya bila exit code 0.
 fn jalankan_installer(path: &Path, args: &[&str]) -> Result<(), String> {
+    jalankan_installer_ok(path, args, &[0])
+}
+
+/// v1.88: sama seperti `jalankan_installer` tetapi menerima DAFTAR kode
+/// selesai tambahan yang dianggap BERHASIL — untuk vc_redist.x64.exe:
+/// 1638 = versi sama/lebih baru SUDAH terpasang, 3010 = sukses tapi butuh
+/// restart. Galat spawn 740 (butuh hak Administrator) diberi pesan jelas.
+fn jalankan_installer_ok(path: &Path, args: &[&str], kode_ok: &[i32]) -> Result<(), String> {
     let mut c = Command::new(path);
     c.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     tanpa_jendela(&mut c);
-    let mut anak = c
-        .spawn()
-        .map_err(|e| format!("Gagal menjalankan {}: {}", path.display(), e))?;
+    let mut anak = c.spawn().map_err(|e| {
+        if e.raw_os_error() == Some(740) {
+            format!(
+                "Penginstal {} BUTUH HAK ADMINISTRATOR — jalankan aplikasi \
+                 sebagai Administrator lalu tekan COBA PASANG LAGI.",
+                path.display()
+            )
+        } else {
+            format!("Gagal menjalankan {}: {}", path.display(), e)
+        }
+    })?;
     let tenggat = std::time::Instant::now() + BATAS_PASANG;
     loop {
         match anak.try_wait() {
             Ok(Some(status)) => {
-                return if status.success() {
+                let kode = status.code().unwrap_or(-1);
+                return if status.success() || kode_ok.contains(&kode) {
                     Ok(())
                 } else {
                     Err(format!(
                         "Penginstal berhenti dengan kode gagal ({:?}) — bila pemasangan \
                          butuh hak ADMIN, jalankan aplikasi sebagai Administrator lalu \
                          tekan COBA PASANG LAGI.",
-                        status.code()
+                        kode
                     ))
                 }
             }
@@ -567,6 +628,23 @@ pub fn pasang_webview2() -> Result<(), String> {
     let tmp = berkas_tmp("MicrosoftEdgeWebview2Setup.exe");
     unduh_ke(URL_WEBVIEW2, &tmp)?;
     jalankan_installer(&tmp, &["/install", "/silent"])?;
+    let _ = std::fs::remove_file(&tmp);
+    Ok(())
+}
+
+/// v1.88: Pasang Visual C++ Redistributable (x64): unduh vc_redist.x64.exe
+/// resmi Microsoft lalu jalankan "/install /quiet /norestart". Kode 1638
+/// (sudah terpasang versi sama/lebih baru) & 3010 (sukses, butuh restart)
+/// dianggap BERHASIL. Penginstal BUTUH HAK ADMINISTRATOR — galat 740
+/// sudah diberi pesan petunjuk yang jelas.
+pub fn pasang_vcredist() -> Result<(), String> {
+    let tmp = berkas_tmp("vc_redist.x64.exe");
+    unduh_ke(URL_VCREDIST, &tmp)?;
+    jalankan_installer_ok(
+        &tmp,
+        &["/install", "/quiet", "/norestart"],
+        &[0, 1638, 3010],
+    )?;
     let _ = std::fs::remove_file(&tmp);
     Ok(())
 }
@@ -689,6 +767,37 @@ fn tanpa_jendela(c: &mut Command) {
 }
 #[cfg(not(windows))]
 fn tanpa_jendela(_c: &mut Command) {}
+
+/// v1.88: Cek Visual C++ Redistributable (x64) di Windows: cari
+/// vcruntime140.dll + vcruntime140_1.dll di folder System32 (keduanya
+/// dipasang oleh VCRedist 2015-2022 — vcruntime140_1.dll hanya ada di
+/// versi x64 14.16+). Di luar Windows (server uji Linux) dianggap ada —
+/// pemeriksaan hanya berlaku di Windows (pola sama seperti WebView2).
+fn cek_vcruntime() -> (bool, String) {
+    if !cfg!(windows) {
+        return (true, "(bukan Windows — tidak diperiksa)".to_string());
+    }
+    let sys32 = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .map(|w| w.join("System32"))
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32"));
+    cari_vcruntime_di(&sys32)
+}
+
+/// Cari vcruntime140.dll + vcruntime140_1.dll pada sebuah folder;
+/// kembalikan (true, daftar lengkap) bila KEDUANYA ada, atau
+/// (false, daftar yang ditemukan saja — kosong bila tak ada).
+/// Fungsi murni — diuji unit (pola cari_versi_webview2_di).
+fn cari_vcruntime_di(dir: &Path) -> (bool, String) {
+    const BUTUH: [&str; 2] = ["vcruntime140.dll", "vcruntime140_1.dll"];
+    let ada: Vec<&str> = BUTUH
+        .iter()
+        .copied()
+        .filter(|n| dir.join(n).is_file())
+        .collect();
+    let lengkap = ada.len() == BUTUH.len();
+    (lengkap, ada.join(", "))
+}
 
 /// Cek WebView2 Runtime di Windows: cari subfolder bernomor versi di
 /// <ProgramFiles | ProgramFiles(x86) | LOCALAPPDATA>\Microsoft\EdgeWebView\
@@ -834,16 +943,45 @@ mod tests {
     }
 
     #[test]
+    fn test_cari_vcruntime_di_folder() {
+        // v1.88: fungsi murni — folder dengan KEDUA dll -> lengkap;
+        // satu saja / kosong -> tidak lengkap (nama yang ada dilaporkan).
+        let dir = std::env::temp_dir().join(format!("bli-vcr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // kosong -> tidak ada
+        assert_eq!(cari_vcruntime_di(&dir), (false, String::new()));
+        // satu saja -> belum lengkap, nama yang ada dilaporkan
+        std::fs::write(dir.join("vcruntime140.dll"), b"MZ").unwrap();
+        assert_eq!(
+            cari_vcruntime_di(&dir),
+            (false, "vcruntime140.dll".to_string())
+        );
+        // keduanya -> lengkap
+        std::fs::write(dir.join("vcruntime140_1.dll"), b"MZ").unwrap();
+        assert_eq!(
+            cari_vcruntime_di(&dir),
+            (true, "vcruntime140.dll, vcruntime140_1.dll".to_string())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn test_deteksi_semua_sesuai_kebutuhan_repo() {
         // v1.87: daftar alat disesuaikan dengan yang DIPAKAI repo hasil
         // pengujian program: WebView2 (wajib), Rust, Git. Node.js DIHAPUS
         // (repo tidak memakainya — tidak ada langkah build Node).
+        // v1.88: + Visual C++ Redistributable (x64) — penyedia
+        // VCRUNTIME140.dll (laporan pengguna: galat "VCRUNTIME140.dll was
+        // not found" di PC tanpa pendukung; exe kini CRT-statis + item ini
+        // menjaga kelengkapan sistem).
         let h = deteksi_semua();
         let id: Vec<&str> = h.alat.iter().map(|a| a.id.as_str()).collect();
         assert!(id.contains(&"webview2"));
+        assert!(id.contains(&"vcredist"));
         assert!(id.contains(&"rust"));
         assert!(id.contains(&"git"));
-        assert_eq!(h.alat.len(), 3, "tepat 3 alat: webview2, rust, git — dapat {:?}", id);
+        assert_eq!(h.alat.len(), 4, "tepat 4 alat: webview2, vcredist, rust, git — dapat {:?}", id);
         assert!(!id.contains(&"nodejs"), "Node.js tidak dipakai repo — tidak dideteksi");
         assert_eq!(h.versi_app, versi_app());
         assert!(!h.waktu.is_empty());
@@ -867,6 +1005,7 @@ mod tests {
         // semua penginstal harus HTTPS dari domain resmi (v1.87)
         assert!(URL_WEBVIEW2.starts_with("https://go.microsoft.com/"));
         assert!(URL_RUSTUP.starts_with("https://win.rustup.rs/"));
+        assert!(URL_VCREDIST.starts_with("https://aka.ms/vs/17/release/"));
         assert!(URL_GIT_API.starts_with("https://api.github.com/"));
     }
 
@@ -897,6 +1036,8 @@ mod tests {
             let e = pasang_alat("rust").unwrap_err();
             assert!(e.contains("hanya didukung di Windows"));
             let e = pasang_alat("webview2").unwrap_err();
+            assert!(e.contains("hanya didukung di Windows"));
+            let e = pasang_alat("vcredist").unwrap_err();
             assert!(e.contains("hanya didukung di Windows"));
         }
         // alat tak dikenal selalu ditolak

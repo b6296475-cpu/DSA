@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.87">
+<meta name="npb-version" content="v1.88">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -694,7 +694,16 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 })();
 </script>
 <script id="npbDeteksi">
-/* ==================== NPB NYELL v1.87 — DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS ====================
+/* ==================== NPB NYELL v1.88 — DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS ====================
+   Permintaan pengguna (v1.88): "muncul keterangan ketika aplikasi dibuka
+   di PC yang tidak punya aplikasi pendukung seperti rust dll, harusnya
+   fitur deteksi dipakai untuk hal semacam ini" (galat sistem
+   "VCRUNTIME140.dll / VCRUNTIME140_1.dll was not found"):
+   - Bli.exe kini CRT-STATIS — exe MANDIRI, tidak butuh Visual C++
+     Redistributable untuk START, sehingga fitur deteksi SELALU sempat
+     berjalan di PC mana pun.
+   - "Visual C++ Redistributable (x64)" masuk daftar deteksi + dipasang
+     otomatis bila kurang (banyak aplikasi Windows lain membutuhkannya).
    Permintaan pengguna (v1.86): "tambahkan deteksi yang bisa memberi notif
    yang dimana mendeteksi apk" pendukung yang dibutuhkan program seperti
    rust, codejs atau semacamnya, saat dijalankan simpan deteksi pada
@@ -705,8 +714,9 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    DETEKSI, DAN PADA SAAT DETEKSI ADA YANG BELUM TERPASANG PROGRAM
    OTOMATIS MEMASANGKANNYA":
    - Daftar alat disesuaikan dengan yang DIPAKAI repo (diuji dulu):
-     WebView2 Runtime (WAJIB), Rust/cargo, Git. Node.js tidak dipakai
-     repo mana pun — tidak dideteksi lagi.
+     WebView2 Runtime (WAJIB), Visual C++ Redistributable (x64, opsional
+     sejak v1.88), Rust/cargo, Git. Node.js tidak dipakai repo mana pun —
+     tidak dideteksi lagi.
    - Saat aplikasi dibuka, halaman memanggil /api/deteksi/status SEKALI;
      hasil TERSIMPAN di komputer (deteksi.json) — tidak diperiksa ulang.
    - PEMASANGAN OTOMATIS: bila ada alat belum terpasang, HOST otomatis
