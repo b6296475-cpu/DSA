@@ -107,6 +107,18 @@ Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadan
 - **Profil build release**: `opt-level = "z"` (paling kecil) — `lto`, `strip`, `codegen-units = 1` sudah aktif sebelumnya.
 - Seluruh 23 uji otomatis lulus; dekompresi gzip diverifikasi **byte-identik** (733.738 byte); alur pembaruan (pasang + cadangan + rollback + pemangkasan `ditolak`) diuji end-to-end tetap berjalan.
 
+### v1.78 — Mesin native KKSO, DPD DOUBLE & EXPDATE (Rust): tiga fitur pemrosesan pindah dari JavaScript ke host
+
+Melanjutkan pola v1.77 (LINE00), **tiga mesin pemrosesan berikutnya pindah dari JavaScript ke host Rust native** — KKSO (3 laporan `LINE00`/`LINEVIRTUAL`/`RESUME_VIR`, port kkso.prg FoxPro DC G034), MONITORING ID DPD DOUBLE (status DOUBLE/TIDAK URUT/GESER ID + `ID_DPD SEHARUSNYA` + SARAN ROLING TUKAR/PUTAR/PERIKSA) dan EXPDATE (8 laporan umur exp STORAGE & DISPLAY, port expdate.prg):
+
+- **Endpoint baru** `POST /api/kkso/process`, `POST /api/dpddup/process`, `POST /api/expdate/process` (`src/kkso.rs`, `src/dpddup.rs`, `src/expdate.rs` + util bersama `src/jsutil.rs`): menerima seluruh input (teks CSV + tanggal + pspq/rm/fokus; MASTERDC/STOR boleh `.DBF` — dikirim base64, dibaca parser DBF dBase III/VFP native di host).
+- **Port 1:1, terbukti identik**: 14 skenario golden-vector (`tests/fixtures/golden-kkso.json` / `golden-dpddup.json` / `golden-expdate.json`) membandingkan keluaran mesin Rust **langsung dengan hasil mesin JavaScript ASLI yang dijalankan di Node** — laporan (isi baris & angka), statistik, catatan, urutan log, dan pesan error. Termasuk semantik JS/FoxPro yang dipertahankan setia: `Number()`/`toFixed` (pembulatan pada nilai biner eksak — 4.35→"4.3", 1.005→"1.00"), `SET EXACT OFF` (prefix), potongan lebar field DBF C(n), natural sort (2 < 10, R2 < R10, 1.5 < 2.5), kunci relasi pertama-menang, dan urutan TYPE_ITEM 677/679/680/691 kkso.prg.
+- **Fallback mulus tanpa mode mati** (pola v1.77): di dalam exe mesin native dicoba dulu; host lama (endpoint 404), mode browser biasa, atau host tak merespons → pipeline otomatis lanjut ke mesin JS yang **tetap utuh**. Beda line00: mesin-mesin ini tidak menulis file ke folder data (penulisan laporan tetap oleh `saveOutputs` JS), sehingga tidak ada syarat folder utama — native selalu dipakai di dalam exe.
+- **Uji jembatan end-to-end** (`tests/js/test-bridge.js`): CORE CONVERT ASLI dimuat dari index.html di Node dengan stub `location`/`fetch`, ketiga fungsi host dipanggil terhadap server uji Linux sungguhan — hasil dibandingkan lagi dengan golden; fallback browser/host-mati dan penerusan error juga diuji.
+- **Jembatan diterapkan lewat CI**: `assets/index.html` terlalu besar untuk diedit lewat antarmuka web GitHub, jadi jembatan JS diterapkan oleh workflow (`scripts/apply-v1-78-bridges.py` — idempoten, jangkar terverifikasi) sebelum build, lalu index.html berjembatan dikomit balik ke repo. Mesin JS + generator golden tersimpan di `tests/js/` agar bisa diregenerasi kapan saja.
+- **Rust share naik 29,4% → 43,1%** dari seluruh baris kode program (host 4.457 → 8.189 baris Rust); total uji 133 → **175 lulus** (59 unit + 86 API + 30 pembaruan).
+- Catatan tepi: validasi tanggal file MSTXHG (ala `IF XTG#DATE()` kkso.prg) memakai waktu UTC host — hanya memengaruhi peringatan tanggal file untuk file yang dibuat/diubah 00:00-07:00 waktu lokal WIB; pengolahan data tidak terpengaruh.
+
 ### v1.77 — Mesin CONVERT LINE00 native (Rust): pemrosesan berat pindah dari JavaScript ke host
 
 Sejauh ini host Rust hanya menjadi jembatan file; seluruh logika aplikasi berjalan di JavaScript di dalam WebView2. v1.77 memindahkan **pipeline pemrosesan terberat — FITUR CONVERT › PROSES LINE00 (14 langkah, gabung 3 CSV besar + filter + 4 keluaran)** — ke mesin Rust native di dalam host:
@@ -158,11 +170,24 @@ Bli/
 │   │                      cadangan, rollback, transaksi aman, pemangkasan)
 │   ├── convert.rs         mesin CONVERT LINE00 native (v1.77) — parser CSV,
 │   │                      pipeline 14 langkah, port 1:1 dari mesin JS
+│   ├── kkso.rs            mesin KKSO native (v1.78) — 3 laporan LINE00/
+│   │                      LINEVIRTUAL/RESUME_VIR, port kkso.prg FoxPro
+│   ├── dpddup.rs           mesin MONITORING ID DPD DOUBLE native (v1.78) —
+│   │                      status, ID_DPD SEHARUSNYA, saran roling
+│   ├── expdate.rs          mesin EXPDATE native (v1.78) — 8 laporan umur
+│   │                      exp STORAGE & DISPLAY, port expdate.prg
+│   ├── jsutil.rs           util semantik JS/FoxPro (Number, toFixed eksak,
+│   │                      3 dialek parser CSV, parser DBF) + uji unit
 │   ├── paths.rs           validasi jalur (anti path-traversal)
 │   └── timefmt.rs         format waktu tanpa dependensi
+├── scripts/apply-v1-78-bridges.py  terapkan jembatan native v1.78 ke
+│                          assets/index.html (dijalankan CI, idempoten)
+├── tests/js/              mesin JS asli (dipotong dari index.html) +
+│                          generator golden + uji jembatan end-to-end
+├── tests/fixtures/        golden-vector mesin (line00, kkso, dpddup, expdate)
 ├── build-windows.bat      skrip build satu klik (di Windows)
 ├── push-ke-github.bat     unggah kode sumber ke repositori GitHub Anda
-├── test-api.sh            51 uji integrasi API (butuh Rust di Linux/macOS/WSL)
+├── test-api.sh            86 uji integrasi API (butuh Rust di Linux/macOS/WSL)
 ├── test-update.sh         30 uji alur pembaruan menyeluruh
 └── .github/workflows/     build otomatis Bli.exe di GitHub Actions
 ```
@@ -187,6 +212,8 @@ Bli/
 | `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh |
 | `POST /api/restart` | mulai ulang aplikasi |
 | `POST /api/log` | catat ke `error-log.txt` |
+| `POST /api/convert/line00` | mesin CONVERT LINE00 native (v1.77) |
+| `POST /api/kkso/process`, `/api/dpddup/process`, `/api/expdate/process` | mesin native KKSO / ID DPD DOUBLE / EXPDATE (v1.78) |
 | `GET /api/ping`, `POST /api/focus` | identifikasi & fokus instansi (tanpa token) |
 | `GET /<file>` | penyaji file statis hasil pembaruan (aset dilindungi blacklist) |
 
@@ -195,8 +222,8 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 ## Pengujian
 
 Tiga lapis uji otomatis (semua lulus):
-- **39 uji unit** (`cargo test`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), dan mesin CONVERT LINE00 native (v1.77) termasuk uji golden-vector byte-per-byte terhadap mesin JavaScript asli.
-- **51 uji integrasi API** (`test-api.sh`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html.
+- **59 uji unit** (`cargo test`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), dan mesin native v1.78 (KKSO, DPD DOUBLE, EXPDATE + util JS/FoxPro) termasuk uji golden-vector byte-per-byte terhadap mesin JavaScript asli (14 skenario baru + jembatan end-to-end di Node).
+- **86 uji integrasi API** (`test-api.sh`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk 35 uji mesin native v1.77/v1.78).
 - **30 uji pembaruan menyeluruh** (`test-update.sh`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (hash exe asli kembali identik), pembersihan versi bawaan.
 
 Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc` (dipakai CI) dan `x86_64-pc-windows-gnu`.
