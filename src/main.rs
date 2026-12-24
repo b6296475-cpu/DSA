@@ -5,6 +5,10 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod api;
+mod jsutil;
+mod kkso;
+mod dpddup;
+mod expdate;
 mod convert;
 mod paths;
 mod server;

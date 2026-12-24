@@ -89,6 +89,9 @@ pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body:
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
         ("POST", "/api/convert/line00") => api_convert_line00(state, body),
+        ("POST", "/api/kkso/process") => api_kkso_process(state, body),
+        ("POST", "/api/dpddup/process") => api_dpddup_process(state, body),
+        ("POST", "/api/expdate/process") => api_expdate_process(state, body),
         _ => Reply::Json(404, json!({ "error": "Endpoint tidak dikenal", "code": "UnknownError" })),
     }
 }
@@ -441,6 +444,89 @@ fn api_restart(state: &AppState) -> Reply {
 /// menulis hasil (BOM UTF-8 + CRLF) langsung ke folder data utama.
 /// Bila folder yang dipilih halaman bukan folder utama host (atau belum
 /// ada), balas {"fallback":true} supaya halaman memakai mesin JS-nya.
+/// Waktu HARI INI (UTC) "YYYYMMDD" — dipakai validasi tanggal file MSTXHG
+/// (ala kkso.prg IF XTG#DATE()); basis UTC seperti CI.
+fn today_ymd_utc() -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    crate::jsutil::ms_to_ymd(ms)
+}
+
+/// POST /api/kkso/process — mesin native KKSO (v1.78, port 1:1 dari mesin JS).
+/// Berbeda dari line00: TIDAK menulis ke folder data (laporan disajikan ke
+/// halaman, penulisan tetap oleh saveOutputs JS) sehingga tidak ada syarat
+/// folder utama / fallback — host lama (exe tanpa endpoint) cukup balas 404.
+fn api_kkso_process(_state: &AppState, body: &[u8]) -> Reply {
+    let v: serde_json::Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => {
+            return err_reply(&ApiError::bad_request(format!(
+                "Parameter kkso tidak valid: {}",
+                e
+            )))
+        }
+    };
+    let today = today_ymd_utc();
+    let inp = match crate::kkso::input_from_value(&v, &today) {
+        Ok(i) => i,
+        Err(m) => return err_reply(&ApiError::bad_request(m)),
+    };
+    match crate::kkso::kkso_run(&inp) {
+        Ok(out) => Reply::ok_json(json!({ "log": out.log, "result": out.to_value() })),
+        Err(e) => Reply::Json(
+            400,
+            json!({ "error": e.message, "code": "KksoError", "log": e.log }),
+        ),
+    }
+}
+
+/// POST /api/dpddup/process — mesin native MONITORING ID DPD DOUBLE (v1.78).
+fn api_dpddup_process(_state: &AppState, body: &[u8]) -> Reply {
+    let v: serde_json::Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => {
+            return err_reply(&ApiError::bad_request(format!(
+                "Parameter dpddup tidak valid: {}",
+                e
+            )))
+        }
+    };
+    let (text, name) = match crate::dpddup::input_from_value(&v) {
+        Ok(t) => t,
+        Err(m) => return err_reply(&ApiError::bad_request(m)),
+    };
+    match crate::dpddup::dd_process(&text, &name) {
+        Ok(out) => Reply::ok_json(json!({ "log": [], "result": out.to_value() })),
+        Err(e) => Reply::Json(400, json!({ "error": e, "code": "DpddupError", "log": [] })),
+    }
+}
+
+/// POST /api/expdate/process — mesin native EXPDATE (v1.78).
+fn api_expdate_process(_state: &AppState, body: &[u8]) -> Reply {
+    let v: serde_json::Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => {
+            return err_reply(&ApiError::bad_request(format!(
+                "Parameter expdate tidak valid: {}",
+                e
+            )))
+        }
+    };
+    let inp = match crate::expdate::input_from_value(&v) {
+        Ok(i) => i,
+        Err(m) => return err_reply(&ApiError::bad_request(m)),
+    };
+    match crate::expdate::exp_run(&inp) {
+        Ok(out) => Reply::ok_json(json!({ "log": out.log, "result": out.to_value() })),
+        Err(e) => Reply::Json(
+            400,
+            json!({ "error": e.message, "code": "ExpdateError", "log": e.log }),
+        ),
+    }
+}
+
 fn api_convert_line00(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize)]
     struct ConvFile {
