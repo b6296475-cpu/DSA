@@ -1,1 +1,993 @@
-[{"name":"normal-lengkap","text":"LINE,RAK,SHELF,CELL,SUBCELL,PLU,NAMA,ID_DPD\n01,1,1,1,1,100,X,1\n01,2,1,1,1,101,Y,3\n01,3,1,1,1,102,Z,2\n01,4,1,1,1,103,W,\n01,10,1,1,1,104,V,4\n02,1,1,1,1,105,A,7\n02,2,1,1,1,106,B,7\n02,3,1,1,1,107,C,9\n03,1,1,1,1,110,D,7\n03,2,1,1,1,111,E,5\n03,3,1,1,1,112,F,6\n03,4,1,1,1,113,G,8\n04,1,1,1,1,120,H,9\n04,2,1,1,1,121,I,8\n04,3,1,1,1,122,J,9\n05,1,1,1,1,130,K,\n05,2,1,1,1,131,L,\n06,R2,1,1,1,132,M,3\n06,R10,1,1,1,133,N,4\n06,1.5,1,1,1,134,O,1\n06,2.5,1,1,1,135,P,2\n07,1,1,1,1,136,Q,5\n07,1,1,1,1,137,R,3\n00,1,1,1,1,138,S,9\n90,1,1,1,1,139,T,\n09,2,1,1,1,140,Q,2\n09,1,1,1,1,141,R,2\n09,1,1,1,1,142,S,3\n09,3,1,1,1,143,T,1\n","fileName":"ListingPlanogram_131125.csv","result":{"header":["LINE","RAK","SHELF","CELL","SUBCELL","PLU","NAMA","ID_DPD"],"items":[{"row":["01","1","1","1","1","100","X","1"],"fileRow":2,"line":"01","id":"1","key":"N1","status":"OK","count":1,"note":"","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"1","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["01","2","1","1","1","101","Y","3"],"fileRow":3,"line":"01","id":"3","key":"N3","status":"GESER ID","count":1,"note":"ID_DPD perlu digeser agar sesuai urutan fisik","pos":{"rak":"2","shelf":"1","cell":"1","sub":"1"},"shouldId":"2","shouldSame":false,"rolingIdx":2,"rolingType":"TUKAR"},{"row":["01","3","1","1","1","102","Z","2"],"fileRow":4,"line":"01","id":"2","key":"N2","status":"TIDAK URUT","count":1,"note":"ID sebelumnya 3 (RAK 2 SHELF 1 CELL 1 SUBCELL 1)","pos":{"rak":"3","shelf":"1","cell":"1","sub":"1"},"shouldId":"3","shouldSame":false,"rolingIdx":1,"rolingType":"TUKAR"},{"row":["01","4","1","1","1","103","W",""],"fileRow":5,"line":"01","id":"","key":"","status":"KOSONG","count":0,"note":"","pos":{"rak":"4","shelf":"1","cell":"1","sub":"1"},"shouldId":"","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["01","10","1","1","1","104","V","4"],"fileRow":6,"line":"01","id":"4","key":"N4","status":"OK","count":1,"note":"","pos":{"rak":"10","shelf":"1","cell":"1","sub":"1"},"shouldId":"4","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["02","1","1","1","1","105","A","7"],"fileRow":7,"line":"02","id":"7","key":"N7","status":"DOUBLE","count":2,"note":"","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"7","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["02","2","1","1","1","106","B","7"],"fileRow":8,"line":"02","id":"7","key":"N7","status":"DOUBLE","count":2,"note":"","pos":{"rak":"2","shelf":"1","cell":"1","sub":"1"},"shouldId":"7","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["02","3","1","1","1","107","C","9"],"fileRow":9,"line":"02","id":"9","key":"N9","status":"OK","count":1,"note":"","pos":{"rak":"3","shelf":"1","cell":"1","sub":"1"},"shouldId":"9","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["03","1","1","1","1","110","D","7"],"fileRow":10,"line":"03","id":"7","key":"N7","status":"GESER ID","count":1,"note":"ID_DPD perlu digeser agar sesuai urutan fisik","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"5","shouldSame":false,"rolingIdx":9,"rolingType":"PUTAR"},{"row":["03","2","1","1","1","111","E","5"],"fileRow":11,"line":"03","id":"5","key":"N5","status":"TIDAK URUT","count":1,"note":"ID sebelumnya 7 (RAK 1 SHELF 1 CELL 1 SUBCELL 1)","pos":{"rak":"2","shelf":"1","cell":"1","sub":"1"},"shouldId":"6","shouldSame":false,"rolingIdx":10,"rolingType":"PUTAR"},{"row":["03","3","1","1","1","112","F","6"],"fileRow":12,"line":"03","id":"6","key":"N6","status":"GESER ID","count":1,"note":"ID_DPD perlu digeser agar sesuai urutan fisik","pos":{"rak":"3","shelf":"1","cell":"1","sub":"1"},"shouldId":"7","shouldSame":false,"rolingIdx":8,"rolingType":"PUTAR"},{"row":["03","4","1","1","1","113","G","8"],"fileRow":13,"line":"03","id":"8","key":"N8","status":"OK","count":1,"note":"","pos":{"rak":"4","shelf":"1","cell":"1","sub":"1"},"shouldId":"8","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["04","1","1","1","1","120","H","9"],"fileRow":14,"line":"04","id":"9","key":"N9","status":"DOUBLE","count":2,"note":"","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"8","shouldSame":false,"rolingIdx":13,"rolingType":"TUKAR"},{"row":["04","2","1","1","1","121","I","8"],"fileRow":15,"line":"04","id":"8","key":"N8","status":"TIDAK URUT","count":1,"note":"ID sebelumnya 9 (RAK 1 SHELF 1 CELL 1 SUBCELL 1)","pos":{"rak":"2","shelf":"1","cell":"1","sub":"1"},"shouldId":"9","shouldSame":false,"rolingIdx":12,"rolingType":"TUKAR"},{"row":["04","3","1","1","1","122","J","9"],"fileRow":16,"line":"04","id":"9","key":"N9","status":"DOUBLE","count":2,"note":"","pos":{"rak":"3","shelf":"1","cell":"1","sub":"1"},"shouldId":"9","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["05","1","1","1","1","130","K",""],"fileRow":17,"line":"05","id":"","key":"","status":"KOSONG","count":0,"note":"","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["05","2","1","1","1","131","L",""],"fileRow":18,"line":"05","id":"","key":"","status":"KOSONG","count":0,"note":"","pos":{"rak":"2","shelf":"1","cell":"1","sub":"1"},"shouldId":"","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["06","1.5","1","1","1","134","O","1"],"fileRow":21,"line":"06","id":"1","key":"N1","status":"OK","count":1,"note":"","pos":{"rak":"1.5","shelf":"1","cell":"1","sub":"1"},"shouldId":"1","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["06","2.5","1","1","1","135","P","2"],"fileRow":22,"line":"06","id":"2","key":"N2","status":"OK","count":1,"note":"","pos":{"rak":"2.5","shelf":"1","cell":"1","sub":"1"},"shouldId":"2","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["06","R2","1","1","1","132","M","3"],"fileRow":19,"line":"06","id":"3","key":"N3","status":"OK","count":1,"note":"","pos":{"rak":"R2","shelf":"1","cell":"1","sub":"1"},"shouldId":"3","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["06","R10","1","1","1","133","N","4"],"fileRow":20,"line":"06","id":"4","key":"N4","status":"OK","count":1,"note":"","pos":{"rak":"R10","shelf":"1","cell":"1","sub":"1"},"shouldId":"4","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["07","1","1","1","1","136","Q","5"],"fileRow":23,"line":"07","id":"5","key":"N5","status":"OK","count":1,"note":"","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"5","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["07","1","1","1","1","137","R","3"],"fileRow":24,"line":"07","id":"3","key":"N3","status":"OK","count":1,"note":"","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"3","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["09","1","1","1","1","141","R","2"],"fileRow":28,"line":"09","id":"2","key":"N2","status":"DOUBLE","count":2,"note":"","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"1","shouldSame":false,"rolingIdx":26,"rolingType":"PUTAR"},{"row":["09","1","1","1","1","142","S","3"],"fileRow":29,"line":"09","id":"3","key":"N3","status":"GESER ID","count":1,"note":"ID_DPD perlu digeser agar sesuai urutan fisik","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"2","shouldSame":false,"rolingIdx":25,"rolingType":"PERIKSA"},{"row":["09","2","1","1","1","140","Q","2"],"fileRow":27,"line":"09","id":"2","key":"N2","status":"DOUBLE","count":2,"note":"","pos":{"rak":"2","shelf":"1","cell":"1","sub":"1"},"shouldId":"2","shouldSame":true,"rolingIdx":-1,"rolingType":""},{"row":["09","3","1","1","1","143","T","1"],"fileRow":30,"line":"09","id":"1","key":"N1","status":"TIDAK URUT","count":1,"note":"ID sebelumnya 2 (RAK 2 SHELF 1 CELL 1 SUBCELL 1)","pos":{"rak":"3","shelf":"1","cell":"1","sub":"1"},"shouldId":"3","shouldSame":false,"rolingIdx":24,"rolingType":"PUTAR"},{"row":["90","1","1","1","1","139","T",""],"fileRow":26,"line":"90","id":"","key":"","status":"KOSONG","count":0,"note":"","pos":{"rak":"1","shelf":"1","cell":"1","sub":"1"},"shouldId":"","shouldSame":true,"rolingIdx":-1,"rolingType":""}],"lineStats":[{"line":"01","rows":5,"filled":4,"empty":1,"minId":"1","maxId":"4","dupIds":0,"dupRows":0,"urut":1,"should":2,"roling":2},{"line":"02","rows":3,"filled":3,"empty":0,"minId":"7","maxId":"9","dupIds":1,"dupRows":2,"urut":0,"should":0,"roling":0},{"line":"03","rows":4,"filled":4,"empty":0,"minId":"5","maxId":"8","dupIds":0,"dupRows":0,"urut":1,"should":3,"roling":3},{"line":"04","rows":3,"filled":3,"empty":0,"minId":"8","maxId":"9","dupIds":1,"dupRows":2,"urut":1,"should":2,"roling":2},{"line":"05","rows":2,"filled":0,"empty":2,"minId":"","maxId":"","dupIds":0,"dupRows":0,"urut":0,"should":0,"roling":0},{"line":"06","rows":4,"filled":4,"empty":0,"minId":"1","maxId":"4","dupIds":0,"dupRows":0,"urut":0,"should":0,"roling":0},{"line":"07","rows":2,"filled":2,"empty":0,"minId":"3","maxId":"5","dupIds":0,"dupRows":0,"urut":0,"should":0,"roling":0},{"line":"09","rows":4,"filled":4,"empty":0,"minId":"1","maxId":"3","dupIds":1,"dupRows":2,"urut":1,"should":3,"roling":3},{"line":"90","rows":1,"filled":0,"empty":1,"minId":"","maxId":"","dupIds":0,"dupRows":0,"urut":0,"should":0,"roling":0}],"stats":{"total":28,"filled":24,"empty":4,"emptyExc":3,"lines":9,"dupIds":3,"dupRows":6,"dupLines":3,"urutRows":4,"urutLines":4,"badLines":5,"shouldRows":10,"shouldLines":4,"skip00":1,"rolingRows":10,"rolingTukar":4},"ci":{"line":0,"rak":1,"shelf":2,"cell":3,"sub":4,"plu":5,"nama":6,"iddpd":7},"fileName":"ListingPlanogram_131125.csv"}},{"name":"error-kolom","text":"LINE,RAK,PLU\n01,1,100\n","fileName":"tanpa_id.csv","error":"Kolom wajib tidak ditemukan. Header harus memiliki LINE dan ID_DPD. Ditemukan: LINE, RAK, PLU"},{"name":"error-kosong","text":"","fileName":"kosong.csv","error":"File CSV kosong / tidak terbaca."}]
+[
+ {
+  "name": "normal-lengkap",
+  "text": "LINE,RAK,SHELF,CELL,SUBCELL,PLU,NAMA,ID_DPD\n01,1,1,1,1,100,X,1\n01,2,1,1,1,101,Y,3\n01,3,1,1,1,102,Z,2\n01,4,1,1,1,103,W,\n01,10,1,1,1,104,V,4\n02,1,1,1,1,105,A,7\n02,2,1,1,1,106,B,7\n02,3,1,1,1,107,C,9\n03,1,1,1,1,110,D,7\n03,2,1,1,1,111,E,5\n03,3,1,1,1,112,F,6\n03,4,1,1,1,113,G,8\n04,1,1,1,1,120,H,9\n04,2,1,1,1,121,I,8\n04,3,1,1,1,122,J,9\n05,1,1,1,1,130,K,\n05,2,1,1,1,131,L,\n06,R2,1,1,1,132,M,3\n06,R10,1,1,1,133,N,4\n06,1.5,1,1,1,134,O,1\n06,2.5,1,1,1,135,P,2\n07,1,1,1,1,136,Q,5\n07,1,1,1,1,137,R,3\n00,1,1,1,1,138,S,9\n90,1,1,1,1,139,T,\n09,2,1,1,1,140,Q,2\n09,1,1,1,1,141,R,2\n09,1,1,1,1,142,S,3\n09,3,1,1,1,143,T,1\n",
+  "fileName": "ListingPlanogram_131125.csv",
+  "result": {
+   "header": [
+    "LINE",
+    "RAK",
+    "SHELF",
+    "CELL",
+    "SUBCELL",
+    "PLU",
+    "NAMA",
+    "ID_DPD"
+   ],
+   "items": [
+    {
+     "row": [
+      "01",
+      "1",
+      "1",
+      "1",
+      "1",
+      "100",
+      "X",
+      "1"
+     ],
+     "fileRow": 2,
+     "line": "01",
+     "id": "1",
+     "key": "N1",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "1",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "01",
+      "2",
+      "1",
+      "1",
+      "1",
+      "101",
+      "Y",
+      "3"
+     ],
+     "fileRow": 3,
+     "line": "01",
+     "id": "3",
+     "key": "N3",
+     "status": "GESER ID",
+     "count": 1,
+     "note": "ID_DPD perlu digeser agar sesuai urutan fisik",
+     "pos": {
+      "rak": "2",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "2",
+     "shouldSame": false,
+     "rolingIdx": 2,
+     "rolingType": "TUKAR"
+    },
+    {
+     "row": [
+      "01",
+      "3",
+      "1",
+      "1",
+      "1",
+      "102",
+      "Z",
+      "2"
+     ],
+     "fileRow": 4,
+     "line": "01",
+     "id": "2",
+     "key": "N2",
+     "status": "TIDAK URUT",
+     "count": 1,
+     "note": "ID sebelumnya 3 (RAK 2 SHELF 1 CELL 1 SUBCELL 1)",
+     "pos": {
+      "rak": "3",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "3",
+     "shouldSame": false,
+     "rolingIdx": 1,
+     "rolingType": "TUKAR"
+    },
+    {
+     "row": [
+      "01",
+      "4",
+      "1",
+      "1",
+      "1",
+      "103",
+      "W",
+      ""
+     ],
+     "fileRow": 5,
+     "line": "01",
+     "id": "",
+     "key": "",
+     "status": "KOSONG",
+     "count": 0,
+     "note": "",
+     "pos": {
+      "rak": "4",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "01",
+      "10",
+      "1",
+      "1",
+      "1",
+      "104",
+      "V",
+      "4"
+     ],
+     "fileRow": 6,
+     "line": "01",
+     "id": "4",
+     "key": "N4",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "10",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "4",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "02",
+      "1",
+      "1",
+      "1",
+      "1",
+      "105",
+      "A",
+      "7"
+     ],
+     "fileRow": 7,
+     "line": "02",
+     "id": "7",
+     "key": "N7",
+     "status": "DOUBLE",
+     "count": 2,
+     "note": "",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "7",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "02",
+      "2",
+      "1",
+      "1",
+      "1",
+      "106",
+      "B",
+      "7"
+     ],
+     "fileRow": 8,
+     "line": "02",
+     "id": "7",
+     "key": "N7",
+     "status": "DOUBLE",
+     "count": 2,
+     "note": "",
+     "pos": {
+      "rak": "2",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "7",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "02",
+      "3",
+      "1",
+      "1",
+      "1",
+      "107",
+      "C",
+      "9"
+     ],
+     "fileRow": 9,
+     "line": "02",
+     "id": "9",
+     "key": "N9",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "3",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "9",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "03",
+      "1",
+      "1",
+      "1",
+      "1",
+      "110",
+      "D",
+      "7"
+     ],
+     "fileRow": 10,
+     "line": "03",
+     "id": "7",
+     "key": "N7",
+     "status": "GESER ID",
+     "count": 1,
+     "note": "ID_DPD perlu digeser agar sesuai urutan fisik",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "5",
+     "shouldSame": false,
+     "rolingIdx": 9,
+     "rolingType": "PUTAR"
+    },
+    {
+     "row": [
+      "03",
+      "2",
+      "1",
+      "1",
+      "1",
+      "111",
+      "E",
+      "5"
+     ],
+     "fileRow": 11,
+     "line": "03",
+     "id": "5",
+     "key": "N5",
+     "status": "TIDAK URUT",
+     "count": 1,
+     "note": "ID sebelumnya 7 (RAK 1 SHELF 1 CELL 1 SUBCELL 1)",
+     "pos": {
+      "rak": "2",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "6",
+     "shouldSame": false,
+     "rolingIdx": 10,
+     "rolingType": "PUTAR"
+    },
+    {
+     "row": [
+      "03",
+      "3",
+      "1",
+      "1",
+      "1",
+      "112",
+      "F",
+      "6"
+     ],
+     "fileRow": 12,
+     "line": "03",
+     "id": "6",
+     "key": "N6",
+     "status": "GESER ID",
+     "count": 1,
+     "note": "ID_DPD perlu digeser agar sesuai urutan fisik",
+     "pos": {
+      "rak": "3",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "7",
+     "shouldSame": false,
+     "rolingIdx": 8,
+     "rolingType": "PUTAR"
+    },
+    {
+     "row": [
+      "03",
+      "4",
+      "1",
+      "1",
+      "1",
+      "113",
+      "G",
+      "8"
+     ],
+     "fileRow": 13,
+     "line": "03",
+     "id": "8",
+     "key": "N8",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "4",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "8",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "04",
+      "1",
+      "1",
+      "1",
+      "1",
+      "120",
+      "H",
+      "9"
+     ],
+     "fileRow": 14,
+     "line": "04",
+     "id": "9",
+     "key": "N9",
+     "status": "DOUBLE",
+     "count": 2,
+     "note": "",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "8",
+     "shouldSame": false,
+     "rolingIdx": 13,
+     "rolingType": "TUKAR"
+    },
+    {
+     "row": [
+      "04",
+      "2",
+      "1",
+      "1",
+      "1",
+      "121",
+      "I",
+      "8"
+     ],
+     "fileRow": 15,
+     "line": "04",
+     "id": "8",
+     "key": "N8",
+     "status": "TIDAK URUT",
+     "count": 1,
+     "note": "ID sebelumnya 9 (RAK 1 SHELF 1 CELL 1 SUBCELL 1)",
+     "pos": {
+      "rak": "2",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "9",
+     "shouldSame": false,
+     "rolingIdx": 12,
+     "rolingType": "TUKAR"
+    },
+    {
+     "row": [
+      "04",
+      "3",
+      "1",
+      "1",
+      "1",
+      "122",
+      "J",
+      "9"
+     ],
+     "fileRow": 16,
+     "line": "04",
+     "id": "9",
+     "key": "N9",
+     "status": "DOUBLE",
+     "count": 2,
+     "note": "",
+     "pos": {
+      "rak": "3",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "9",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "05",
+      "1",
+      "1",
+      "1",
+      "1",
+      "130",
+      "K",
+      ""
+     ],
+     "fileRow": 17,
+     "line": "05",
+     "id": "",
+     "key": "",
+     "status": "KOSONG",
+     "count": 0,
+     "note": "",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "05",
+      "2",
+      "1",
+      "1",
+      "1",
+      "131",
+      "L",
+      ""
+     ],
+     "fileRow": 18,
+     "line": "05",
+     "id": "",
+     "key": "",
+     "status": "KOSONG",
+     "count": 0,
+     "note": "",
+     "pos": {
+      "rak": "2",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "06",
+      "1.5",
+      "1",
+      "1",
+      "1",
+      "134",
+      "O",
+      "1"
+     ],
+     "fileRow": 21,
+     "line": "06",
+     "id": "1",
+     "key": "N1",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "1.5",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "1",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "06",
+      "2.5",
+      "1",
+      "1",
+      "1",
+      "135",
+      "P",
+      "2"
+     ],
+     "fileRow": 22,
+     "line": "06",
+     "id": "2",
+     "key": "N2",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "2.5",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "2",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "06",
+      "R2",
+      "1",
+      "1",
+      "1",
+      "132",
+      "M",
+      "3"
+     ],
+     "fileRow": 19,
+     "line": "06",
+     "id": "3",
+     "key": "N3",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "R2",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "3",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "06",
+      "R10",
+      "1",
+      "1",
+      "1",
+      "133",
+      "N",
+      "4"
+     ],
+     "fileRow": 20,
+     "line": "06",
+     "id": "4",
+     "key": "N4",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "R10",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "4",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "07",
+      "1",
+      "1",
+      "1",
+      "1",
+      "136",
+      "Q",
+      "5"
+     ],
+     "fileRow": 23,
+     "line": "07",
+     "id": "5",
+     "key": "N5",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "5",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "07",
+      "1",
+      "1",
+      "1",
+      "1",
+      "137",
+      "R",
+      "3"
+     ],
+     "fileRow": 24,
+     "line": "07",
+     "id": "3",
+     "key": "N3",
+     "status": "OK",
+     "count": 1,
+     "note": "",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "3",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "09",
+      "1",
+      "1",
+      "1",
+      "1",
+      "141",
+      "R",
+      "2"
+     ],
+     "fileRow": 28,
+     "line": "09",
+     "id": "2",
+     "key": "N2",
+     "status": "DOUBLE",
+     "count": 2,
+     "note": "",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "1",
+     "shouldSame": false,
+     "rolingIdx": 26,
+     "rolingType": "PUTAR"
+    },
+    {
+     "row": [
+      "09",
+      "1",
+      "1",
+      "1",
+      "1",
+      "142",
+      "S",
+      "3"
+     ],
+     "fileRow": 29,
+     "line": "09",
+     "id": "3",
+     "key": "N3",
+     "status": "GESER ID",
+     "count": 1,
+     "note": "ID_DPD perlu digeser agar sesuai urutan fisik",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "2",
+     "shouldSame": false,
+     "rolingIdx": 25,
+     "rolingType": "PERIKSA"
+    },
+    {
+     "row": [
+      "09",
+      "2",
+      "1",
+      "1",
+      "1",
+      "140",
+      "Q",
+      "2"
+     ],
+     "fileRow": 27,
+     "line": "09",
+     "id": "2",
+     "key": "N2",
+     "status": "DOUBLE",
+     "count": 2,
+     "note": "",
+     "pos": {
+      "rak": "2",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "2",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    },
+    {
+     "row": [
+      "09",
+      "3",
+      "1",
+      "1",
+      "1",
+      "143",
+      "T",
+      "1"
+     ],
+     "fileRow": 30,
+     "line": "09",
+     "id": "1",
+     "key": "N1",
+     "status": "TIDAK URUT",
+     "count": 1,
+     "note": "ID sebelumnya 2 (RAK 2 SHELF 1 CELL 1 SUBCELL 1)",
+     "pos": {
+      "rak": "3",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "3",
+     "shouldSame": false,
+     "rolingIdx": 24,
+     "rolingType": "PUTAR"
+    },
+    {
+     "row": [
+      "90",
+      "1",
+      "1",
+      "1",
+      "1",
+      "139",
+      "T",
+      ""
+     ],
+     "fileRow": 26,
+     "line": "90",
+     "id": "",
+     "key": "",
+     "status": "KOSONG",
+     "count": 0,
+     "note": "",
+     "pos": {
+      "rak": "1",
+      "shelf": "1",
+      "cell": "1",
+      "sub": "1"
+     },
+     "shouldId": "",
+     "shouldSame": true,
+     "rolingIdx": -1,
+     "rolingType": ""
+    }
+   ],
+   "lineStats": [
+    {
+     "line": "01",
+     "rows": 5,
+     "filled": 4,
+     "empty": 1,
+     "minId": "1",
+     "maxId": "4",
+     "dupIds": 0,
+     "dupRows": 0,
+     "urut": 1,
+     "should": 2,
+     "roling": 2
+    },
+    {
+     "line": "02",
+     "rows": 3,
+     "filled": 3,
+     "empty": 0,
+     "minId": "7",
+     "maxId": "9",
+     "dupIds": 1,
+     "dupRows": 2,
+     "urut": 0,
+     "should": 0,
+     "roling": 0
+    },
+    {
+     "line": "03",
+     "rows": 4,
+     "filled": 4,
+     "empty": 0,
+     "minId": "5",
+     "maxId": "8",
+     "dupIds": 0,
+     "dupRows": 0,
+     "urut": 1,
+     "should": 3,
+     "roling": 3
+    },
+    {
+     "line": "04",
+     "rows": 3,
+     "filled": 3,
+     "empty": 0,
+     "minId": "8",
+     "maxId": "9",
+     "dupIds": 1,
+     "dupRows": 2,
+     "urut": 1,
+     "should": 2,
+     "roling": 2
+    },
+    {
+     "line": "05",
+     "rows": 2,
+     "filled": 0,
+     "empty": 2,
+     "minId": "",
+     "maxId": "",
+     "dupIds": 0,
+     "dupRows": 0,
+     "urut": 0,
+     "should": 0,
+     "roling": 0
+    },
+    {
+     "line": "06",
+     "rows": 4,
+     "filled": 4,
+     "empty": 0,
+     "minId": "1",
+     "maxId": "4",
+     "dupIds": 0,
+     "dupRows": 0,
+     "urut": 0,
+     "should": 0,
+     "roling": 0
+    },
+    {
+     "line": "07",
+     "rows": 2,
+     "filled": 2,
+     "empty": 0,
+     "minId": "3",
+     "maxId": "5",
+     "dupIds": 0,
+     "dupRows": 0,
+     "urut": 0,
+     "should": 0,
+     "roling": 0
+    },
+    {
+     "line": "09",
+     "rows": 4,
+     "filled": 4,
+     "empty": 0,
+     "minId": "1",
+     "maxId": "3",
+     "dupIds": 1,
+     "dupRows": 2,
+     "urut": 1,
+     "should": 3,
+     "roling": 3
+    },
+    {
+     "line": "90",
+     "rows": 1,
+     "filled": 0,
+     "empty": 1,
+     "minId": "",
+     "maxId": "",
+     "dupIds": 0,
+     "dupRows": 0,
+     "urut": 0,
+     "should": 0,
+     "roling": 0
+    }
+   ],
+   "stats": {
+    "total": 28,
+    "filled": 24,
+    "empty": 4,
+    "emptyExc": 3,
+    "lines": 9,
+    "dupIds": 3,
+    "dupRows": 6,
+    "dupLines": 3,
+    "urutRows": 4,
+    "urutLines": 4,
+    "badLines": 5,
+    "shouldRows": 10,
+    "shouldLines": 4,
+    "skip00": 1,
+    "rolingRows": 10,
+    "rolingTukar": 4
+   },
+   "ci": {
+    "line": 0,
+    "rak": 1,
+    "shelf": 2,
+    "cell": 3,
+    "sub": 4,
+    "plu": 5,
+    "nama": 6,
+    "iddpd": 7
+   },
+   "fileName": "ListingPlanogram_131125.csv"
+  }
+ },
+ {
+  "name": "error-kolom",
+  "text": "LINE,RAK,PLU\n01,1,100\n",
+  "fileName": "tanpa_id.csv",
+  "error": "Kolom wajib tidak ditemukan. Header harus memiliki LINE dan ID_DPD. Ditemukan: LINE, RAK, PLU"
+ },
+ {
+  "name": "error-kosong",
+  "text": "",
+  "fileName": "kosong.csv",
+  "error": "File CSV kosong / tidak terbaca."
+ }
+]
