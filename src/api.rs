@@ -168,21 +168,45 @@ fn api_pick(state: &AppState, body: &[u8]) -> Reply {
             }
             None => Reply::ok_json(json!({ "cancel": true })),
         },
+        // v1.89: folder SUMBER custom — tombol PILIH FOLDER di tab PERUBAHAN
+        // FRAC/KDSB/MINOR. Dulu tombol ini memanggil pick("src") yang balas
+        // folder APLIKASI tanpa dialog, sehingga pengguna tidak pernah bisa
+        // memilih foldernya sendiri dan prdDD.csv tidak pernah terbaca dari
+        // folder pilihan (laporan: "file prd sudah ada di output tetapi tidak
+        // terbaca h-1/h"). Kini dialog sungguhan dibuka; hasilnya didaftarkan
+        // sebagai root "custom<N>" (tiap pemilihan kunci sendiri — beberapa
+        // tab boleh beda folder) dan dipakai jembatan fs + mesin native.
+        "custom" => match pick_custom_dialog(state) {
+            Some(path) => {
+                let key = state.register_custom_root(path.clone());
+                let name = folder_display_name(&path);
+                state.log_line(
+                    "info",
+                    &format!(
+                        "Folder SUMBER custom dipilih: {} (root {})",
+                        path.to_string_lossy(),
+                        key
+                    ),
+                );
+                Reply::ok_json(json!({ "cancel": false, "root": key, "name": name }))
+            }
+            None => Reply::ok_json(json!({ "cancel": true })),
+        },
         other => err_reply(&ApiError::bad_request(format!(
-            "purpose tidak valid ({}) — harus 'main' atau 'src'",
+            "purpose tidak valid ({}) — harus 'main', 'src', atau 'custom'",
             other
         ))),
     }
 }
 
-/// Dialog folder milik aplikasi (dialog Windows asli, diparent ke jendela).
+/// Dialog folder data utama milik aplikasi (dialog Windows asli, diparent ke jendela).
 #[cfg(windows)]
 fn pick_main_dialog(state: &AppState) -> Option<PathBuf> {
     use std::sync::mpsc;
     let proxy = state.proxy.lock().ok()?.as_ref()?.clone();
     let (tx, rx) = mpsc::channel();
     proxy
-        .send_event(crate::winapp::UserEvent::PickMain(tx))
+        .send_event(crate::winapp::UserEvent::PickFolder(tx))
         .ok()?;
     // dialog bisa lama terbuka — beri waktu 15 menit
     rx.recv_timeout(std::time::Duration::from_secs(900)).ok().flatten()
@@ -192,6 +216,27 @@ fn pick_main_dialog(state: &AppState) -> Option<PathBuf> {
 #[cfg(not(windows))]
 fn pick_main_dialog(_state: &AppState) -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("BLI_TEST_PICK_DIR") {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Dialog folder SUMBER custom (v1.89) — dialog yang sama dengan folder
+/// utama, tetapi hasilnya TIDAK disimpan ke config dan TIDAK mengganti
+/// folder utama; pemanggil (api_pick) yang mendaftarkannya sebagai root
+/// "custom<N>".
+#[cfg(windows)]
+fn pick_custom_dialog(state: &AppState) -> Option<PathBuf> {
+    pick_main_dialog(state)
+}
+
+/// Di Linux (mode uji): folder custom disimulasikan lewat BLI_TEST_PICK_CUSTOM_DIR.
+#[cfg(not(windows))]
+fn pick_custom_dialog(_state: &AppState) -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("BLI_TEST_PICK_CUSTOM_DIR") {
         let p = PathBuf::from(dir);
         if p.is_dir() {
             return Some(p);
@@ -1214,11 +1259,13 @@ fn api_convert_line00(state: &AppState, body: &[u8]) -> Reply {
 
 /// POST /api/convert/perubahan — mesin native PERUBAHAN FRAC/KDSB/MINOR (v1.80).
 /// Port 1:1 dari api.processPerubahan JS. Membaca prdDD.csv dari folder output
-/// utama (mode AUTO YYBLN) atau folder aplikasi (mode CUSTOM = root "src"),
-/// menulis 3 file hasil (tabel data\*.csv ber-BOM, Perubahan *.csv ber-BOM,
-/// History_*.xlsx ZIP STORE) langsung ke folder data utama. Bila folder yang
-/// dipilih halaman bukan folder utama host (atau belum ada), balas
-/// {"fallback":true} supaya halaman memakai mesin JS-nya.
+/// utama (mode AUTO YYBLN) atau folder SUMBER pilihan pengguna (mode CUSTOM,
+/// v1.89: root "custom<N>" hasil tombol PILIH FOLDER — kunci dikirim halaman
+/// sebagai customRootKey; tanpa kunci yang sah balas {"fallback":true} supaya
+/// halaman memakai mesin JS-nya), menulis 3 file hasil (tabel data\*.csv
+/// ber-BOM, Perubahan *.csv ber-BOM, History_*.xlsx ZIP STORE) langsung ke
+/// folder data utama. Bila folder yang dipilih halaman bukan folder utama host
+/// (atau belum ada), juga balas {"fallback":true}.
 fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize)]
     struct PerBody {
@@ -1231,6 +1278,8 @@ fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
         folder_mode: String,
         #[serde(rename = "customRoot", default)]
         custom_root: String,
+        #[serde(rename = "customRootKey", default)]
+        custom_root_key: Option<String>,
         #[serde(rename = "minorText", default)]
         minor_text: Option<String>,
         #[serde(rename = "minorName", default)]
@@ -1260,9 +1309,22 @@ fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
     if b.folder_name != folder_display_name(&main) {
         return Reply::ok_json(json!({ "fallback": true }));
     }
-    let src = match state.resolve_root("src") {
-        Ok(p) => p,
-        Err(_) => return Reply::ok_json(json!({ "fallback": true })),
+    // v1.89: mode CUSTOM — folder sumber pilihan pengguna (root "custom<N>").
+    // Kunci divalidasi formatnya (custom<angka>) lalu di-resolve; kunci tidak
+    // sah / tak terdaftar -> fallback ke mesin JS (halaman membaca lewat
+    // jembatan fs, akurat sama — bukan error).
+    let custom_base: Option<PathBuf> = match b.custom_root_key.as_deref() {
+        Some(k) if crate::state::is_custom_root_key(k) => state.resolve_root(k).ok(),
+        _ => None,
+    };
+    if b.folder_mode == "custom" && custom_base.is_none() {
+        return Reply::ok_json(json!({ "fallback": true }));
+    }
+    // folder aplikasi (dipakai mesin hanya pada mode custom pra-v1.89;
+    // mode auto membaca main\output\YYBLN dan tidak menyentuh root ini)
+    let src_dir = match (b.folder_mode.as_str(), &custom_base) {
+        ("custom", Some(p)) => p.clone(),
+        _ => state.resolve_root("src").unwrap_or_else(|_| state.app_dir.clone()),
     };
 
     let tanggal = match crate::convert::parse_tanggal(&b.tanggal) {
@@ -1278,7 +1340,7 @@ fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
         mod_key: b.mod_key,
         tanggal,
         main: &main,
-        src: &src,
+        src: &src_dir,
         main_display: folder_display_name(&main).to_string(),
         folder_mode: if b.folder_mode.is_empty() { "auto".to_string() } else { b.folder_mode },
         custom_root: b.custom_root,

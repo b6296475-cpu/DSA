@@ -250,7 +250,8 @@ pub struct PerubahanInput<'a> {
     pub tanggal: Tgl,
     /// folder data utama (akar outDir "output" & dataDir "data")
     pub main: &'a Path,
-    /// folder aplikasi (folder CUSTOM di mode exe = root "src")
+    /// folder sumber mode CUSTOM: folder pilihan pengguna (root "custom<N>",
+    /// v1.89 — dahulu folder aplikasi); mode AUTO tidak memakai folder ini
     pub src: &'a Path,
     /// nama tampilan folder utama (untuk path yang ditampilkan di log/hasil)
     pub main_display: String,

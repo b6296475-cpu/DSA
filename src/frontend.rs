@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.88">
+<meta name="npb-version" content="v1.89">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -130,9 +130,13 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     release:async function(){await pj("release");},
     post:pj,log:function(level,msg){try{pj("log",{level:level,msg:String(msg).slice(0,2000)});}catch(e){}},
     /* v1.12: pemilih folder MILIK APLIKASI — dialog Windows dibuka oleh host
-       NPB NYELL (endpoint /api/pick), BUKAN "browse for folder" milik browser. */
+       NPB NYELL (endpoint /api/pick), BUKAN "browse for folder" milik browser.
+       v1.89: purpose "custom" (folder SUMBER tab PERUBAHAN) diteruskan apa
+       adanya — host membuka dialog sungguhan dan membalas root "custom<N>";
+       "src" tetap folder aplikasi; selain itu -> "main". */
     pick:async function(purpose){
-      var r=await pj("pick",{purpose:purpose==="src"?"src":"main"});
+      var pv=(purpose==="src"||purpose==="custom")?purpose:"main";
+      var r=await pj("pick",{purpose:pv});
       if(r&&r.cancel){var e=new Error("Pemilihan folder dibatalkan");e.name="AbortError";throw e;}
       return new NDir(r.root,[],r.name);
     }
@@ -2646,7 +2650,8 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpFrFolder"></span>
-      <button class="cpBtn" id="cpFrAuto">Auto (YYBLN)</button></div>
+      <button class="cpBtn" id="cpFrPick" title="v1.89: pilih folder sumber sendiri (mis. output\2611 atau folder prdDD.csv mana pun) — dialog folder asli aplikasi; di browser biasa memakai pilih folder unggahan">PILIH FOLDER</button>
+      <button class="cpBtn" id="cpFrAuto">Auto (YYBLN)</button><input type="file" id="cpFrFolderInput" webkitdirectory hidden></div>
     <div class="cpRow"><span class="cpStat" id="cpFrFiles"></span></div>
     <div class="cpRow"><span class="cpStat dim" id="cpFrH" style="white-space:pre-wrap"></span></div>
    </div>
@@ -2681,7 +2686,8 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpKdFolder"></span>
-      <button class="cpBtn" id="cpKdAuto">Auto (YYBLN)</button></div>
+      <button class="cpBtn" id="cpKdPick" title="v1.89: pilih folder sumber sendiri (mis. output\2611 atau folder prdDD.csv mana pun) — dialog folder asli aplikasi; di browser biasa memakai pilih folder unggahan">PILIH FOLDER</button>
+      <button class="cpBtn" id="cpKdAuto">Auto (YYBLN)</button><input type="file" id="cpKdFolderInput" webkitdirectory hidden></div>
     <div class="cpRow"><span class="cpStat" id="cpKdFiles"></span></div>
     <div class="cpRow"><span class="cpStat dim" id="cpKdH" style="white-space:pre-wrap"></span></div>
    </div>
@@ -2708,7 +2714,8 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpMnFolder"></span>
-      <button class="cpBtn" id="cpMnAuto">Auto (YYBLN)</button></div>
+      <button class="cpBtn" id="cpMnPick" title="v1.89: pilih folder sumber sendiri (mis. output\2611 atau folder prdDD.csv mana pun) — dialog folder asli aplikasi; di browser biasa memakai pilih folder unggahan">PILIH FOLDER</button>
+      <button class="cpBtn" id="cpMnAuto">Auto (YYBLN)</button><input type="file" id="cpMnFolderInput" webkitdirectory hidden></div>
     <div class="cpRow"><span class="cpStat" id="cpMnFiles"></span></div>
     <div class="cpRow"><span class="cpStat dim" id="cpMnH" style="white-space:pre-wrap"></span></div>
    </div>
@@ -5291,7 +5298,11 @@ var CP = (function () {
     if (!q) return null;
     var pp = q.split(":"), BASE = "http://127.0.0.1:" + pp[0], TOKEN = pp[1];
     var h = api._h();
-    if (!h || !api._w(h)) return null;
+    /* v1.89: cukup halaman punya folder terhubung (h); kesepakatan folder
+       tetap diperiksa host (folderName vs folder utama). Dulu _w() menuntut
+       handle bisa-tulis sehingga halaman mode kompatibel tidak pernah dicoba
+       meski host bisa membaca foldernya langsung dari disk. */
+    if (!h) return null;
     var tgl = env.tanggal;
     var tanggalS = (tgl.getDate() < 10 ? "0" + tgl.getDate() : "" + tgl.getDate()) + "/" +
       (tgl.getMonth() + 1 < 10 ? "0" + (tgl.getMonth() + 1) : "" + (tgl.getMonth() + 1)) + "/" + tgl.getFullYear();
@@ -5301,6 +5312,7 @@ var CP = (function () {
       folderName: (h && h.name) ? h.name : "",
       folderMode: env.folderMode || "auto",
       customRoot: env.customRoot || "",
+      customRootKey: env.customRootKey || null,
       minorText: env.minorText || null,
       minorName: env.minorName || null,
       sumberDesc: (api.sumber.loaded && api.sumber.desc) ? api.sumber.desc : {},
@@ -6275,9 +6287,9 @@ CP.processLine00 = async function (env) {
   var PREFIX = { line00: "cp00", frac: "cpFr", kdsb: "cpKd", minor: "cpMn" };
   var st = {
     line00: { minor: null, lpp: null, hrgbeli: null, running: false },
-    frac: { custom: null, files: null, minor: null, running: false },
-    kdsb: { custom: null, files: null, running: false },
-    minor: { custom: null, files: null, running: false }
+    frac: { custom: null, customRootKey: null, files: null, minor: null, running: false },
+    kdsb: { custom: null, customRootKey: null, files: null, running: false },
+    minor: { custom: null, customRootKey: null, files: null, running: false }
   };
   api.st = st;
 
@@ -6701,12 +6713,18 @@ CP.processLine00 = async function (env) {
     var autoBtn = $(prefix + "Auto");
     var input = $(prefix + "FolderInput");
     if (pickBtn) pickBtn.addEventListener("click", async function () {
-      if (window.__NPB && window.__NPB.pick) { /* v1.12: pemilih folder MILIK APLIKASI (bukan browse for folder browser) */
+      if (window.__NPB && window.__NPB.pick) { /* pemilih folder MILIK APLIKASI (bukan browse for folder browser) */
         try {
-          var h = await window.__NPB.pick("src");
+          /* v1.89: dialog SUMBER sungguhan (root "custom<N>"). Dulu tombol ini
+             memanggil pick("src") yang membalas folder APLIKASI tanpa dialog —
+             pengguna tidak pernah bisa memilih foldernya sendiri sehingga
+             prdDD.csv tidak terbaca h-1/h walau filenya ada (laporan pengguna). */
+          var h = await window.__NPB.pick("custom");
           var tag = "[SUMBER " + modKey.toUpperCase() + "] " + h.name;
           api.fs.roots[tag] = h;
-          st[modKey].custom = tag; st[modKey].files = null; updateFolderUI(modKey);
+          st[modKey].custom = tag; st[modKey].files = null;
+          st[modKey].customRootKey = (h && h.root) || null;
+          updateFolderUI(modKey);
         } catch (e) { if (!(e && e.name === "AbortError")) alertCp("Gagal pilih folder: " + (e.message || e)); }
       } else if (input) input.click();
     });
@@ -6715,12 +6733,14 @@ CP.processLine00 = async function (env) {
       if (!fs || !fs.length) return;
       st[modKey].files = fs;
       st[modKey].custom = (fs[0].webkitRelativePath || "").split("/")[0] || null;
+      st[modKey].customRootKey = null; /* upload browser: tanpa root host */
       updateFolderUI(modKey);
       input.value = "";
     });
     if (autoBtn) autoBtn.addEventListener("click", function () {
       st[modKey].custom = null;
       st[modKey].files = null;
+      st[modKey].customRootKey = null; /* kembali ke AUTO YYBLN folder utama */
       updateFolderUI(modKey);
     });
     var tgl = $(prefix + "Tgl");
@@ -6841,12 +6861,17 @@ CP.processLine00 = async function (env) {
         tanggal: tgl,
         folderMode: s.custom ? "custom" : "auto",
         customRoot: s.custom,
+        customRootKey: s.customRootKey || null,
         minorText: modKey === "frac" && st.frac.minor ? st.frac.minor.text : null,
         minorName: modKey === "frac" && st.frac.minor ? st.frac.minor.name : null,
         source: getSource(modKey),
         log: log, progress: prog
       };
-      var res = (api.mode === "folder" && api.processPerubahanHost)
+      /* v1.89: mesin native dicoba dulu kapan pun tersedia (prosesPerubahanHost
+         memeriksa sendiri npb/host/folder — bila tak mempan ia balas null dan
+         kita lanjut ke mesin JS; dulu gerbang api.mode memblokir halaman mode
+         kompatibel padahal host bisa membaca folder utamanya). */
+      var res = api.processPerubahanHost
         ? await api.processPerubahanHost(modKey, envP) : null;
       if (!res) res = await api.processPerubahan(modKey, envP);
       if (!window.CP.lastPerubahan) window.CP.lastPerubahan = {};

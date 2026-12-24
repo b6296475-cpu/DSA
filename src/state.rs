@@ -5,6 +5,7 @@ use crate::paths::ApiError;
 use crate::update;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 /// index.html bawaan exe, terkompresi gzip saat build (lihat build.rs dan
 /// src/frontend.rs — sumber frontend kini konstanta Rust): ukuran tertanam
@@ -191,6 +192,19 @@ impl AppState {
         self.save_config();
     }
 
+    /// v1.89: catat folder SUMBER custom (tombol PILIH FOLDER di tab
+    /// PERUBAHAN FRAC/KDSB/MINOR). Tiap pemilihan mendapat kunci root
+    /// sendiri ("custom1", "custom2", ...) sehingga beberapa tab boleh
+    /// memakai folder berbeda dalam satu sesi. Kunci dipakai jembatan fs
+    /// (root /api/fs/*) dan mesin perubahan native (customRootKey).
+    pub fn register_custom_root(&self, path: PathBuf) -> String {
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+        let key = format!("custom{}", n);
+        self.roots.lock().unwrap().insert(key.clone(), path);
+        key
+    }
+
     /// Lupakan folder data utama (endpoint "release").
     pub fn clear_main_folder(&self) {
         self.roots.lock().unwrap().remove("main");
@@ -360,6 +374,18 @@ pub fn folder_display_name(p: &Path) -> String {
         .unwrap_or_else(|| p.to_string_lossy().to_string())
 }
 
+/// v1.89: apakah sebuah string adalah kunci root SUMBER custom yang sah
+/// ("custom" + angka, minimal satu digit). Dipakai memvalidasi
+/// customRootKey dari halaman sebelum dipakai mesin perubahan native —
+/// kunci lain ("main", "src", bebas) ditolak supaya halaman tidak bisa
+/// mengarahkan mesin ke root mana pun selain folder pilihannya sendiri.
+pub fn is_custom_root_key(k: &str) -> bool {
+    match k.strip_prefix("custom") {
+        Some(rest) => !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()),
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,6 +453,50 @@ mod tests {
         // file dihapus -> tetap bawaan
         std::fs::remove_file(dir.join("index.html")).unwrap();
         assert!(state.read_custom().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_is_custom_root_key() {
+        // v1.89: hanya "custom<angka>" yang sah.
+        assert!(is_custom_root_key("custom1"));
+        assert!(is_custom_root_key("custom12"));
+        assert!(!is_custom_root_key("custom")); // tanpa angka
+        assert!(!is_custom_root_key("customX"));
+        assert!(!is_custom_root_key("custom1x"));
+        assert!(!is_custom_root_key("main"));
+        assert!(!is_custom_root_key("src"));
+        assert!(!is_custom_root_key(""));
+        assert!(!is_custom_root_key("Custom1")); // huruf besar tidak sah
+    }
+
+    #[test]
+    fn test_register_custom_root() {
+        // v1.89: tiap pendaftaran mendapat kunci unik + resolve_root bekerja
+        // untuk jembatan fs / mesin perubahan; folder utama tidak tersentuh.
+        let dir = std::env::temp_dir().join(format!("bli-cc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sumberA")).unwrap();
+        std::fs::create_dir_all(dir.join("sumberB")).unwrap();
+        let state = AppState::new("t".into(), dir.clone(), dir.join("cfg.json"));
+        let k1 = state.register_custom_root(dir.join("sumberA"));
+        let k2 = state.register_custom_root(dir.join("sumberB"));
+        assert!(is_custom_root_key(&k1) && is_custom_root_key(&k2), "kunci harus custom<N>");
+        assert_ne!(k1, k2, "dua pemilihan -> dua kunci berbeda");
+        assert_eq!(
+            state.resolve_root(&k1).ok().as_deref(),
+            Some(dir.join("sumberA").as_path()),
+            "root k1 = sumberA"
+        );
+        assert_eq!(
+            state.resolve_root(&k2).ok().as_deref(),
+            Some(dir.join("sumberB").as_path()),
+            "root k2 = sumberB"
+        );
+        assert!(
+            state.resolve_root("custom999").is_err(),
+            "kunci tak terdaftar tidak boleh resolve"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

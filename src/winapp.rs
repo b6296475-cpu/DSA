@@ -16,8 +16,10 @@ use wry::{webview_version, NewWindowResponse, WebContext, WebViewBuilder};
 
 /// Perintah dari thread server ke event loop utama.
 pub enum UserEvent {
-    /// Dialog pilih folder data utama; hasil dikirim balik lewat saluran.
-    PickMain(mpsc::Sender<Option<PathBuf>>),
+    /// Dialog pilih folder (v1.89: dipakai folder data utama MAUPUN folder
+    /// SUMBER custom tab PERUBAHAN — dialognya sama); hasil dikirim balik
+    /// lewat saluran.
+    PickFolder(mpsc::Sender<Option<PathBuf>>),
     /// Bawa jendela ke depan (aplikasi dibuka kedua kali).
     Focus,
 }
@@ -159,7 +161,7 @@ pub fn run() {
 
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::UserEvent(UserEvent::PickMain(tx)) => {
+            Event::UserEvent(UserEvent::PickFolder(tx)) => {
                 // dialog folder Windows asli, menempel ke jendela utama
                 let picked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     rfd::FileDialog::new().set_parent(&window).pick_folder()

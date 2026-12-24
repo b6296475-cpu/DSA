@@ -1,5 +1,26 @@
-PERUBAHAN - REPO MURNI RUST, FRONTEND BERSUMBER DARI RUST (untuk Bli v1.82)
+PERUBAHAN - REPO MURNI RUST, FRONTEND BERSUMBER DARI RUST (untuk Bli v1.89)
 ==========================================================================
+
+PEMBARUAN v1.89: PERUBAHAN FRAC/KDSB/MINOR - PRD.CSV TERBACA LAGI (h-1 & h)
+---------------------------------------------------------------------
+Laporan pengguna: "file prd sudah ada di output akan tetapi tidak terbaca
+h-1 maamun h". Tiga lapis diperbaiki:
+
+A. Tombol PILIH FOLDER (folder SUMBER custom) dikembalikan ke tab
+   FRAC/KDSB/MINOR. Dulu kode pemilihnya memanggil pick("src") yang membalas
+   folder APLIKASI tanpa dialog sehingga pengguna tidak pernah bisa memilih
+   folder prdDD.csv-nya sendiri. Kini pick("custom") membuka dialog folder
+   asli; hasilnya didaftarkan host sebagai root "custom<N>" dan mesin native
+   membaca folder pilihan langsung dari disk (customRootKey).
+B. Gerbang mesin native dilonggarkan - halaman mode kompatibel pun kini
+   dicoba host-nya dulu; kesepakatan folder tetap diperiksa host.
+C. Kunci custom divalidasi ketat (is_custom_root_key); kunci tidak sah
+   membalas {"fallback":true} (halaman lanjut ke mesin JS), bukan error.
+
+Uji: tests/perubahan_flow.rs baru (alur pilih custom 2x -> kunci berbeda,
+bukti baca h-1/h dari folder pilihan untuk FRAC/KDSB/MINOR, fallback kunci
+tidak sah, regresi AUTO). Total 103 uji lulus; golden-vector konsisten;
+apply-bridges --check idempoten.
 
 PEMBARUAN v1.82: FILE TERAKHIR NON-RUST (assets/index.html) KINI
 KONSTANTA RUST - STATISTIK BAHASA REPO DIDOMINASI RUST
