@@ -92,6 +92,9 @@ pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body:
         ("POST", "/api/otp/config") => api_otp_config(state, body),
         ("POST", "/api/otp/request") => api_otp_request(state, body),
         ("POST", "/api/otp/test") => api_otp_test(state, body),
+        // v1.86: deteksi aplikasi pendukung (sekali jalan, hasil tersimpan
+        // di komputer — baca /api/deteksi/status di bawah).
+        ("POST", "/api/deteksi/status") => api_deteksi_status(state, body),
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
         ("POST", "/api/convert/line00") => api_convert_line00(state, body),
@@ -669,6 +672,59 @@ fn api_otp_test(state: &AppState, body: &[u8]) -> Reply {
             })
         }
     }
+}
+
+/// v1.86: POST /api/deteksi/status {paksa?} — status APLIKASI PENDUKUNG
+/// yang dibutuhkan program (WebView2 Runtime, Rust/cargo, Node.js,
+/// Git). Deteksi hanya berjalan SEKALI per versi aplikasi; hasilnya
+/// TERSIMPAN di komputer (deteksi.json di sebelah config.json) sehingga
+/// panggilan berikutnya langsung membaca simpanan tanpa memeriksa ulang
+/// (permintaan: "simpan deteksi pada komputer agar mendeteksi sekali
+/// saja"). paksa=true memeriksa ulang (tombol CEK ULANG di notifikasi).
+/// Balasan: {ok, lengkap, baru, versiApp, waktu, alat:[{id,nama,ada,
+/// versi,wajib,keterangan}]} — ok = semua pendukung WAJIB ada,
+/// lengkap = semua (wajib+opsional) ada, baru = deteksi baru dijalankan.
+fn api_deteksi_status(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct DeteksiBody {
+        #[serde(default)]
+        paksa: bool,
+    }
+    let b: DeteksiBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let (hasil, baru) = crate::deteksi::cek(state, b.paksa);
+    let ok = hasil.semua_wajib_ada();
+    let lengkap = hasil.semua_ada();
+    state.log_line(
+        "info",
+        &format!(
+            "Deteksi aplikasi pendukung ({}): {} alat, wajib lengkap: {}, semua lengkap: {}",
+            if baru { "baru saja dijalankan" } else { "dari simpanan komputer" },
+            hasil.alat.len(),
+            ok,
+            lengkap
+        ),
+    );
+    let alat: Vec<serde_json::Value> = hasil
+        .alat
+        .iter()
+        .map(|a| {
+            json!({
+                "id": a.id, "nama": a.nama, "ada": a.ada, "versi": a.versi,
+                "wajib": a.wajib, "keterangan": a.keterangan
+            })
+        })
+        .collect();
+    Reply::ok_json(json!({
+        "ok": ok,
+        "lengkap": lengkap,
+        "baru": baru,
+        "versiApp": hasil.versi_app,
+        "waktu": hasil.waktu,
+        "alat": alat
+    }))
 }
 
 fn api_rollback(state: &AppState, body: &[u8]) -> Reply {

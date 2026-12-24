@@ -132,6 +132,22 @@ Catatan:
   - Rollback (kembalikan versi) tetap tanpa OTP - jalur darurat
     bila pembaruan bermasalah.
 
+DETEKSI APLIKASI PENDUKUNG (v1.86)
+-----------------------------------
+Saat aplikasi dibuka, program memeriksa sekali aplikasi pendukung
+yang dibutuhkan: WebView2 Runtime (WAJIB untuk jendela aplikasi),
+Rust/cargo (membangun ulang exe), Node.js (Code JS), dan Git.
+
+  - NOTIFIKASI muncul di pojok kanan bawah: hijau bila semua lengkap
+    (menutup sendiri), merah bila pendukung WAJIB kurang + saran
+    cara memasangnya.
+  - Pemeriksaan hanya berjalan SEKALI: hasilnya TERSIMPAN di
+    %LOCALAPPDATA%\Bli\deteksi.json sehingga pembukaan berikutnya
+    langsung membaca simpanan (tidak memeriksa ulang).
+  - Pemeriksaan diulang otomatis hanya bila versi aplikasi berubah
+    (mis. setelah pembaruan), atau manual lewat tombol CEK ULANG
+    pada notifikasi.
+
 BILA MUNCUL PESAN "WebView2 TIDAK DITEMUKAN"
 ---------------------------------------------
 Pasang sekali dari situs resmi Microsoft:

@@ -98,6 +98,17 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
+### v1.86 — Deteksi APLIKASI PENDUKUNG saat dijalankan (sekali saja, tersimpan di komputer) + pencarian SALIN FILE "cukup nama depan"
+
+Melanjutkan v1.85 (judul tampilan utama **G034** + perbaikan SALIN FILE macet), dua penyempurnaan sesuai masukan pemilik:
+
+- **DETEKSI APLIKASI PENDUKUNG + NOTIFIKASI** (permintaan: *"tambahkan deteksi yang bisa memberi notif yang dimana mendeteksi apk" pendukung yang dibutuhkan program seperti rust, codejs atau semacamnya, saat dijalankan simpan deteksi pada komputer agar mendeteksi sekali saja jika sudah dideteksi tidak usah. Tujuannya agar program tidak korup/error saat dijalankan"*):
+  - Saat aplikasi dibuka, host memeriksa aplikasi pendukung: **WebView2 Runtime** (WAJIB — mesin tampilan jendela), **Rust/cargo** (membangun ulang exe), **Node.js/Code JS**, dan **Git** (push pembaruan ke repo). Pemeriksaan perintah berjalan PARALEL dengan batas waktu 4 detik per alat + tanpa jendela konsol berkedip di Windows — aplikasi tidak pernah menggantung karenanya.
+  - Hasil **TERSIMPAN di komputer** (`deteksi.json` di sebelah `config.json`; Windows: `%LOCALAPPDATA%\Bli\deteksi.json`) sehingga **deteksi hanya berjalan SEKALI** — pembukaan berikutnya langsung membaca simpanan tanpa memeriksa ulang. Deteksi hanya diulang otomatis bila versi aplikasi berubah (setelah pembaruan mandiri), atau manual lewat tombol **CEK ULANG**.
+  - **NOTIFIKASI** muncul sebagai spanduk pojok kanan bawah: hijau *APLIKASI PENDUKUNG LENGKAP* (menutup sendiri), kuning bila hanya pendukung opsional yang kurang, **merah bila pendukung WAJIB kurang** — lengkap dengan versi terpasang + saran pemasangan per alat. Pada pembukaan berikutnya spanduk hanya muncul bila masih ada masalah (dari simpanan — tanpa deteksi ulang).
+  - Endpoint baru `POST /api/deteksi/status` (baca simpanan / deteksi; `{"paksa":true}` = CEK ULANG); modul baru `src/deteksi.rs` + uji `tests/deteksi_flow.rs`.
+- **SALIN FILE — "cukup nama depan"** (klarifikasi pemilik: *"bukan, saya biasanya hanya menginput nama depannya saja"*): mencari cukup dengan **nama depan / sebagian nama** file (`lpp` menemukan `LPP TITIP 2612.CSV`, `hrgb` menemukan `HRGBELI2612.CSV`, `md` menemukan `MASTER DC.CSV`) — tidak harus nama lengkap. **Pemisah antar nama kini SEMUA bentuk: koma, titik-koma, baris baru, DAN SPASI** (dulu spasi tidak memisah sehingga `lpp minor hrgbeli` menjadi satu kata kunci panjang yang tidak menemukan apa pun — kini sama sahnya dengan `lpp, minor, hrgbeli`). Keterangan panel, placeholder, dan pesan "tidak ditemukan" diarahkan ke cara pakai itu.
+
 ### v1.84 — OTP Telegram khusus OPERATOR; tombol PENGATURAN khusus admin; admin update tanpa OTP
 
 Penyempurnaan v1.83 sesuai masukan pemilik: **persetujuan OTP kini hanya menggerbangi OPERATOR** — **ADMIN memasang pembaruan versi TANPA minta OTP**; tampilan pengaturan **token bot + user id (chat id) Telegram** dipindahkan dari jendela versi ke **jendela PENGATURAN tersendiri yang hanya bisa dibuka admin**; tampilan tombol **UPDATE+OTP** di menu akun **dihapus** (panel "Persetujuan OTP Telegram" di jendela versi ikut dihapus).
@@ -299,6 +310,7 @@ Bli/
 | `POST /api/fs/mkdir`, `/api/fs/touch`, `/api/fs/remove` | buat folder/file, hapus |
 | `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh (apply wajib OTP bila aktif, v1.83) |
 | `POST /api/otp/status`, `/api/otp/config`, `/api/otp/request`, `/api/otp/test` | OTP Telegram persetujuan pembaruan (v1.83) |
+| `POST /api/deteksi/status` | deteksi aplikasi pendukung — sekali jalan, hasil tersimpan di komputer; `{"paksa":true}` = cek ulang (v1.86) |
 | `POST /api/restart` | mulai ulang aplikasi |
 | `POST /api/log` | catat ke `error-log.txt` |
 | `POST /api/convert/line00` | mesin CONVERT LINE00 native (v1.77) |
@@ -316,6 +328,7 @@ Lima lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (c
 - **31 uji pembaruan menyeluruh** (`cargo test --test update_flow`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (host exe kembali identik), pembersihan versi bawaan.
 - **12 uji jembatan host** (`cargo test --test bridge_host`) — kontrak jembatan native vs golden (hasil identik, log, replay progress, fallback 404 host-lama, penerusan error mesin).
 - **24 uji alur OTP** (`cargo test --test otp_flow`, v1.83) — status, konfigurasi pertama bebas lalu terlindungi-OTP, gerbang `update/apply` (403 tanpa/salah kode), kode sekali pakai, jeda anti-spam 429, pemasangan dengan kode sah, rollback tetap bebas, nonaktifkan dengan kode sah.
+- **2 uji alur deteksi pendukung** (`cargo test --test deteksi_flow`, v1.86) — daftar alat lengkap + notifikasi terbentuk, simpanan deteksi.json dibuat di komputer, panggilan kedua membaca simpanan (deteksi TIDAK diulang — "sekali saja"), `paksa:true` memaksa cek ulang, simpanan versi lama otomatis dideteksi ulang untuk versi baru.
 - **Verifikasi golden-vector** (`cargo run --bin gen-golden`) — 21 skenario (input, log, statistik, CSV & XLSX byte-per-byte) dibandingkan dengan fixture; dijalankan CI Linux sebelum `cargo test`.
 
 Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc` (dipakai CI) dan `x86_64-pc-windows-gnu`.

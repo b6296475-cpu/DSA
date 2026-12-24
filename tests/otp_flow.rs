@@ -179,9 +179,17 @@ fn uji_otp_persetujuan_pembaruan() {
     );
     let r = srv.jpost("otp/status", "{}");
     let t = r.text();
+    // v1.86: secondsLeft bergantung waktu nyata (bisa 299/298 bila mesin
+    // lambat) — asersi ketat "300" membuat uji ini goyah (flaky) saat
+    // seluruh suite berjalan paralel; kini rentang 295..=300.
+    let sl = r
+        .json()
+        .pointer("/secondsLeft")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
     pf.cek(
-        t.contains("\"pending\":true") && t.contains("\"secondsLeft\":300"),
-        "status: OTP pending 300 detik",
+        t.contains("\"pending\":true") && (295..=300).contains(&sl),
+        "status: OTP pending ~300 detik",
         &format!("status pending: {}", t),
     );
 
