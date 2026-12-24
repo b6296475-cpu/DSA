@@ -1,21 +1,32 @@
-// Uji integrasi DETEKSI APLIKASI PENDUKUNG (v1.86).
+// Uji integrasi DETEKSI APLIKASI PENDUKUNG (v1.86) + PEMASANGAN OTOMATIS
+// (v1.87).
 //
-// Permintaan pengguna: "tambahkan deteksi yang bisa memberi notif yang
-// dimana mendeteksi apk" pendukung yang dibutuhkan program seperti rust,
-// codejs atau semacamnya, saat dijalankan simpan deteksi pada komputer
-// agar mendeteksi sekali saja jika sudah dideteksi tidak usah. Tujuannya
-// agar program tidak korup/error saat dijalankan."
+// Permintaan pengguna (v1.86): "tambahkan deteksi yang bisa memberi notif
+// yang dimana mendeteksi apk" pendukung yang dibutuhkan program seperti
+// rust, codejs atau semacamnya, saat dijalankan simpan deteksi pada
+// komputer agar mendeteksi sekali saja jika sudah dideteksi tidak usah.
+// tujuannya agar program tidak korup/error saat dijalankan."
+//
+// Permintaan lanjutan (v1.87): "UJI DULU PROGRAM YANG ADA DI REPO LALU
+// SESUAIKAN DI REPO TERSEBUT MEMAKAI APA SAJA BARU SESUAIKAN PADA FITUR
+// DETEKSI, DAN PADA SAAT DETEKSI ADA YANG BELUM TERPASANG PROGRAM
+// OTOMATIS MEMASANGKANNYA":
+//   * daftar alat kini SESUAI KEBUTUHAN REPO (hasil menguji programnya):
+//     WebView2 (wajib), Rust/cargo, Git — Node.js TIDAK dipakai repo.
+//   * pemasangan otomatis berjalan di Windows; di server uji Linux
+//     (/api/deteksi/pasang) harus menolak dengan pesan jelas, bukan
+//     macet/panik.
 //
 // Yang diuji terhadap server uji nyata (binari Bli mode Linux):
-//   1. POST /api/deteksi/status -> 200 + daftar alat lengkap (WebView2,
-//      Rust, Node.js, Git) dengan field utuh; flag baru=true (deteksi
-//      baru saja dijalankan).
+//   1. POST /api/deteksi/status -> 200 + daftar 3 alat dengan field
+//      utuh + field baru pasangOtomatis/memasang; flag baru=true.
 //   2. File simpanan deteksi.json DIBUAT di sebelah config.json.
-//   3. Panggilan kedua -> baru=false (HASIL DARI SIMPANAN, deteksi tidak
-//      diulang — "sekali saja") dengan isi yang sama.
+//   3. Panggilan kedua -> baru=false (HASIL DARI SIMPANAN — "sekali saja")
+//      dengan isi yang sama.
 //   4. paksa=true -> deteksi dijalankan ulang (tombol CEK ULANG).
-//   5. Simpanan versi aplikasi LAMA tidak dipakai -> deteksi ulang
-//      otomatis sekali untuk versi baru.
+//   5. Simpanan versi aplikasi LAMA tidak dipakai -> deteksi ulang.
+//   6. /api/deteksi/pasang di Linux -> 400 PasangWindowsSaja (tidak macet).
+//   7. /api/deteksi/pasang dengan id tak dikenal -> 400.
 
 mod common;
 
@@ -50,14 +61,26 @@ fn uji_deteksi_sekali_saja() {
         "versiApp terisi",
         "versiApp kosong",
     );
+    // v1.87: daftar alat SESUAI KEBUTUHAN REPO — WebView2, Rust, Git;
+    // Node.js TIDAK dipakai repo mana pun.
     let ids = id_alat(&j1);
-    for wajib in ["webview2", "rust", "nodejs", "git"] {
+    for wajib in ["webview2", "rust", "git"] {
         pf.cek(
             ids.iter().any(|i| i == wajib),
             &format!("alat '{}' ada di daftar", wajib),
             &format!("alat '{}' TIDAK ada di daftar", wajib),
         );
     }
+    pf.cek(
+        ids.len() == 3,
+        &format!("tepat 3 alat sesuai kebutuhan repo ({:?})", ids),
+        &format!("jumlah alat salah: {:?} (Node.js seharusnya hilang)", ids),
+    );
+    pf.cek(
+        !ids.iter().any(|i| i == "nodejs"),
+        "Node.js tidak dideteksi (repo tidak memakainya)",
+        "Node.js masih terdeteksi — daftar belum disesuaikan",
+    );
     // setiap alat memuat field utuh
     let alat = j1["alat"].as_array().unwrap();
     for a in alat {
@@ -69,6 +92,22 @@ fn uji_deteksi_sekali_saja() {
             && a["keterangan"].is_string();
         pf.cek(ok, "field alat utuh", &format!("field alat kurang: {}", a));
     }
+    // field baru v1.87: pasangOtomatis (boolean) + memasang (objek)
+    pf.cek(
+        j1["pasangOtomatis"].is_boolean(),
+        "field pasangOtomatis boolean",
+        &format!("pasangOtomatis bukan boolean: {}", j1["pasangOtomatis"]),
+    );
+    pf.cek(
+        j1["memasang"].is_object(),
+        "field memasang objek (status pemasangan otomatis)",
+        &format!("memasang bukan objek: {}", j1["memasang"]),
+    );
+    pf.cek(
+        j1["memasang"].as_object().map(|m| m.is_empty()) == Some(true),
+        "di Linux tidak ada pemasangan otomatis yang dinyalakan",
+        "pemasangan otomatis ikut menyala di Linux (seharusnya tidak)",
+    );
 
     // 2. simpanan dibuat di sebelah config (test_dir/deteksi.json)
     let path_simpanan = srv.test_dir.join("deteksi.json");
@@ -81,8 +120,8 @@ fn uji_deteksi_sekali_saja() {
     if let Ok(teks) = std::fs::read_to_string(&path_simpanan) {
         let s: serde_json::Value = serde_json::from_str(&teks).unwrap_or(serde_json::Value::Null);
         pf.cek(
-            s["versi_app"].is_string() && s["alat"].as_array().map(|a| a.len()) == Some(4),
-            "isi simpanan sah (4 alat)",
+            s["versi_app"].is_string() && s["alat"].as_array().map(|a| a.len()) == Some(3),
+            "isi simpanan sah (3 alat)",
             "isi simpanan tidak sah",
         );
     }
@@ -144,9 +183,9 @@ fn uji_deteksi_simpanan_versi_lama_diperbarui() {
     );
     let ids = id_alat(&j);
     pf.cek(
-        ids.len() == 4 && ids.iter().any(|i| i == "webview2"),
-        "hasil deteksi baru lengkap (4 alat)",
-        "hasil deteksi baru tidak lengkap",
+        ids.len() == 3 && ids.iter().any(|i| i == "webview2"),
+        "hasil deteksi baru lengkap (3 alat, tanpa Node.js)",
+        &format!("hasil deteksi baru tidak lengkap: {:?}", ids),
     );
     // simpanan kini diganti dengan versi sekarang
     let teks = std::fs::read_to_string(srv.test_dir.join("deteksi.json")).unwrap();
@@ -156,6 +195,47 @@ fn uji_deteksi_simpanan_versi_lama_diperbarui() {
         "simpanan ditulis ulang dengan versi sekarang",
         "simpanan palsu tidak diganti",
     );
+
+    srv.henti();
+    pf.cek(pf.ringkas(), "SEMUA LULUS", "ADA GAGAL");
+}
+
+#[test]
+fn uji_deteksi_pasang_endpoint() {
+    let mut pf = PassFail::new();
+    let mut srv = Server::spawn("deteksipasang", &[]);
+
+    // 1. id tak dikenal -> 400, bukan crash
+    let r = srv.jpost("deteksi/pasang", r#"{"id":"nodejs"}"#);
+    pf.cek(
+        r.status == 400,
+        "id tak dikenal ditolak 400 (Node.js memang bukan alat repo)",
+        &format!("id tak dikenal: {} {}", r.status, r.text()),
+    );
+
+    // 2. di server uji Linux: pemasangan otomatis tidak didukung —
+    // harus menolak dengan pesan jelas (400 PasangWindowsSaja), bukan
+    // macet / menjalankan apa pun.
+    // (Saat cargo test berjalan di Windows, endpoint ini akan benar-benar
+    // menyalakan pemasangan — uji ini khusus jalur CI Linux.)
+    if !cfg!(windows) {
+        for id in ["webview2", "rust", "git"] {
+            let r = srv.jpost("deteksi/pasang", &format!("{{\"id\":\"{}\"}}", id));
+            pf.cek(
+                r.status == 400 && r.ada("PasangWindowsSaja"),
+                &format!("pasang '{}' di Linux -> 400 PasangWindowsSaja", id),
+                &format!("pasang '{}' di Linux: {} {}", id, r.status, r.text()),
+            );
+        }
+        // tidak ada pemasangan yang ikut menyala
+        let r = srv.jpost("deteksi/status", "{}");
+        let j = r.json();
+        pf.cek(
+            j["memasang"].as_object().map(|m| m.is_empty()) == Some(true),
+            "tetap tidak ada pemasangan otomatis di Linux",
+            &format!("memasang terisi: {}", j["memasang"]),
+        );
+    }
 
     srv.henti();
     pf.cek(pf.ringkas(), "SEMUA LULUS", "ADA GAGAL");

@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.86">
+<meta name="npb-version" content="v1.87">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -188,18 +188,20 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       c.innerHTML=h;
       c.querySelector("#npbX").onclick=close;
       c.querySelector("#npbUp").onclick=async function(){
-        /* v1.84: OTP Telegram hanya menggerbangi OPERATOR. Admin yang
-           login memasang pembaruan LANGSUNG tanpa OTP (permintaan
-           pemilik); operator tetap wajib kode dari Telegram selama
-           fitur aktif. */
+        /* v1.87: persetujuan Telegram (TOMBOL APPROVE/REJECT — tanpa
+           input kode) hanya menggerbangi OPERATOR. Admin yang login
+           memasang pembaruan LANGSUNG (permintaan pemilik); operator:
+           pesan ber-tombol dikirim otomatis ke Telegram pemilik,
+           setelah APPROVE ditekan aplikasi memasang dan mulai ulang
+           OTOMATIS. */
         var s=npbSess(),admin=!!(s&&s.r==="admin");
         if(!admin){
           var st=null;try{st=await pj("otp/status");}catch(eOtp){}
           if(st&&st.enabled){
-            npbPanelOtp(c,"Persetujuan OTP — pembaruan dari folder update\\",
-              "Pemasangan file pembaruan dari folder update\\ menunggu persetujuan: klik MINTA OTP, masukkan kode dari Telegram, lalu aplikasi memasang pembaruan dan mulai ulang OTOMATIS.",
+            npbPanelPersetujuan(c,"Persetujuan Telegram — pembaruan dari folder update\\",
+              "Pemasangan file pembaruan dari folder update\\ menunggu persetujuan pemilik: pesan ber-TOMBOL APPROVE/REJECT dikirim otomatis ke Telegram — tekan tombolnya, lalu aplikasi memasang pembaruan dan mulai ulang OTOMATIS.",
               {dari:v.current,ke:""},
-              async function(kode){var r=await pj("update/apply",{otp:kode});npbSelesaiPasang(r,null);});
+              async function(){var r=await pj("update/apply",{role:(s&&s.r)||""});npbSelesaiPasang(r,null);});
             return;
           }
         }
@@ -337,14 +339,15 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       if(!s)return "(belum login)";
       return (s.n||s.u)+" ("+(s.r==="admin"?"admin":"operator")+")";
     }
-    /* Hasil pemasangan (alur OTP): begitu disetujui & terpasang, aplikasi
-       memulai ulang SENDIRI — inti fitur "update otomatis setelah approve". */
+    /* Hasil pemasangan (alur persetujuan tombol): begitu tombol APPROVE
+       ditekan & terpasang, aplikasi memulai ulang SENDIRI — inti fitur
+       "update otomatis setelah approve". */
     async function npbSelesaiPasang(r,say){
       if(r.status==="installed"){
         var pesan="Terpasang: "+r.oldVersion+" -> "+r.newVersion+(r.exeUpdated?" (host exe ikut diganti)":"");
         if(say)say(pesan+" \u2014 memulai ulang otomatis…");
         try{await window.npbPruneSilent();}catch(eP){}
-        render(null,"<h3>OTP disetujui \u2014 pembaruan terpasang</h3><div class='m'>"+esc(pesan)+"\nAplikasi memulai ulang sendiri…</div>",function(){
+        render(null,"<h3>Persetujuan diterima \u2014 pembaruan terpasang</h3><div class='m'>"+esc(pesan)+"\nAplikasi memulai ulang sendiri…</div>",function(){
           setTimeout(function(){try{pj("restart");}catch(e){}},600);
         });
       }else if(r.status==="rejected"){
@@ -356,64 +359,71 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
         render("Tidak ada file pembaruan yang terpasang.");
       }
     }
-    /* Panel persetujuan OTP (satu untuk semua pintu pembaruan). aksi(kode)
-       dijalankan SETELAH kode sah; galat Otp* ditampilkan dan kode bisa
-       dimasukkan ulang tanpa membuka panel baru. */
-    function npbPanelOtp(box,judul,keterangan,ctx,aksi){
+    /* Panel persetujuan Telegram (satu untuk semua pintu pembaruan) —
+       v1.87: TANPA INPUT KODE. Permintaan pemilik: "UNTUK OTP JANGAN
+       DIBUAT INPUT, BUAT PESAN PADA TELEGRAM HANYA TOMBOL APPROVE/
+       REJECT". Alur: panel terbuka -> pesan ber-TOMBOL APPROVE/REJECT
+       DIKIRIM OTOMATIS ke Telegram pemilik -> panel hanya MENUNGGU
+       (polling otp/status) -> pemilik menekan APPROVE -> pembaruan
+       dipasang OTOMATIS + aplikasi mulai ulang; REJECT -> dibatalkan. */
+    function npbPanelPersetujuan(box,judul,keterangan,ctx,aksiLanjut){
       var h="<h4 style='margin:14px 0 4px'>"+judul+"</h4><div class='m'>"+keterangan+"</div>";
-      h+="<div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0'>";
-      h+="<button id='npbOtpMinta' class='s'>MINTA OTP KE TELEGRAM</button>";
-      h+="<input id='npbOtpKode' maxlength='6' inputmode='numeric' autocomplete='one-time-code' placeholder='kode 6 digit' style='width:150px;padding:6px 8px;border:1px solid #bbb;border-radius:6px;font:15px monospace;letter-spacing:2px'>";
-      h+="<button id='npbOtpLanjut'>VERIFIKASI &amp; PASANG</button></div>";
       h+="<div id='npbOtpInfo' class='m' style='display:none'></div>";
+      h+="<div style='display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center'>";
+      h+="<button id='npbOtpUlang' class='s'>KIRIM ULANG KE TELEGRAM</button></div>";
       h+="<div style='text-align:right;margin-top:6px'><button class='s' id='npbOtpBatal'>Batal</button></div>";
       box.innerHTML=h;
       var info=box.querySelector("#npbOtpInfo");
+      var ulang=box.querySelector("#npbOtpUlang");
+      var timer=null,selesai=false;
       function say(t,ok){info.style.display="block";info.textContent=t;info.style.background=ok?"#e8f8ee":"#fdeaea";}
-      var minta=box.querySelector("#npbOtpMinta");
-      var kode=box.querySelector("#npbOtpKode");
-      var lanjut=box.querySelector("#npbOtpLanjut");
-      box.querySelector("#npbOtpBatal").onclick=function(){render();};
-      minta.onclick=async function(){
-        minta.disabled=true;minta.textContent="MENGIRIM…";
+      function stop(){selesai=true;if(timer){clearInterval(timer);timer=null;}}
+      function tolak(){say("DITOLAK pemilik lewat tombol REJECT di Telegram \u2014 pembaruan tidak dipasang.",false);stop();ulang.style.display="";}
+      async function pantau(){
+        try{
+          var st=await pj("otp/status");
+          if(selesai)return;
+          if(st.pending&&st.status==="approved"){
+            stop();say("DISETUJUI pemilik (tombol APPROVE) \u2014 memasang pembaruan…",true);
+            aksiLanjut();
+          }else if(st.pending&&st.status==="rejected"){tolak();}
+          else if(!st.pending){stop();say("Persetujuan kedaluwarsa \u2014 klik KIRIM ULANG untuk minta lagi.",false);ulang.style.display="";}
+        }catch(e){/* host lama tanpa status -> terus menunggu */}
+      }
+      async function kirim(){
+        if(selesai)return;
+        ulang.style.display="none";
         try{
           var r=await pj("otp/request",{user:npbUserLabel(),fromVersion:(ctx&&ctx.dari)||"",toVersion:(ctx&&ctx.ke)||""});
-          say("OTP dikirim ke Telegram "+(r.sentTo||"")+" \u2014 berlaku "+(r.expiresInSeconds||300)+" detik. Masukkan 6 digit kodenya.",true);
-        }catch(e){say((e&&e.message)||String(e),false);}
-        minta.disabled=false;minta.textContent="MINTA ULANG OTP";
-        try{kode.focus();}catch(e){}
-      };
-      function kirim(){
-        var v=(kode.value||"").trim();
-        if(!/^\d{6}$/.test(v)){say("Masukkan 6 digit kode OTP dari Telegram.",false);return;}
-        lanjut.disabled=true;lanjut.textContent="MEMPROSES…";
-        aksi(v).catch(function(e){
-          var nama=(e&&e.name)||"";
-          say(nama==="OtpInvalid"||nama==="OtpExpired"||nama==="OtpRequired"||nama==="OtpThrottled"
-              ?(e.message||nama)
-              :("Gagal: "+((e&&e.message)||e)),false);
-          lanjut.disabled=false;lanjut.textContent="VERIFIKASI & PASANG";
-        });
+          say("Pesan ber-tombol APPROVE/REJECT dikirim ke Telegram "+(r.sentTo||"")+" \u2014 TIDAK ADA KODE untuk diketik: cukup tekan salah satu tombol di Telegram. Berlaku "+(r.expiresInSeconds||300)+" detik…",true);
+          if(timer)clearInterval(timer);
+          timer=setInterval(pantau,2000);
+        }catch(e){
+          say((e&&e.message)||String(e),false);
+          ulang.style.display="";
+        }
       }
-      lanjut.onclick=kirim;
-      kode.onkeydown=function(ev){if(ev.key==="Enter"){ev.preventDefault();kirim();}};
+      box.querySelector("#npbOtpBatal").onclick=function(){stop();render();};
+      ulang.onclick=function(){kirim();};
+      kirim();   /* pesan dikirim OTOMATIS begitu pintu pembaruan dibuka */
     }
-    /* Pengaturan OTP Telegram (v1.84: jendela PENGATURAN tersendiri —
-       tombol khusus ADMIN di menu AKUN; panel ini DIHAPUS dari jendela
-       versi agar operator tidak melihat pengaturan sama sekali).
-       Hanya ADMIN dapat menyimpan; host juga mengunci: permintaan non-admin
-       ditolak 403, dan mengubah konfigurasi yang SUDAH aktif meminta OTP
-       sah (mencegah operator mematikan proteksi). */
+    /* Pengaturan persetujuan Telegram (v1.84: jendela PENGATURAN
+       tersendiri — tombol khusus ADMIN di menu AKUN; panel ini DIHAPUS
+       dari jendela versi agar operator tidak melihat pengaturan sama
+       sekali). Hanya ADMIN dapat menyimpan; host juga mengunci: permintaan
+       non-admin ditolak 403, dan mengubah konfigurasi yang SUDAH aktif
+       butuh persetujuan tombol APPROVE di Telegram (v1.87 — tanpa input
+       kode; mencegah operator mematikan proteksi). */
     async function npbRenderOtp(el){
-      var st;try{st=await pj("otp/status");}catch(e){el.innerHTML="<div class='m'>Gagal membaca status OTP: "+esc(e.message)+"</div>";return;}
+      var st;try{st=await pj("otp/status");}catch(e){el.innerHTML="<div class='m'>Gagal membaca status persetujuan: "+esc(e.message)+"</div>";return;}
       var s=npbSess(),admin=!!(s&&s.r==="admin");
       var h="";
       if(st.enabled){
-        h+="<div class='m' style='background:#e8f8ee'>AKTIF \u2014 pembaruan oleh OPERATOR wajib disetujui lewat kode OTP dari Telegram: chat <b>"+esc(st.chatId)+"</b>, bot <code>"+esc(st.botTokenMasked)+"</code>. ADMIN memasang pembaruan tanpa OTP.</div>";
+        h+="<div class='m' style='background:#e8f8ee'>AKTIF \u2014 pembaruan oleh OPERATOR hanya jalan setelah pemilik menekan tombol <b>APPROVE</b> pada pesan Telegram: chat <b>"+esc(st.chatId)+"</b>, bot <code>"+esc(st.botTokenMasked)+"</code>. ADMIN memasang pembaruan tanpa persetujuan.</div>";
       }else{
-        h+="<div class='m'>NONAKTIF \u2014 semua pengguna bisa memasang pembaruan tanpa persetujuan. Isi token bot &amp; chat id lalu SIMPAN agar pembaruan oleh OPERATOR hanya bisa dipasang setelah Anda menyetujui OTP dari Telegram Anda (admin tetap bebas tanpa OTP).</div>";
+        h+="<div class='m'>NONAKTIF \u2014 semua pengguna bisa memasang pembaruan tanpa persetujuan. Isi token bot &amp; chat id lalu SIMPAN agar pembaruan oleh OPERATOR hanya bisa dipasang setelah Anda menekan tombol APPROVE di Telegram Anda (admin tetap bebas tanpa persetujuan).</div>";
       }
-      h+="<div style='margin:6px 0 4px;font-size:12px;color:#555;line-height:1.5'>Cara: (1) buat bot lewat <b>@BotFather</b> di Telegram, salin tokennya; (2) kirim pesan apa pun ke bot Anda, ambil chat id dari <b>@userinfobot</b>; (3) isi keduanya \u2192 SIMPAN \u2192 UJI KIRIM. Bila Telegram lama rusak hingga OTP tidak terkirim: tutup aplikasi, sunting %LOCALAPPDATA%\\Bli\\config.json (kosongkan otp_bot_token &amp; otp_chat_id), lalu buka lagi.</div>";
+      h+="<div style='margin:6px 0 4px;font-size:12px;color:#555;line-height:1.5'>Cara: (1) buat bot lewat <b>@BotFather</b> di Telegram, salin tokennya; (2) kirim pesan apa pun ke bot Anda, ambil chat id dari <b>@userinfobot</b>; (3) isi keduanya \u2192 SIMPAN \u2192 UJI KIRIM. Saat operator memasang pembaruan, pesan di Telegram hanya memuat TOMBOL APPROVE / REJECT \u2014 tanpa kode apa pun. Bila Telegram rusak hingga pesan tak terkirim: tutup aplikasi, sunting %LOCALAPPDATA%\\Bli\\config.json (kosongkan otp_bot_token &amp; otp_chat_id), lalu buka lagi.</div>";
       if(admin){
         h+="<div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center'>";
         h+="<input id='npbOtgTok' placeholder='token bot (mis. 123456:AAHx…)' style='flex:1 1 220px;padding:5px 8px;border:1px solid #bbb;border-radius:6px;font:13px system-ui'>";
@@ -421,7 +431,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
         h+="<button class='s' id='npbOtgSave'>SIMPAN</button><button class='s' id='npbOtgTest'>UJI KIRIM</button></div>";
         h+="<div id='npbOtgMsg' class='m' style='display:none'></div>";
       }else{
-        h+="<div style='font-size:12px;color:#888'>Pengaturan OTP hanya dapat diubah oleh ADMIN.</div>";
+        h+="<div style='font-size:12px;color:#888'>Pengaturan hanya dapat diubah oleh ADMIN.</div>";
       }
       el.innerHTML=h;
       if(!admin)return;
@@ -430,42 +440,52 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       var tokI=el.querySelector("#npbOtgTok"),chatI=el.querySelector("#npbOtgChat");
       if(st.botTokenMasked)tokI.placeholder=st.botTokenMasked+" (terpasang \u2014 isi baru untuk mengganti)";
       if(st.chatId)chatI.value=st.chatId;
-      function simpan(otp){return pj("otp/config",{botToken:(tokI.value||"").trim(),chatId:(chatI.value||"").trim(),otp:otp||"",role:"admin"});}
-      var simpanBtn=el.querySelector("#npbOtgSave"),otpRow=null;
+      function simpan(){return pj("otp/config",{botToken:(tokI.value||"").trim(),chatId:(chatI.value||"").trim(),role:"admin"});}
+      var simpanBtn=el.querySelector("#npbOtgSave"),setujuRow=null;
+      /* v1.87: mengubah konfigurasi yang SUDAH aktif butuh tombol APPROVE
+         di Telegram — TANPA input kode: klik MINTA PERSETUJUAN, host
+         mengirim pesan ber-tombol; setelah APPROVE ditekan, host otomatis
+         menyetujui klik SIMPAN LAGI berikutnya. */
+      function mintaPersetujuan(){
+        if(setujuRow)return;
+        setujuRow=document.createElement("div");
+        setujuRow.style.cssText="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px";
+        setujuRow.innerHTML="<button class='s' id='npbOtgMinta'>MINTA PERSETUJUAN DI TELEGRAM</button>"+
+          "<button id='npbOtgSimpan2'>SIMPAN LAGI</button>"+
+          "<span style='font-size:12px;color:#555'>tekan APPROVE di Telegram, lalu SIMPAN LAGI</span>";
+        el.appendChild(setujuRow);
+        setujuRow.querySelector("#npbOtgMinta").onclick=async function(){
+          var b=this;b.disabled=true;
+          try{
+            var rr=await pj("otp/request",{user:npbUserLabel(),fromVersion:"",toVersion:"PENGATURAN"});
+            say("Pesan ber-tombol APPROVE/REJECT dikirim ke Telegram "+(rr.sentTo||"")+" \u2014 tekan APPROVE di sana, lalu klik SIMPAN LAGI.",true);
+          }catch(e2){say((e2&&e2.message)||String(e2),false);}
+          b.disabled=false;
+        };
+        setujuRow.querySelector("#npbOtgSimpan2").onclick=async function(){
+          var b=this;b.disabled=true;
+          try{
+            var r2=await simpan();
+            say(r2.enabled?"Tersimpan \u2014 persetujuan Telegram AKTIF.":"Tersimpan \u2014 persetujuan Telegram NONAKTIF.",true);
+            setTimeout(function(){npbRenderOtp(el);},700);
+          }catch(e3){
+            var nm=(e3&&e3.name)||"";
+            say(nm==="OtpPending"?"Masih menunggu \u2014 tekan tombol APPROVE di Telegram dulu, lalu SIMPAN LAGI.":((e3&&e3.message)||String(e3)),false);
+            b.disabled=false;
+          }
+        };
+      }
       simpanBtn.onclick=async function(){
         simpanBtn.disabled=true;simpanBtn.textContent="MENYIMPAN…";
         try{
-          var r=await simpan("");
-          say(r.enabled?"Tersimpan \u2014 OTP AKTIF: pembaruan kini wajib disetujui lewat Telegram.":"Tersimpan \u2014 OTP NONAKTIF.",true);
+          var r=await simpan();
+          say(r.enabled?"Tersimpan \u2014 persetujuan Telegram AKTIF: pembaruan operator kini menunggu tombol APPROVE.":"Tersimpan \u2014 persetujuan Telegram NONAKTIF.",true);
           setTimeout(function(){npbRenderOtp(el);},700);
         }catch(e){
           var nama=(e&&e.name)||"";
-          if(nama==="OtpRequired"){
-            say("Konfigurasi OTP sudah aktif \u2014 mengubahnya juga butuh persetujuan. Minta OTP di bawah lalu SIMPAN LAGI.",false);
-            if(!otpRow){
-              otpRow=document.createElement("div");
-              otpRow.style.cssText="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px";
-              otpRow.innerHTML="<button class='s' id='npbOtgMinta'>MINTA OTP</button>"+
-                "<input id='npbOtgOtp' maxlength='6' inputmode='numeric' placeholder='kode OTP' style='width:120px;padding:5px 8px;border:1px solid #bbb;border-radius:6px;font:14px monospace;letter-spacing:2px'>"+
-                "<button id='npbOtgSimpan2'>SIMPAN LAGI</button>";
-              el.appendChild(otpRow);
-              otpRow.querySelector("#npbOtgMinta").onclick=async function(){
-                this.disabled=true;
-                try{var rr=await pj("otp/request",{user:npbUserLabel(),fromVersion:"",toVersion:""});say("OTP dikirim ke Telegram "+(rr.sentTo||"")+" \u2014 masukkan lalu SIMPAN LAGI.",true);}
-                catch(e2){say((e2&&e2.message)||String(e2),false);}
-                this.disabled=false;
-              };
-              otpRow.querySelector("#npbOtgSimpan2").onclick=async function(){
-                var k=(otpRow.querySelector("#npbOtgOtp").value||"").trim();
-                if(!/^\d{6}$/.test(k)){say("Masukkan 6 digit OTP.",false);return;}
-                this.disabled=true;
-                try{
-                  var r2=await simpan(k);
-                  say(r2.enabled?"Tersimpan \u2014 OTP AKTIF.":"Tersimpan \u2014 OTP NONAKTIF.",true);
-                  setTimeout(function(){npbRenderOtp(el);},700);
-                }catch(e3){say((e3&&e3.message)||String(e3),false);this.disabled=false;}
-              };
-            }
+          if(nama==="OtpRequired"||nama==="OtpPending"||nama==="OtpRejected"){
+            say("Konfigurasi persetujuan sudah aktif \u2014 mengubahnya juga butuh persetujuan. Klik MINTA PERSETUJUAN, tekan APPROVE di Telegram, lalu SIMPAN LAGI.",false);
+            mintaPersetujuan();
           }else{
             say((e&&e.message)||String(e),false);
           }
@@ -491,8 +511,8 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     var sBox=document.createElement("div");
     sBox.id="npbSBox";
     sBox.innerHTML="<div class='c'>"+
-      "<h3>PENGATURAN \u2014 Persetujuan OTP Telegram</h3>"+
-      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Operator tidak melihat pengaturan ini; saat memasang pembaruan versi, operator wajib kode OTP dari Telegram Anda, sedangkan ADMIN langsung memasang tanpa OTP.</div>"+
+      "<h3>PENGATURAN \u2014 Persetujuan Telegram (tombol APPROVE/REJECT)</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Operator tidak melihat pengaturan ini; saat memasang pembaruan versi, operator menunggu Anda menekan tombol APPROVE pada pesan di Telegram (tanpa kode apa pun), sedangkan ADMIN langsung memasang tanpa persetujuan.</div>"+
       "<div id='npbOtpBox'></div>"+
       "<div style='text-align:right;margin-top:10px'><button class='s' id='npbSBoxX'>Tutup</button></div></div>";
     document.body.appendChild(sBox);
@@ -620,23 +640,25 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
           function say(t){if(msg){msg.style.display="block";msg.textContent=t;}}
           var bt=c.querySelector("#npbGhPull");
           if(bt)bt.onclick=async function(){
-            /* v1.84: OTP hanya untuk OPERATOR — admin memasang langsung
-               tanpa OTP (permintaan pemilik). Operator tetap: MINTA OTP
-               -> kode masuk Telegram pemilik -> verifikasi -> unduh +
-               pasang + mulai ulang OTOMATIS. */
+            /* v1.87: persetujuan Telegram (TOMBOL — tanpa input kode) hanya
+               untuk OPERATOR — admin memasang langsung tanpa persetujuan
+               (permintaan pemilik). Operator: pesan ber-tombol APPROVE/
+               REJECT dikirim otomatis ke Telegram pemilik -> setelah
+               APPROVE ditekan: paket diunduh, dipasang, dan aplikasi
+               mulai ulang OTOMATIS. */
             var sGh=npbSess(),adminGh=!!(sGh&&sGh.r==="admin");
             if(!adminGh){
               var st=null;try{st=await pj("otp/status");}catch(eOtp){}
               if(st&&st.enabled){
-                npbPanelOtp(c,"Persetujuan OTP — pembaruan "+esc(info.ver)+" dari repo "+esc(repo),
-                  "Pembaruan "+esc(info.ver)+" lebih baru dari versi aktif ("+esc(cur||"?")+"). Klik MINTA OTP \u2014 kode dikirim ke Telegram pemilik aplikasi \u2014 lalu masukkan 6 digitnya: paket diunduh, dipasang, dan aplikasi mulai ulang OTOMATIS.",
+                npbPanelPersetujuan(c,"Persetujuan Telegram — pembaruan "+esc(info.ver)+" dari repo "+esc(repo),
+                  "Pembaruan "+esc(info.ver)+" lebih baru dari versi aktif ("+esc(cur||"?")+"). Pesan ber-TOMBOL APPROVE/REJECT dikirim otomatis ke Telegram pemilik — setelah APPROVE ditekan: paket diunduh, dipasang, dan aplikasi mulai ulang OTOMATIS.",
                   {dari:cur,ke:info.ver},
-                  async function(kode){
+                  async function(){
                     say("Mengunduh paket dari repo "+repo+" ...");
                     var z=await ghFetchZip(repo);
                     await ghStageZip(z.blob);
                     say("Paket "+z.name+" siap di update\\ — memasang ...");
-                    var r=await pj("update/apply",{otp:kode});
+                    var r=await pj("update/apply",{role:(sGh&&sGh.r)||""});
                     npbSelesaiPasang(r,say);
                   });
                 return;
@@ -672,44 +694,62 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 })();
 </script>
 <script id="npbDeteksi">
-/* ==================== NPB NYELL v1.86 — DETEKSI APLIKASI PENDUKUNG ====================
-   Permintaan pengguna: "tambahkan deteksi yang bisa memberi notif yang dimana
-   mendeteksi apk" pendukung yang dibutuhkan program seperti rust, codejs atau
-   semacamnya, saat dijalankan simpan deteksi pada komputer agar mendeteksi
-   sekali saja jika sudah dideteksi tidak usah. tujuannya agar program tidak
-   korup/error saat dijalankan."
-   - Saat aplikasi dibuka, halaman memanggil /api/deteksi/status SEKALI.
-   - HOST memeriksa aplikasi pendukung (WebView2 Runtime, Rust/cargo,
-     Node.js/Code JS, Git) hanya SEKALI per versi aplikasi, lalu hasilnya
-     TERSIMPAN di komputer (deteksi.json di sebelah config.json) — pembukaan
-     berikutnya langsung membaca simpanan, TIDAK memeriksa ulang.
-   - NOTIFIKASI (spanduk pojok kiri bawah): hijau bila semua lengkap,
-     merah bila pendukung WAJIB kurang, kuning bila hanya opsional yang
-     kurang. Tampil saat deteksi baru selesai; pada pembukaan berikutnya
-     HANYA bila masih ada masalah (dari simpanan — tanpa deteksi ulang).
-     Tombol CEK ULANG memaksa pemeriksaan ulang bila pengguna memintanya. */
+/* ==================== NPB NYELL v1.87 — DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS ====================
+   Permintaan pengguna (v1.86): "tambahkan deteksi yang bisa memberi notif
+   yang dimana mendeteksi apk" pendukung yang dibutuhkan program seperti
+   rust, codejs atau semacamnya, saat dijalankan simpan deteksi pada
+   komputer agar mendeteksi sekali saja jika sudah dideteksi tidak usah.
+   tujuannya agar program tidak korup/error saat dijalankan.
+   Permintaan lanjutan (v1.87): "UJI DULU PROGRAM YANG ADA DI REPO LALU
+   SESUAIKAN DI REPO TERSEBUT MEMAKAI APA SAJA BARU SESUAIKAN PADA FITUR
+   DETEKSI, DAN PADA SAAT DETEKSI ADA YANG BELUM TERPASANG PROGRAM
+   OTOMATIS MEMASANGKANNYA":
+   - Daftar alat disesuaikan dengan yang DIPAKAI repo (diuji dulu):
+     WebView2 Runtime (WAJIB), Rust/cargo, Git. Node.js tidak dipakai
+     repo mana pun — tidak dideteksi lagi.
+   - Saat aplikasi dibuka, halaman memanggil /api/deteksi/status SEKALI;
+     hasil TERSIMPAN di komputer (deteksi.json) — tidak diperiksa ulang.
+   - PEMASANGAN OTOMATIS: bila ada alat belum terpasang, HOST otomatis
+     mengunduh penginstal RESMI dan memasang senyap di thread latar
+     (hanya di Windows). Notifikasi menampilkan progres
+     (MEMASANG OTOMATIS… / TERPASANG OTOMATIS / GAGAL + tombol
+     COBA PASANG LAGI). */
 (function(){
   "use strict";
   if(window.__NPB_DETEKSI__)return;
   window.__NPB_DETEKSI__=true;
   function esc(v){return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
   function kotak(){return document.getElementById("npbDeteksiBox");}
-  function tutup(){var b=kotak();if(b)b.remove();}
+  function tutup(){var b=kotak();if(b)b.remove();if(window.__npbDetPoll){clearInterval(window.__npbDetPoll);window.__npbDetPoll=null;}}
   function tampil(d){
     tutup();
     if(!d||!d.alat||!d.alat.length)return;
+    var pas=d&&d.memasang||{};
+    function infoPasang(id){
+      var p=pas[id];
+      if(!p)return null;
+      if(p.status==="berjalan")return {teks:"MEMASANG OTOMATIS… (unduh penginstal resmi + pasang senyap)",warna:"#a80"};
+      if(p.status==="selesai")return {teks:"TERPASANG OTOMATIS — "+(p.pesan||""),warna:"#2a8"};
+      return {teks:"GAGAL: "+(p.pesan||"")+(!d.pasangOtomatis?"":" — tekan COBA PASANG LAGI"),warna:"#a33"};
+    }
+    var sedangBerjalan=false;
+    for(var k in pas){if(pas[k]&&pas[k].status==="berjalan")sedangBerjalan=true;}
     var merah=!d.ok,kuning=d.ok&&!d.lengkap;
     var judul=merah?"⚠ APLIKASI PENDUKUNG WAJIB TIDAK LENGKAP":(kuning?"⚠ APLIKASI PENDUKUNG BELUM LENGKAP":"✓ APLIKASI PENDUKUNG LENGKAP");
-    var warna=merah?"#a33":(kuning?"#a80":"#2a8");
+    if(sedangBerjalan)judul="⚙ MEMASANG OTOMATIS APLIKASI PENDUKUNG…";
+    var warna=sedangBerjalan?"#1f3b63":(merah?"#a33":(kuning?"#a80":"#2a8"));
     var h="<div style='font:600 12px system-ui;color:#888;margin:0 0 6px'>Deteksi "+(d.baru?"baru saja dijalankan":"dari simpanan komputer ini")+" — "+esc(d.waktu||"")+" · aplikasi v"+esc(String(d.versiApp||"").replace(/^v/,""))+"</div>";
     h+="<div style='max-height:42vh;overflow:auto'>";
     d.alat.forEach(function(a){
-      var ikon=a.ada?"✓":"✗",warn=a.ada?"#2a8":"#a33";
-      h+="<div style='margin:3px 0'><b style='color:"+warn+"'>"+ikon+"</b> <b>"+esc(a.nama)+"</b> — "+esc(a.ada?(a.versi||"terpasang"):"TIDAK terpasang")+(a.wajib?" <span style='color:#a33;font-weight:700'>(WAJIB)</span>":"")+"</div>";
-      if(!a.ada)h+="<div style='font:11px system-ui;color:#777;margin:0 0 4px 18px;line-height:1.45'>"+esc(a.keterangan||"")+"</div>";
+      var ip=infoPasang(a.id);
+      var ikon=ip?"⚙":(a.ada?"✓":"✗"),warn=ip?"#1f3b63":(a.ada?"#2a8":"#a33");
+      var statusTeks=ip?ip.teks:esc(a.ada?(a.versi||"terpasang"):"TIDAK terpasang");
+      h+="<div style='margin:3px 0'><b style='color:"+warn+"'>"+ikon+"</b> <b>"+esc(a.nama)+"</b> — "+statusTeks+(a.wajib?" <span style='color:#a33;font-weight:700'>(WAJIB)</span>":"")+"</div>";
+      if(!a.ada&&!ip)h+="<div style='font:11px system-ui;color:#777;margin:0 0 4px 18px;line-height:1.45'>"+esc(a.keterangan||"")+"</div>";
+      if(ip&&ip.warna==="#a33")h+="<div style='margin:2px 0 6px 18px'><button data-pasang='"+esc(a.id)+"' style='font:600 11px system-ui;border:0;background:#a33;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer'>COBA PASANG LAGI</button></div>";
     });
     h+="</div>";
-    h+="<div style='font:11px system-ui;color:#999;margin-top:6px;line-height:1.4'>Hasil deteksi TERSIMPAN di komputer ini — pemeriksaan hanya berjalan sekali (per versi aplikasi); pembukaan berikutnya tidak mengulang.</div>";
+    h+="<div style='font:11px system-ui;color:#999;margin-top:6px;line-height:1.4'>Hasil deteksi TERSIMPAN di komputer ini — pemeriksaan hanya sekali per versi aplikasi."+(d.pasangOtomatis?" Alat yang belum terpasang DIPASANG OTOMATIS oleh aplikasi (penginstal resmi, mode senyap).":" Pemasangan otomatis hanya berjalan di Windows.")+"</div>";
     var box=document.createElement("div");
     box.id="npbDeteksiBox";
     /* v1.86: kiri-bawah + z-index di atas gerbang login (#npbGate 999999) dan
@@ -722,14 +762,38 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     document.body.appendChild(box);
     box.querySelector("#npbDetTutup").onclick=tutup;
     box.querySelector("#npbDetUlang").onclick=function(){this.disabled=true;this.textContent="MEMERIKSA...";cek(true);};
-    if(!merah&&!kuning){setTimeout(function(){tutup();},9000);}   /* lengkap: tutup sendiri */
+    Array.prototype.forEach.call(box.querySelectorAll("[data-pasang]"),function(bt){
+      bt.onclick=async function(){
+        bt.disabled=true;bt.textContent="MEMULAI…";
+        try{await window.__NPB.post("deteksi/pasang",{id:bt.getAttribute("data-pasang")});}
+        catch(e){}
+        setTimeout(function(){cek(true);},800);
+      };
+    });
+    if(sedangBerjalan){
+      /* pantau pemasangan otomatis sampai selesai (polling ringan) */
+      if(window.__npbDetPoll)clearInterval(window.__npbDetPoll);
+      window.__npbDetPoll=setInterval(async function(){
+        if(!kotak()){clearInterval(window.__npbDetPoll);window.__npbDetPoll=null;return;}
+        try{
+          var d2=await window.__NPB.post("deteksi/status",{});
+          if(!d2||!d2.alat)return;
+          var masih=false;
+          for(var k2 in (d2.memasang||{})){if(d2.memasang[k2]&&d2.memasang[k2].status==="berjalan")masih=true;}
+          tampil(d2);
+          if(!masih){clearInterval(window.__npbDetPoll);window.__npbDetPoll=null;}
+        }catch(e){}
+      },4000);
+    }else if(!merah&&!kuning){setTimeout(function(){tutup();},9000);}   /* lengkap: tutup sendiri */
   }
   async function cek(paksa){
     try{
       var d=await window.__NPB.post("deteksi/status",{paksa:!!paksa});
       if(!d||!d.alat)return;
       var masalah=!d.ok||!d.lengkap;
-      if(!d.baru&&!masalah)return;   /* simpanan oke: pernah dinotifasikan — diam */
+      var sedang=false;
+      for(var k in (d.memasang||{})){if(d.memasang[k]&&d.memasang[k].status==="berjalan")sedang=true;}
+      if(!d.baru&&!masalah&&!sedang)return;   /* simpanan oke: pernah dinotifasikan — diam */
       tampil(d);
     }catch(e){/* host lama tanpa endpoint deteksi: diam — aplikasi tetap jalan */}
   }

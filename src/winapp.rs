@@ -63,16 +63,48 @@ pub fn run() {
         }));
     }
 
-    // WebView2 Runtime harus ada (bawaan Windows 10 yang ter-update)
+    // WebView2 Runtime harus ada (bawaan Windows 10 yang ter-update).
+    // v1.87: bila belum terpasang, aplikasi MEMASANGNYA OTOMATIS — unduh
+    // penginstal RESMI Microsoft (Evergreen Bootstrapper) lalu pasang
+    // senyap, baru periksa ulang (permintaan: "pada saat deteksi ada yang
+    // belum terpasang program otomatis memasangkannya" — mencegah
+    // program korup/error saat dijalankan).
     if webview_version().is_err() {
-        fatal_box(
-            "Microsoft Edge WebView2 Runtime tidak ditemukan di komputer ini.\n\n\
-             Aplikasi Bli membutuhkan WebView2 Runtime (biasanya sudah ada di Windows 10 yang pernah di-update).\n\
-             Silakan pasang dari situs resmi Microsoft:\n\
-             https://developer.microsoft.com/microsoft-edge/webview2/\n\n\
-             Setelah selesai dipasang, buka aplikasi Bli kembali.",
+        info_box(
+            "Microsoft Edge WebView2 Runtime belum terpasang di komputer ini.\n\n\
+             Aplikasi Bli akan MEMASANGNYA OTOMATIS sekarang: penginstal resmi \
+             Microsoft diunduh lalu dipasang dengan mode senyap. Butuh beberapa \
+             menit tergantung koneksi internet.\n\nTekan OK untuk mulai...",
         );
-        return;
+        state.log_line("warn", "WebView2 Runtime tidak ditemukan — pemasangan OTOMATIS dimulai (v1.87)");
+        match crate::deteksi::pasang_webview2() {
+            Ok(()) => {}
+            Err(e) => {
+                state.log_line(
+                    "error",
+                    &format!("Pemasangan otomatis WebView2 GAGAL: {}", e),
+                );
+                fatal_box(&format!(
+                    "Gagal memasang WebView2 Runtime secara otomatis:\n{}\n\n\
+                     Silakan pasang manual dari situs resmi Microsoft:\n\
+                     https://developer.microsoft.com/microsoft-edge/webview2/\n\n\
+                     Setelah selesai dipasang, buka aplikasi Bli kembali.",
+                    e
+                ));
+                return;
+            }
+        }
+        if webview_version().is_err() {
+            fatal_box(
+                "WebView2 Runtime masih tidak ditemukan setelah pemasangan \
+                 otomatis (mungkin perlu menyalakan ulang komputer atau hak \
+                 Administrator).\n\nSilakan pasang manual dari situs resmi \
+                 Microsoft:\nhttps://developer.microsoft.com/microsoft-edge/webview2/\n\n\
+                 Setelah selesai dipasang, buka aplikasi Bli kembali.",
+            );
+            return;
+        }
+        state.log_line("info", "Pemasangan otomatis WebView2 BERHASIL — lanjut membuka jendela aplikasi");
     }
 
     // satu instansi: port tetap; bila dipakai aplikasi Bli lain -> fokuskan lalu keluar
@@ -182,6 +214,16 @@ fn fatal_box(msg: &str) {
     let caption: Vec<u16> = "Bli".encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONERROR);
+    }
+}
+
+/// Kotak pesan info (sebelum pemasangan otomatis dimulai) — v1.87.
+fn info_box(msg: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+    let text: Vec<u16> = msg.encode_utf16().chain(std::iter::once(0)).collect();
+    let caption: Vec<u16> = "Bli".encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONINFORMATION);
     }
 }
 

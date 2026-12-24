@@ -5,10 +5,18 @@
 //        /api/fs/touch, /api/fs/remove
 //   PUT  /api/fs/write?root=&path=  (isi = bytes mentah)
 //   v1.83: POST /api/otp/status, /api/otp/config, /api/otp/request,
-//        /api/otp/test — OTP Telegram untuk persetujuan pembaruan.
-//   v1.84: gerbang OTP kini PER-PERAN — OTP hanya menggerbangi OPERATOR;
+//        /api/otp/test — persetujuan Telegram untuk pembaruan.
+//   v1.84: gerbang persetujuan PER-PERAN — hanya menggerbangi OPERATOR;
 //        admin ("role":"admin" dari sesi login) memasang pembaruan tanpa
-//        OTP, dan /api/otp/config + /api/otp/test HANYA menerima admin.
+//        persetujuan, dan /api/otp/config + /api/otp/test HANYA admin.
+//   v1.86: POST /api/deteksi/status — deteksi aplikasi pendukung (sekali
+//        jalan, tersimpan di komputer).
+//   v1.87: /api/otp/request kini mengirim pesan Telegram ber-TOMBOL
+//        APPROVE/REJECT (TANPA input kode — permintaan pemilik); hasil
+//        tombol diterima thread polling getUpdates.
+//        POST /api/deteksi/pasang — pasang ulang otomatis satu alat
+//        (juga dinyalakan otomatis saat deteksi baru menemukan alat
+//        yang belum terpasang).
 // Semua endpoint (kecuali ping & focus) dicek token X-NPB-Token.
 
 use crate::paths::{io_err, sanitize_rel_path, ApiError};
@@ -66,7 +74,15 @@ fn base_and_rel(state: &AppState, root: &str, path: &str) -> Result<(PathBuf, Pa
 }
 
 /// Pemisah utama endpoint API (dipanggil server.rs setelah token dicek).
-pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body: &[u8]) -> Reply {
+/// `state` berupa Arc agar endpoint bisa menyalakan thread latar
+/// (polling tombol Telegram, pemasangan otomatis aplikasi pendukung).
+pub fn handle_api(
+    state: &std::sync::Arc<AppState>,
+    method: &str,
+    path: &str,
+    query: &str,
+    body: &[u8],
+) -> Reply {
     match (method, path) {
         ("POST", "/api/config") => api_config(state),
         ("POST", "/api/release") => {
@@ -92,9 +108,15 @@ pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body:
         ("POST", "/api/otp/config") => api_otp_config(state, body),
         ("POST", "/api/otp/request") => api_otp_request(state, body),
         ("POST", "/api/otp/test") => api_otp_test(state, body),
+        // v1.87: tekan tombol APPROVE/REJECT dari sisi uji (HANYA aktif
+        // bila aplikasi jalan dengan BLI_OTP_TEST_CODE — mode uji CI).
+        ("POST", "/api/otp/test-keputusan") => api_otp_test_keputusan(state, body),
         // v1.86: deteksi aplikasi pendukung (sekali jalan, hasil tersimpan
         // di komputer — baca /api/deteksi/status di bawah).
         ("POST", "/api/deteksi/status") => api_deteksi_status(state, body),
+        // v1.87: pasang ULANG otomatis satu alat pendukung (tombol COBA
+        // PASANG LAGI pada notifikasi deteksi).
+        ("POST", "/api/deteksi/pasang") => api_deteksi_pasang(state, body),
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
         ("POST", "/api/convert/line00") => api_convert_line00(state, body),
@@ -401,20 +423,20 @@ fn api_log(state: &AppState, body: &[u8]) -> Reply {
 }
 
 /// POST /api/update/apply — pasang pembaruan dari folder update\.
-/// v1.84: OTP Telegram kini menggerbangi OPERATOR SAJA. Permintaan yang
-/// menyertai {"role":"admin"} (dari sesi admin yang login) memasang
-/// pembaruan LANGSUNG tanpa OTP (permintaan pemilik: admin tidak usah
-/// minta OTP saat update versi). Tanpa peran admin — operator maupun
-/// yang belum login — bila fitur OTP aktif, permintaan wajib memuat
-/// {"otp":"<6 digit>"} yang sah (dikirim ke Telegram pemilik aplikasi
-/// lewat /api/otp/request); tanpa OTP sah => 403, pembaruan TIDAK
-/// dipasang. Bila OTP belum dikonfigurasi, perilaku lama berlaku
-/// (kompatibel exe/halaman versi sebelumnya).
+/// v1.84/v1.87: persetujuan Telegram (tombol APPROVE/REJECT — TANPA
+/// input kode) hanya menggerbangi OPERATOR. Permintaan yang menyertai
+/// {"role":"admin"} (dari sesi admin yang login) memasang pembaruan
+/// LANGSUNG tanpa persetujuan (permintaan pemilik: admin tidak usah minta
+/// persetujuan saat update versi). Tanpa peran admin — operator maupun
+/// yang belum login — bila fitur aktif, host memakai persetujuan yang
+/// SUDAH DISETUJUI (tombol APPROVE ditekan pemilik di Telegram):
+/// belum ada permintaan => 403 OtpRequired; masih menunggu tombol =>
+/// 403 OtpPending; REJECT ditekan => 403 OtpRejected. Persetujuan sah
+/// terpakai sekali (sekali pakai). Bila fitur belum dikonfigurasi,
+/// perilaku lama berlaku (kompatibel exe/halaman versi sebelumnya).
 fn api_update_apply(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
     struct ApplyBody {
-        #[serde(default)]
-        otp: String,
         #[serde(default)]
         role: String,
     }
@@ -424,19 +446,19 @@ fn api_update_apply(state: &AppState, body: &[u8]) -> Reply {
         if admin {
             state.log_line(
                 "info",
-                "Pemasangan pembaruan oleh ADMIN — tanpa OTP (v1.84: admin bebas memasang)",
+                "Pemasangan pembaruan oleh ADMIN — tanpa persetujuan (v1.84: admin bebas memasang)",
             );
         } else {
             let now = crate::timefmt::now_ms();
-            match state.otp.lock().unwrap().verify(b.otp.trim(), now) {
+            match state.otp.lock().unwrap().ambil_disetujui(now) {
                 Ok(()) => state.log_line(
                     "info",
-                    "OTP pembaruan TERVERIFIKASI — pemasangan operator disetujui lewat Telegram",
+                    "Persetujuan pembaruan TERVERIFIKASI (tombol APPROVE di Telegram) — pemasangan operator disetujui",
                 ),
                 Err(e) => {
                     state.log_line(
                         "warn",
-                        &format!("Pemasangan pembaruan DITOLAK: OTP tidak sah ({})", e.code),
+                        &format!("Pemasangan pembaruan DITOLAK: persetujuan tidak sah ({})", e.code),
                     );
                     return err_reply(&e);
                 }
@@ -447,20 +469,37 @@ fn api_update_apply(state: &AppState, body: &[u8]) -> Reply {
     Reply::ok_json(serde_json::to_value(r).unwrap_or(json!({})))
 }
 
-/// POST /api/otp/status — keadaan fitur OTP (untuk tampilan menu AKUN).
-/// Token bot TIDAK pernah dibalas utuh — hanya versi tertutupnya.
+/// POST /api/otp/status — keadaan fitur persetujuan Telegram (untuk
+/// tampilan menu AKUN + polling panel persetujuan). Token bot TIDAK
+/// pernah dibalas utuh — hanya versi tertutupnya. v1.87: memuat juga
+/// `status` permintaan aktif ("pending" | "approved" | "rejected" | null)
+/// dan `requestId`-nya — frontend memakainya untuk tahu kapan tombol
+/// APPROVE/REJECT sudah ditekan pemilik.
 fn api_otp_status(state: &AppState) -> Reply {
     let cfg = state.cfg.lock().unwrap().clone();
     let enabled = !cfg.otp_bot_token.trim().is_empty() && !cfg.otp_chat_id.trim().is_empty();
-    let sisa = state.otp.lock().unwrap().pending(crate::timefmt::now_ms());
-    Reply::ok_json(json!({
+    let (sisa, status, id) = {
+        let s = state.otp.lock().unwrap();
+        let now = crate::timefmt::now_ms();
+        (
+            s.pending(now),
+            s.status(now),
+            s.id_aktif(),
+        )
+    };
+    let mut j = json!({
         "enabled": enabled,
         "botTokenMasked": crate::otp::mask_token(&cfg.otp_bot_token),
         "chatId": cfg.otp_chat_id,
         "pending": sisa.is_some(),
         "secondsLeft": sisa.unwrap_or(0),
         "ttlSeconds": crate::otp::OTP_TTL_MS / 1000,
-    }))
+        "status": status,
+    });
+    if let Some(id) = id {
+        j["requestId"] = serde_json::Value::String(id);
+    }
+    Reply::ok_json(j)
 }
 
 /// Baca angka u64 dari variabel lingkungan (fallback ke bawaan) — dipakai
@@ -469,15 +508,16 @@ fn env_u64(nama: &str, bawaan: u64) -> u64 {
     std::env::var(nama).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(bawaan)
 }
 
-/// POST /api/otp/config {botToken, chatId, otp?, role?} — simpan /
-/// nonaktifkan konfigurasi OTP Telegram. v1.84: HANYA ADMIN (sesi login
+/// POST /api/otp/config {botToken, chatId, role?} — simpan / nonaktifkan
+/// konfigurasi persetujuan Telegram. v1.84/v1.87: HANYA ADMIN (sesi login
 /// dengan role "admin", tombol PENGATURAN di menu akun) yang boleh
-/// menyimpan — permintaan lain ditolak 403 AdminOnly. Bila OTP SUDAH
-/// aktif, SETIAP perubahan (termasuk menonaktifkan) tetap wajib disertai
-/// OTP sah — operator tidak bisa mematikan proteksi diam-diam.
-/// Pengaturan pertama kali bebas (belum ada yang dilindungi). Pemulihan
-/// darurat bila Telegram/OTP terkunci: sunting config.json saat aplikasi
-/// tertutup.
+/// menyimpan — permintaan lain ditolak 403 AdminOnly. Bila fitur SUDAH
+/// aktif, SETIAP perubahan (termasuk menonaktifkan) tetap wajib persetujuan
+/// yang sudah DISETUJUI lewat tombol Telegram (tanpa input kode —
+/// operator tidak bisa mematikan proteksi diam-diam, dan admin pun harus
+/// menekan APPROVE pada Telegram-nya sendiri). Pengaturan pertama kali
+/// bebas (belum ada yang dilindungi). Pemulihan darurat bila Telegram
+/// terkunci: sunting config.json saat aplikasi tertutup.
 fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
     struct CfgBody {
@@ -485,8 +525,6 @@ fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
         bot_token: String,
         #[serde(default, rename = "chatId")]
         chat_id: String,
-        #[serde(default)]
-        otp: String,
         #[serde(default)]
         role: String,
     }
@@ -497,12 +535,12 @@ fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
     if !b.role.trim().eq_ignore_ascii_case("admin") {
         state.log_line(
             "warn",
-            "Perubahan konfigurasi OTP DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
+            "Perubahan konfigurasi persetujuan DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
         );
         return err_reply(&ApiError {
             status: 403,
             code: "AdminOnly",
-            message: "Pengaturan OTP Telegram hanya dapat diubah oleh ADMIN \u{2014} lewat tombol \
+            message: "Pengaturan Telegram hanya dapat diubah oleh ADMIN \u{2014} lewat tombol \
                      PENGATURAN di menu akun (khusus admin)."
                 .into(),
         });
@@ -512,7 +550,7 @@ fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
     let aktif = !tok.is_empty() && !chat.is_empty();
     if !aktif && !(tok.is_empty() && chat.is_empty()) {
         return err_reply(&ApiError::bad_request(
-            "Token bot dan chat id Telegram harus keduanya terisi (mengaktifkan OTP) atau keduanya kosong (menonaktifkan).",
+            "Token bot dan chat id Telegram harus keduanya terisi (mengaktifkan persetujuan) atau keduanya kosong (menonaktifkan).",
         ));
     }
     if aktif && !tok.contains(':') {
@@ -520,13 +558,17 @@ fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
             "Token bot Telegram tidak valid — bentuknya <angka>:<huruf-angka>, salin utuh dari @BotFather.",
         ));
     }
-    // proteksi: mengubah konfigurasi yang SUDAH aktif butuh persetujuan OTP
+    // proteksi: mengubah konfigurasi yang SUDAH aktif butuh persetujuan
+    // yang sudah DISETUJUI (tombol APPROVE di Telegram — tanpa input kode)
     if state.otp_enabled() {
         let now = crate::timefmt::now_ms();
-        if let Err(e) = state.otp.lock().unwrap().verify(b.otp.trim(), now) {
+        if let Err(e) = state.otp.lock().unwrap().ambil_disetujui(now) {
             state.log_line(
                 "warn",
-                &format!("Perubahan konfigurasi OTP DITOLAK: OTP tidak sah ({})", e.code),
+                &format!(
+                    "Perubahan konfigurasi persetujuan DITOLAK: persetujuan tidak sah ({})",
+                    e.code
+                ),
             );
             return err_reply(&e);
         }
@@ -535,9 +577,9 @@ fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
     state.log_line(
         "info",
         if aktif {
-            "Konfigurasi OTP Telegram disimpan — pembaruan kini wajib disetujui lewat OTP Telegram"
+            "Konfigurasi persetujuan Telegram disimpan — pembaruan oleh OPERATOR kini hanya jalan setelah tombol APPROVE ditekan"
         } else {
-            "Konfigurasi OTP Telegram DINONAKTIFKAN — pembaruan tidak lagi meminta OTP"
+            "Konfigurasi persetujuan Telegram DINONAKTIFKAN — pembaruan tidak lagi meminta persetujuan"
         },
     );
     Reply::ok_json(json!({
@@ -547,10 +589,14 @@ fn api_otp_config(state: &AppState, body: &[u8]) -> Reply {
     }))
 }
 
-/// POST /api/otp/request {user?, fromVersion?, toVersion?} — terbitkan OTP
-/// dan kirim ke Telegram PEMILIK aplikasi. Jeda anti-spam 30 detik; OTP
-/// berlaku 5 menit, sekali pakai, maks 5 percobaan salah. Bila pengiriman
-/// Telegram gagal, OTP DIBATALKAN (tidak ada kode yang dianggap terkirim).
+/// POST /api/otp/request {user?, fromVersion?, toVersion?} — v1.87: kirim
+/// pesan PERSETUJUAN ber-TOMBOL ke Telegram pemilik: pesan hanya memuat
+/// tombol [APPROVE] [REJECT] — TIDAK ADA kode untuk diketik (permintaan
+/// pemilik: "UNTUK OTP JANGAN DIBUAT INPUT, BUAT PESAN PADA TELEGRAM HANYA
+/// TOMBOL APPROVE/REJECT"). Host lalu menunggu tombol ditekan lewat
+/// thread polling getUpdates; frontend memantau /api/otp/status.
+/// Jeda anti-spam 30 detik; persetujuan berlaku 5 menit, sekali pakai.
+/// Bila pengiriman Telegram gagal, permintaan DIBATALKAN.
 fn api_otp_request(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
     struct ReqBody {
@@ -571,53 +617,72 @@ fn api_otp_request(state: &AppState, body: &[u8]) -> Reply {
     };
     if tok.is_empty() || chat.is_empty() {
         return err_reply(&ApiError::bad_request(
-            "OTP Telegram belum dikonfigurasi \u{2014} admin membuka tombol PENGATURAN (khusus admin, menu akun) dan mengisi token bot + chat id terlebih dulu.",
+            "Persetujuan Telegram belum dikonfigurasi \u{2014} admin membuka tombol PENGATURAN (khusus admin, menu akun) dan mengisi token bot + chat id terlebih dulu.",
         ));
     }
     let now = crate::timefmt::now_ms();
     let interval = env_u64("BLI_OTP_TEST_INTERVAL_MS", crate::otp::OTP_MIN_INTERVAL_MS);
-    // mode uji otomatis (CI): kode deterministik, tanpa jaringan Telegram.
+    // mode uji otomatis (CI): id permintaan deterministik, tanpa jaringan
+    // Telegram — tombol ditekan lewat /api/otp/test-keputusan.
     let kode_uji = std::env::var("BLI_OTP_TEST_CODE")
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    let kode = if let Some(k) = kode_uji.clone() { k } else { crate::otp::generate_code() };
-    if let Err(e) = state.otp.lock().unwrap().issue_dengan_kode(kode.clone(), now, interval) {
+    let id = if let Some(k) = kode_uji.clone() { k } else { crate::otp::generate_id() };
+    if let Err(e) = state.otp.lock().unwrap().issue_dengan_id(id.clone(), now, interval) {
         return err_reply(&e);
     }
     if kode_uji.is_some() {
         state
-            .log_line("info", "OTP terbit (MODE UJI otomatis — tidak dikirim ke Telegram)");
+            .log_line("info", "Permintaan persetujuan terbit (MODE UJI otomatis — tanpa kirim Telegram, tombol via /api/otp/test-keputusan)");
         return Reply::ok_json(json!({
             "ok": true,
             "via": "test",
             "sentTo": chat,
+            "requestId": id,
             "expiresInSeconds": crate::otp::OTP_TTL_MS / 1000,
         }));
     }
-    let pesan = crate::otp::otp_message(&kode, &b.user, &b.from_version, &b.to_version);
-    match crate::otp::send_telegram(&tok, &chat, &pesan) {
-        Ok(()) => {
+    let pesan = crate::otp::pesan_persetujuan(&b.user, &b.from_version, &b.to_version);
+    match crate::otp::send_telegram_persetujuan(&tok, &chat, &pesan, &id) {
+        Ok((chat_dari_telegram, message_id)) => {
+            {
+                let mut s = state.otp.lock().unwrap();
+                s.set_telegram_info(&chat_dari_telegram, message_id);
+            }
+            // thread latar: tunggu tombol APPROVE/REJECT ditekan pemilik
+            {
+                let otp_arc = state.otp.clone();
+                let tok2 = tok.clone();
+                let id2 = id.clone();
+                std::thread::spawn(move || {
+                    crate::otp::poll_persetujuan(tok2, otp_arc, id2);
+                });
+            }
             let pemohon = if b.user.is_empty() { "?" } else { &b.user };
             state.log_line(
                 "info",
-                &format!("OTP pembaruan dikirim ke Telegram chat {} (permintaan oleh {})", chat, pemohon),
+                &format!(
+                    "Pesan persetujuan ber-tombol APPROVE/REJECT dikirim ke Telegram chat {} (permintaan oleh {}) — menunggu tombol ditekan",
+                    chat, pemohon
+                ),
             );
             Reply::ok_json(json!({
                 "ok": true,
                 "via": "telegram",
                 "sentTo": chat,
+                "requestId": id,
                 "expiresInSeconds": crate::otp::OTP_TTL_MS / 1000,
             }))
         }
         Err(e) => {
             state.otp.lock().unwrap().clear();
-            state.log_line("error", &format!("Gagal kirim OTP ke Telegram: {}", e));
+            state.log_line("error", &format!("Gagal kirim pesan persetujuan ke Telegram: {}", e));
             err_reply(&ApiError {
                 status: 502,
                 code: "OtpSendFailed",
                 message: format!(
-                    "OTP gagal terkirim ke Telegram: {}. Periksa token bot / chat id / koneksi internet.",
+                    "Pesan persetujuan gagal terkirim ke Telegram: {}. Periksa token bot / chat id / koneksi internet.",
                     e
                 ),
             })
@@ -625,9 +690,72 @@ fn api_otp_request(state: &AppState, body: &[u8]) -> Reply {
     }
 }
 
+/// POST /api/otp/test-keputusan {keputusan:"approve"|"reject"} — v1.87:
+/// tekan tombol APPROVE/REJECT dari sisi UJI (CI). Endpoint ini HANYA
+/// aktif bila aplikasi berjalan dengan BLI_OTP_TEST_CODE (mode uji
+/// otomatis) — di produksi selalu 404. Jalur yang sama persis dengan
+/// tombol Telegram asli (OtpStore::tekan_tombol).
+fn api_otp_test_keputusan(state: &AppState, body: &[u8]) -> Reply {
+    if std::env::var("BLI_OTP_TEST_CODE").unwrap_or_default().trim().is_empty() {
+        return Reply::Json(
+            404,
+            json!({ "error": "Endpoint tidak dikenal", "code": "UnknownError" }),
+        );
+    }
+    #[derive(Deserialize, Default)]
+    struct PutusanBody {
+        #[serde(default)]
+        keputusan: String,
+    }
+    let b: PutusanBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let setuju = match b.keputusan.trim().to_ascii_lowercase().as_str() {
+        "approve" | "setuju" => true,
+        "reject" | "tolak" => false,
+        lain => {
+            return err_reply(&ApiError::bad_request(format!(
+                "keputusan harus 'approve' atau 'reject' — dapat '{}'",
+                lain
+            )))
+        }
+    };
+    let now = crate::timefmt::now_ms();
+    let hasil = {
+        let mut s = state.otp.lock().unwrap();
+        let id = match s.id_aktif() {
+            Some(i) => i,
+            None => {
+                return err_reply(&ApiError {
+                    status: 404,
+                    code: "OtpRequired",
+                    message: "Belum ada permintaan persetujuan aktif.".into(),
+                })
+            }
+        };
+        s.tekan_tombol(&id, setuju, now)
+    };
+    match hasil {
+        Ok(_) => {
+            let st = state.otp.lock().unwrap().status(now);
+            state.log_line(
+                "info",
+                &format!(
+                    "(MODE UJI) tombol {} ditekan — status persetujuan: {}",
+                    if setuju { "APPROVE" } else { "REJECT" },
+                    st.unwrap_or("-")
+                ),
+            );
+            Reply::ok_json(json!({ "ok": true, "status": st }))
+        }
+        Err(e) => err_reply(&e),
+    }
+}
+
 /// POST /api/otp/test {role?} — kirim pesan uji ke chat Telegram tujuan
 /// (memastikan token bot & chat id benar SEBELUM berpegang padanya untuk
-/// persetujuan pembaruan). Tidak menerbitkan OTP. v1.84: HANYA ADMIN.
+/// persetujuan pembaruan). Tidak menerbitkan permintaan. v1.84: HANYA ADMIN.
 fn api_otp_test(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
     struct TestBody {
@@ -674,17 +802,19 @@ fn api_otp_test(state: &AppState, body: &[u8]) -> Reply {
     }
 }
 
-/// v1.86: POST /api/deteksi/status {paksa?} — status APLIKASI PENDUKUNG
-/// yang dibutuhkan program (WebView2 Runtime, Rust/cargo, Node.js,
-/// Git). Deteksi hanya berjalan SEKALI per versi aplikasi; hasilnya
-/// TERSIMPAN di komputer (deteksi.json di sebelah config.json) sehingga
-/// panggilan berikutnya langsung membaca simpanan tanpa memeriksa ulang
-/// (permintaan: "simpan deteksi pada komputer agar mendeteksi sekali
-/// saja"). paksa=true memeriksa ulang (tombol CEK ULANG di notifikasi).
-/// Balasan: {ok, lengkap, baru, versiApp, waktu, alat:[{id,nama,ada,
-/// versi,wajib,keterangan}]} — ok = semua pendukung WAJIB ada,
-/// lengkap = semua (wajib+opsional) ada, baru = deteksi baru dijalankan.
-fn api_deteksi_status(state: &AppState, body: &[u8]) -> Reply {
+/// v1.86/v1.87: POST /api/deteksi/status {paksa?} — status APLIKASI
+/// PENDUKUNG yang dibutuhkan program. v1.87: daftar disesuaikan dengan
+/// yang DIPAKAI repo (WebView2 Runtime WAJIB, Rust/cargo, Git — Node.js
+/// dihapus: repo tidak memakainya). Deteksi hanya berjalan SEKALI per
+/// versi aplikasi; hasilnya TERSIMPAN di komputer (deteksi.json di
+/// sebelah config.json). paksa=true memeriksa ulang (tombol CEK ULANG).
+/// v1.87 BARU: bila deteksi BARU menemukan alat yang belum terpasang,
+/// host OTOMATIS MENYALAKAN PEMASANGAN OTOMATIS di thread latar (hanya
+/// Windows — lihat deteksi::mulai_pemasangan_otomatis); frontend memantau
+/// lewat field `memasang`. Balasan: {ok, lengkap, baru, versiApp, waktu,
+/// alat:[{id,nama,ada,versi,wajib,keterangan}], pasangOtomatis,
+/// memasang:{id:{status,pesan,waktu}}}.
+fn api_deteksi_status(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
     struct DeteksiBody {
         #[serde(default)]
@@ -695,16 +825,26 @@ fn api_deteksi_status(state: &AppState, body: &[u8]) -> Reply {
         Err(e) => return err_reply(&e),
     };
     let (hasil, baru) = crate::deteksi::cek(state, b.paksa);
+    // v1.87: hasil deteksi BARU menemukan alat kurang -> PASANGKAN OTOMATIS
+    // (di luar Windows / keran darurat BLI_DETEKSI_PASANG_OFF: senyap).
+    if baru {
+        crate::deteksi::mulai_pemasangan_otomatis(state, &hasil);
+    }
     let ok = hasil.semua_wajib_ada();
     let lengkap = hasil.semua_ada();
+    let sedang_pasang = {
+        let p = state.pasang.lock().unwrap();
+        !p.is_empty()
+    };
     state.log_line(
         "info",
         &format!(
-            "Deteksi aplikasi pendukung ({}): {} alat, wajib lengkap: {}, semua lengkap: {}",
+            "Deteksi aplikasi pendukung ({}): {} alat (WebView2 wajib; Rust, Git), wajib lengkap: {}, semua lengkap: {}{}",
             if baru { "baru saja dijalankan" } else { "dari simpanan komputer" },
             hasil.alat.len(),
             ok,
-            lengkap
+            lengkap,
+            if sedang_pasang { " — pemasangan otomatis sedang berjalan" } else { "" }
         ),
     );
     let alat: Vec<serde_json::Value> = hasil
@@ -717,13 +857,79 @@ fn api_deteksi_status(state: &AppState, body: &[u8]) -> Reply {
             })
         })
         .collect();
+    let memasang: serde_json::Map<String, serde_json::Value> = {
+        let p = state.pasang.lock().unwrap();
+        p.iter()
+            .map(|(id, info)| {
+                (
+                    id.clone(),
+                    json!({
+                        "status": info.status,
+                        "pesan": info.pesan,
+                        "waktu": info.waktu
+                    }),
+                )
+            })
+            .collect()
+    };
     Reply::ok_json(json!({
         "ok": ok,
         "lengkap": lengkap,
         "baru": baru,
         "versiApp": hasil.versi_app,
         "waktu": hasil.waktu,
-        "alat": alat
+        "alat": alat,
+        "pasangOtomatis": crate::deteksi::pasang_diwindows()
+            && crate::deteksi::pasang_otomatis_aktif(),
+        "memasang": serde_json::Value::Object(memasang),
+    }))
+}
+
+/// v1.87: POST /api/deteksi/pasang {id} — nyalakan ULANG pemasangan
+/// otomatis satu alat (tombol COBA PASANG LAGI pada notifikasi deteksi
+/// bila pemasangan otomatis pertama gagal). Di luar Windows ditolak
+/// dengan pesan jelas (pemasangan otomatis hanya didukung di Windows).
+fn api_deteksi_pasang(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct PasangBody {
+        #[serde(default)]
+        id: String,
+    }
+    let b: PasangBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let id = b.id.trim().to_string();
+    if !matches!(id.as_str(), "webview2" | "rust" | "git") {
+        return err_reply(&ApiError::bad_request(format!(
+            "Alat '{}' tidak dikenal — gunakan webview2 / rust / git.",
+            id
+        )));
+    }
+    if !crate::deteksi::pasang_diwindows() {
+        return err_reply(&ApiError {
+            status: 400,
+            code: "PasangWindowsSaja",
+            message: "Pemasangan otomatis hanya didukung di Windows \u{2014} di sistem \
+                     ini pasang manual (WebView2: developer.microsoft.com; Rust: \
+                     rustup.rs; Git: git-scm.com)."
+                .into(),
+        });
+    }
+    if !crate::deteksi::pasang_otomatis_aktif() {
+        return err_reply(&ApiError::bad_request(
+            "Pemasangan otomatis dimatikan lewat BLI_DETEKSI_PASANG_OFF \u{2014} pasang manual bila diperlukan.",
+        ));
+    }
+    let mulai = crate::deteksi::mulai_pemasangan_alat(state, &id);
+    Reply::ok_json(json!({
+        "ok": true,
+        "mulai": mulai,
+        "pesan": if mulai {
+            format!("Pemasangan otomatis {} dinyalakan — pantau notifikasi.", crate::deteksi::nama_alat(&id))
+        } else {
+            format!("{} sudah dipasang / sedang dipasang \u{2014} tidak diulang.", crate::deteksi::nama_alat(&id))
+        },
     }))
 }
 

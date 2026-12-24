@@ -98,6 +98,26 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
+### v1.87 — Persetujuan TOMBOL Telegram (APPROVE/REJECT, tanpa input kode) + deteksi disesuaikan kebutuhan repo + PEMASANGAN OTOMATIS pendukung yang belum terpasang
+
+Program diuji dulu sampai stabil (88 uji lulus di v1.86), lalu disesuaikan tiga masukan pemilik:
+
+- **PERSETUJUAN PEMBARUAN TANPA INPUT KODE** (permintaan: *"UNTUK OTP JANGAN DIBUAT INPUT, BUAT PESAN PADA TELEGRAM HANYA TOMBOL APPROVE/REJECT"*):
+  - Pesan Telegram kini **hanya memuat dua tombol besar: ✅ APPROVE dan ❌ REJECT** (inline keyboard) — **tidak ada lagi kode 6 digit** untuk diketik di aplikasi. Panel di aplikasi juga **tanpa kolom input**: begitu operator membuka pintu pembaruan, pesan ber-tombol **dikirim OTOMATIS** ke Telegram pemilik, lalu panel hanya menampilkan "menunggu tombol ditekan" (polling status tiap 2 detik).
+  - Pemilik menekan **APPROVE** → host menjawab callback Telegram, mengedit pesan menjadi "DISETUJUI ✓", dan aplikasi operator langsung **mengunduh, memasang, dan memulai ulang OTOMATIS**. Menekan **REJECT** → pemasangan dibatalkan (403 OtpRejected).
+  - Thread latar host **menunggu tombol lewat getUpdates** (long-poll 5 detik) — aplikasi tetap responsif; tombol basi dari permintaan lama diabaikan diam-diam.
+  - Gerbang tetap **khusus OPERATOR**: admin memasang pembaruan **tanpa persetujuan** apa pun (permintaan v1.84 tetap berlaku); status antara `OtpRequired` (belum ada permintaan) / `OtpPending` (masih menunggu tombol) / `OtpRejected` (ditolak) / `OtpExpired` (5 menit habis) — persetujuan sah **sekali pakai**; jeda anti-spam 30 detik tetap.
+  - Mengubah konfigurasi yang SUDAH aktif kini juga lewat tombol: admin klik **MINTA PERSETUJUAN** → APPROVE di Telegram → **SIMPAN LAGI** (operator tetap ditolak 403 AdminOnly). Jendela PENGATURAN tetap khusus admin.
+  - Endpoint `POST /api/otp/status` kini memuat `status` (`pending`/`approved`/`rejected`) + `requestId`; `POST /api/otp/request` mengirim pesan ber-tombol dan membalas `requestId`. Mode uji CI (`BLI_OTP_TEST_CODE`) menambah `POST /api/otp/test-keputusan` untuk menekan tombol dari sisi uji (produksi: 404).
+- **DETEKSI DISESUAIKAN dengan yang DIPAKAI REPO** (permintaan: *"UJI DULU PROGRAM YANG ADA DI REPO LALU SESUAIKAN DI REPO TERSEBUT MEMAKAI APA SAJA BARU SESUAIKAN PADA FITUR DETEKSI"*): daftar alat kini persis kebutuhan program hasil pengujian — **WebView2 Runtime** (WAJIB, mesin jendela wry), **Rust/cargo** (membangun ulang exe), **Git** (push ke GitHub). **Node.js DIHAPUS dari daftar** — repo tidak memakainya sama sekali (frontend tertanam di Rust; tidak ada langkah build Node).
+- **PEMASANGAN OTOMATIS** (permintaan: *"DAN PADA SAAT DETEKSI ADA YANG BELUM TERPASANG PROGRAM OTOMATIS MEMASANGKANNYA"*):
+  - Saat **startup Windows**: bila WebView2 Runtime belum ada, aplikasi tidak lagi mati dengan pesan galat — ia **MEMASANGNYA OTOMATIS** (unduh Evergreen Bootstrapper resmi Microsoft → pasang senyap → periksa ulang) sebelum membuka jendela.
+  - Saat **deteksi menemukan alat kurang** (Rust/Git): host otomatis mengunduh **penginstal resmi** (rustup dari `static.rust-lang.org`; Git for Windows 64-bit dari rilis resmi `api.github.com`), menjalankannya **senyap** di thread latar (aplikasi tidak menggantung), lalu **deteksi ulang alat itu dan memperbarui simpanan deteksi.json**.
+  - Notifikasi memantau progres: **⚙ MEMASANG OTOMATIS…** → **TERPASANG OTOMATIS** (dengan versi) atau **GAGAL** + tombol **COBA PASANG LAGI** (`POST /api/deteksi/pasang {id}`).
+  - Pemeriksaan unduhan: hanya HTTPS domain resmi, berkas minimal 500 KB dan harus berawalan `MZ` (program Windows sah) — berkas galat HTML/404 tertolak sebelum dijalankan. Keran darurat: `BLI_DETEKSI_PASANG_OFF=1` mematikan pemasangan otomatis. Di luar Windows (CI Linux) pemasangan menolak dengan pesan jelas (400 PasangWindowsSaja) — tidak pernah macet.
+  - Deteksi ulang pasca-pasang memakai jalur standar baru: Rust dicari juga di `%USERPROFILE%\.cargo\bin`, Git juga di `Program Files\Git\cmd` (PATH proses belum memuatnya segera setelah pasang).
+- **Uji**: 91 unit + 2 uji alur persetujuan tombol (pending menahan apply 403 OtpPending, APPROVE → terpasang, sekali pakai, REJECT 403 OtpRejected, jeda anti-spam) + 3 uji alur deteksi (3 alat sesuai repo tanpa Node.js, `pasangOtomatis`/`memasang`, endpoint pasang menolak anggun di Linux) — total **99 uji lulus tanpa galat**; golden-vector konsisten.
+
 ### v1.86 — Deteksi APLIKASI PENDUKUNG saat dijalankan (sekali saja, tersimpan di komputer) + pencarian SALIN FILE "cukup nama depan"
 
 Melanjutkan v1.85 (judul tampilan utama **G034** + perbaikan SALIN FILE macet), dua penyempurnaan sesuai masukan pemilik:
@@ -308,9 +328,10 @@ Bli/
 | `POST /api/fs/read` | baca file (+ header `X-Mtime`) |
 | `PUT /api/fs/write?root=&path=` | tulis file (isi mentah) |
 | `POST /api/fs/mkdir`, `/api/fs/touch`, `/api/fs/remove` | buat folder/file, hapus |
-| `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh (apply wajib OTP bila aktif, v1.83) |
-| `POST /api/otp/status`, `/api/otp/config`, `/api/otp/request`, `/api/otp/test` | OTP Telegram persetujuan pembaruan (v1.83) |
-| `POST /api/deteksi/status` | deteksi aplikasi pendukung — sekali jalan, hasil tersimpan di komputer; `{"paksa":true}` = cek ulang (v1.86) |
+| `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh (apply operator wajib persetujuan tombol bila aktif, v1.83–v1.87) |
+| `POST /api/otp/status`, `/api/otp/config`, `/api/otp/request`, `/api/otp/test` | persetujuan Telegram ber-tombol APPROVE/REJECT untuk pembaruan (v1.83; tombol tanpa kode v1.87) |
+| `POST /api/deteksi/status` | deteksi aplikasi pendukung (WebView2, Rust, Git — sesuai kebutuhan repo) — sekali jalan, hasil tersimpan di komputer; `{"paksa":true}` = cek ulang; memuat `memasang` + `pasangOtomatis` (v1.86/v1.87) |
+| `POST /api/deteksi/pasang` | nyalakan pemasangan otomatis satu alat pendukung — tombol COBA PASANG LAGI (v1.87) |
 | `POST /api/restart` | mulai ulang aplikasi |
 | `POST /api/log` | catat ke `error-log.txt` |
 | `POST /api/convert/line00` | mesin CONVERT LINE00 native (v1.77) |
@@ -323,12 +344,12 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 ## Pengujian
 
 Lima lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (curl/python3/node tidak dibutuhkan lagi, v1.81):
-- **76 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), serta v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, pembatalan 5 salah, jeda anti-spam, mask token) — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
+- **91 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, jeda anti-spam, mask token), v1.86/v1.87: deteksi pendukung (simpanan, versi WebView2, URL penginstal resmi, aset Git, perbarui simpanan pasca-pasang) + persetujuan tombol (tekan APPROVE/REJECT, keyboard JSON, parse callback getUpdates) — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
 - **99 uji integrasi API** (`cargo test --test api`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk mesin native v1.77–v1.80: line00, perubahan, kkso, dpddup, expdate).
 - **31 uji pembaruan menyeluruh** (`cargo test --test update_flow`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (host exe kembali identik), pembersihan versi bawaan.
 - **12 uji jembatan host** (`cargo test --test bridge_host`) — kontrak jembatan native vs golden (hasil identik, log, replay progress, fallback 404 host-lama, penerusan error mesin).
-- **24 uji alur OTP** (`cargo test --test otp_flow`, v1.83) — status, konfigurasi pertama bebas lalu terlindungi-OTP, gerbang `update/apply` (403 tanpa/salah kode), kode sekali pakai, jeda anti-spam 429, pemasangan dengan kode sah, rollback tetap bebas, nonaktifkan dengan kode sah.
-- **2 uji alur deteksi pendukung** (`cargo test --test deteksi_flow`, v1.86) — daftar alat lengkap + notifikasi terbentuk, simpanan deteksi.json dibuat di komputer, panggilan kedua membaca simpanan (deteksi TIDAK diulang — "sekali saja"), `paksa:true` memaksa cek ulang, simpanan versi lama otomatis dideteksi ulang untuk versi baru.
+- **2 uji alur persetujuan tombol** (`cargo test --test otp_flow`, v1.83→v1.87) — status, konfigurasi pertama bebas lalu terlindungi persetujuan, gerbang `update/apply` (403 OtpRequired/OtpPending/OtpRejected), tombol APPROVE → pemasangan operator, sekali pakai, tombol REJECT menolak, jeda anti-spam 429, ubah konfigurasi aktif lewat APPROVE, rollback tetap bebas.
+- **3 uji alur deteksi pendukung** (`cargo test --test deteksi_flow`, v1.86/v1.87) — daftar 3 alat sesuai kebutuhan repo (tanpa Node.js) + notifikasi terbentuk, simpanan deteksi.json dibuat di komputer, panggilan kedua membaca simpanan ("sekali saja"), `paksa:true` memaksa cek ulang, simpanan versi lama dideteksi ulang, endpoint `deteksi/pasang` menolak anggun di Linux (400 PasangWindowsSaja).
 - **Verifikasi golden-vector** (`cargo run --bin gen-golden`) — 21 skenario (input, log, statistik, CSV & XLSX byte-per-byte) dibandingkan dengan fixture; dijalankan CI Linux sebelum `cargo test`.
 
 Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc` (dipakai CI) dan `x86_64-pc-windows-gnu`.

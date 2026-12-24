@@ -91,15 +91,14 @@ KEMBALIKAN VERSI (ROLLBACK) MENYELURUH:
   - "Versi bawaan exe" = kembali ke versi tertanam di dalam Bli.exe;
     semua file pembaruan dibersihkan
 
-PERSETUJUAN OTP TELEGRAM UNTUK PEMBARUAN (v1.83, disempurnakan v1.84)
+PERSETUJUAN TELEGRAM UNTUK PEMBARUAN (v1.83, disempurnakan v1.84; TOMBOL v1.87)
 ------------------------------------------------
 Bila diaktifkan, pembaruan aplikasi yang dipasang oleh OPERATOR hanya
-bisa jalan setelah pemilik menyetujui kode OTP yang dikirim ke
+bisa jalan setelah pemilik menekan tombol APPROVE pada pesan di
 Telegram-nya. Operator tetap bisa memakai aplikasi seperti biasa,
-tetapi TIDAK BISA memasang pembaruan tanpa kode OTP dari Telegram
-pemilik (ditolak langsung oleh host, bukan sekadar disembunyikan di
-tombol). ADMIN tidak diminta OTP sama sekali - langsung memasang
-pembaruan.
+tetapi TIDAK BISA memasang pembaruan tanpa persetujuan itu (ditolak
+langsung oleh host, bukan sekadar disembunyikan di tombol). ADMIN
+tidak diminta persetujuan sama sekali - langsung memasang pembaruan.
 
 Cara mengaktifkan (SEKALI SAJA, oleh ADMIN):
   1. Di Telegram, buat bot lewat @BotFather (/newbot) -> salin TOKEN bot.
@@ -110,35 +109,40 @@ Cara mengaktifkan (SEKALI SAJA, oleh ADMIN):
      chat id -> SIMPAN -> UJI KIRIM (cek Telegram Anda, harus ada pesan
      tes). Tampilan UPDATE+OTP lama sudah dihapus; pengaturan token dan
      user id Telegram kini hanya terlihat oleh admin.
-  4. Selesai. Sejak itu pembaruan oleh operator selalu meminta OTP
-     dulu; admin bebas tanpa OTP.
+  4. Selesai. Sejak itu pembaruan oleh operator selalu menunggu tombol
+     APPROVE dulu; admin bebas tanpa persetujuan.
 
-Cara kerja saat ada pembaruan:
-  - OPERATOR: klik update -> panel MINTA OTP -> kode 6 digit masuk ke
-    Telegram pemilik (berlaku 5 menit, sekali pakai) -> masukkan
-    kodenya -> aplikasi otomatis meng-unduh, memasang, dan memulai
-    ulang dirinya sendiri (tanpa konfirmasi tambahan).
-  - ADMIN: klik update -> langsung terpasang tanpa OTP.
+Cara kerja saat ada pembaruan (v1.87 - TANPA INPUT KODE):
+  - OPERATOR: klik update -> pesan ber-TOMBOL dikirim OTOMATIS ke
+    Telegram pemilik (TIDAK ADA kode untuk diketik) -> pemilik
+    menekan tombol APPROVE (atau REJECT) di Telegram -> aplikasi
+    otomatis meng-unduh, memasang, dan memulai ulang dirinya sendiri
+    (tanpa konfirmasi tambahan). Tombol berlaku 5 menit, sekali pakai.
+  - ADMIN: klik update -> langsung terpasang tanpa persetujuan.
 
 Catatan:
-  - Pengaturan OTP (tombol PENGATURAN) HANYA untuk admin; operator
+  - Pengaturan (tombol PENGATURAN) HANYA untuk admin; operator
     ditolak host (403) bila mencoba mengubahnya.
-  - Mengubah/menonaktifkan pengaturan OTP yang sudah aktif juga
-    diminta kode OTP (agar operator tidak bisa mematikan proteksi).
+  - Mengubah/menonaktifkan pengaturan yang sudah aktif juga lewat
+    tombol APPROVE di Telegram (MINTA PERSETUJUAN -> APPROVE ->
+    SIMPAN LAGI) agar operator tidak bisa mematikan proteksi.
   - Tombol PENGGUNA (kelola akun) tetap HANYA untuk admin.
   - Bila token Telegram hilang/hingga terkunci: tutup aplikasi,
     sunting file %LOCALAPPDATA%\Bli\config.json (kosongkan bagian
     otp_bot_token dan otp_chat_id), lalu buka aplikasi lagi.
-  - Rollback (kembalikan versi) tetap tanpa OTP - jalur darurat
-    bila pembaruan bermasalah.
+  - Rollback (kembalikan versi) tetap tanpa persetujuan - jalur
+    darurat bila pembaruan bermasalah.
 
-DETEKSI APLIKASI PENDUKUNG (v1.86)
+DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS (v1.86/v1.87)
 -----------------------------------
 Saat aplikasi dibuka, program memeriksa sekali aplikasi pendukung
-yang dibutuhkan: WebView2 Runtime (WAJIB untuk jendela aplikasi),
-Rust/cargo (membangun ulang exe), Node.js (Code JS), dan Git.
+yang DIBUTUHKAN REPO (v1.87 — daftar disesuaikan setelah program
+yang ada diuji dulu): WebView2 Runtime (WAJIB untuk jendela
+aplikasi), Rust/cargo (membangun ulang exe), dan Git (push ke
+GitHub). Node.js tidak dideteksi lagi karena repo tidak
+memakainya sama sekali.
 
-  - NOTIFIKASI muncul di pojok kanan bawah: hijau bila semua lengkap
+  - NOTIFIKASI muncul di pojok kiri bawah: hijau bila semua lengkap
     (menutup sendiri), merah bila pendukung WAJIB kurang + saran
     cara memasangnya.
   - Pemeriksaan hanya berjalan SEKALI: hasilnya TERSIMPAN di
@@ -147,10 +151,24 @@ Rust/cargo (membangun ulang exe), Node.js (Code JS), dan Git.
   - Pemeriksaan diulang otomatis hanya bila versi aplikasi berubah
     (mis. setelah pembaruan), atau manual lewat tombol CEK ULANG
     pada notifikasi.
+  - PEMASANGAN OTOMATIS (v1.87): bila ada pendukung yang BELUM
+    TERPASANG, aplikasi mengunduh penginstal RESMINYA lalu
+    memasang sendiri secara senyap di latar belakang:
+      * WebView2 Runtime -> penginstal resmi Microsoft (Evergreen)
+      * Rust/cargo -> rustup resmi (static.rust-lang.org)
+      * Git -> Git for Windows 64-bit resmi
+    Notifikasi memantau progresnya (MEMASANG OTOMATIS...).
+    Bila gagal (mis. butuh hak Administrator), muncul tombol
+    COBA PASANG LAGI pada notifikasi. Pemasangan otomatis bisa
+    dimatikan dengan variabel lingkungan BLI_DETEKSI_PASANG_OFF=1.
 
 BILA MUNCUL PESAN "WebView2 TIDAK DITEMUKAN"
 ---------------------------------------------
-Pasang sekali dari situs resmi Microsoft:
+Sejak v1.87, saat dibuka aplikasi MENCOBA MEMASANG WebView2
+OTOMATIS dulu (penginstal resmi Microsoft diunduh lalu dipasang
+senyap - butuh beberapa menit, tergantung koneksi). Bila
+pemasangan otomatisnya gagal, pasang manual sekali dari situs
+resmi Microsoft:
 https://developer.microsoft.com/microsoft-edge/webview2/
 lalu buka Bli lagi.
 

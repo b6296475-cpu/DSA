@@ -6,7 +6,6 @@ use crate::update;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-
 /// index.html bawaan exe, terkompresi gzip saat build (lihat build.rs dan
 /// src/frontend.rs — sumber frontend kini konstanta Rust): ukuran tertanam
 /// jauh lebih kecil (isi asli ~733 KB) sehingga exe, paket pembaruan, dan
@@ -113,8 +112,15 @@ pub struct AppState {
     pub cfg: Mutex<StoredConfig>,
     /// Kunci agar update/apply & rollback tidak berjalan bersamaan.
     pub update_lock: Mutex<()>,
-    /// v1.83: OTP persetujuan pembaruan (satu kode aktif, berlaku 5 menit).
-    pub otp: Mutex<crate::otp::OtpStore>,
+    /// v1.83/v1.87: persetujuan pembaruan lewat TOMBOL Telegram (satu
+    /// permintaan aktif, berlaku 5 menit). Arc supaya thread polling
+    /// getUpdates Telegram bisa membaginya dengan endpoint API.
+    pub otp: Arc<Mutex<crate::otp::OtpStore>>,
+    /// v1.87: pemasangan otomatis aplikasi pendukung — status per id alat
+    /// ("berjalan"/"selesai"/"gagal") dipantau frontend lewat
+    /// /api/deteksi/status. Hanya terisi di Windows (pemasangan otomatis
+    /// tidak didukung di sistem lain).
+    pub pasang: Mutex<HashMap<String, crate::deteksi::InfoPasang>>,
     /// Cache index.html kustom (v1.76) — lihat `read_custom`.
     custom_cache: Mutex<Option<CustomCache>>,
     #[cfg(windows)]
@@ -141,7 +147,8 @@ impl AppState {
             roots: Mutex::new(roots),
             cfg: Mutex::new(cfg),
             update_lock: Mutex::new(()),
-            otp: Mutex::new(crate::otp::OtpStore::new()),
+            otp: Arc::new(Mutex::new(crate::otp::OtpStore::new())),
+            pasang: Mutex::new(HashMap::new()),
             custom_cache: Mutex::new(None),
             #[cfg(windows)]
             proxy: Mutex::new(None),

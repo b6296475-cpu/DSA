@@ -29,7 +29,7 @@ pub fn start(state: Arc<AppState>, listener: TcpListener) -> std::io::Result<u16
     Ok(port)
 }
 
-fn handle_request(state: &AppState, mut req: tiny_http::Request) {
+fn handle_request(state: &Arc<AppState>, mut req: tiny_http::Request) {
     let method = req.method().as_str().to_string();
     let raw_url = req.url().to_string();
 
@@ -70,7 +70,7 @@ fn too_large() -> Response<std::io::Cursor<Vec<u8>>> {
         .with_header(content_type("application/json"))
 }
 
-fn route(state: &AppState, method: &str, raw_url: &str, token: &str, body: &[u8]) -> Reply {
+fn route(state: &Arc<AppState>, method: &str, raw_url: &str, token: &str, body: &[u8]) -> Reply {
     use percent_encoding::percent_decode_str;
     let (path, query) = match raw_url.split_once('?') {
         Some((p, q)) => (p.to_string(), q.to_string()),

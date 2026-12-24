@@ -1,28 +1,43 @@
-// v1.86 — DETEKSI APLIKASI PENDUKUNG SAAT APLIKASI DIJALANKAN.
+// v1.87 — DETEKSI APLIKASI PENDUKUNG SAAT APLIKASI DIJALANKAN + PEMASANGAN
+// OTOMATIS bila ada yang belum terpasang.
 //
-// Permintaan pengguna: "tambahkan deteksi yang bisa memberi notif yang dimana
-// mendeteksi apk" pendukung yang dibutuhkan program seperti rust, codejs atau
-// semacamnya, saat dijalankan simpan deteksi pada komputer agar mendeteksi
-// sekali saja jika sudah dideteksi tidak usah. Tujuannya agar program tidak
-// korup/error saat dijalankan."
+// Permintaan pengguna (v1.86): "tambahkan deteksi yang bisa memberi notif
+// yang dimana mendeteksi apk" pendukung yang dibutuhkan program seperti
+// rust, codejs atau semacamnya, saat dijalankan simpan deteksi pada
+// komputer agar mendeteksi sekali saja jika sudah dideteksi tidak usah.
+// Tujuannya agar program tidak korup/error saat dijalankan.
 //
-// Cara kerja:
+// v1.87 (permintaan lanjutan): "UJI DULU PROGRAM YANG ADA DI REPO LALU
+// SESUAIKAN DI REPO TERSEBUT MEMAKAI APA SAJA BARU SESUAIKAN PADA FITUR
+// DETEKSI, DAN PADA SAAT DETEKSI ADA YANG BELUM TERPASANG PROGRAM OTOMATIS
+// MEMASANGKANNYA":
+//   * Daftar alat DISESUAIKAN dengan yang benar-benar DIPAKAI repo hasil
+//     pengujian program (uji dulu sampai stabil — 88 uji lulus):
+//       - WebView2 Runtime : WAJIB — mesin tampilan jendela (wry) di
+//         Windows; tanpa ini jendela aplikasi tidak bisa dibuka.
+//       - Rust/cargo       : membangun ulang exe dari kode sumber
+//         (cargo run --bin build-windows / gen-golden).
+//       - Git              : mengirim kode ke repo GitHub
+//         (cargo run --bin push-ke-github).
+//     Node.js ("codejs") DIHAPUS dari daftar — repo tidak memakainya sama
+//     sekali (frontend tertanam di Rust; tidak ada langkah build Node).
+//   * PEMASANGAN OTOMATIS: bila deteksi menemukan alat belum terpasang,
+//     host MENYALAKAN pemasangan otomatis di THREAD LATAR (aplikasi tidak
+//     menggantung): unduh penginstal RESMI lewat HTTPS lalu jalankan
+//     senyap (silent), lalu deteksi ulang alat itu dan perbarui simpanan
+//     + notifikasi. Pemasangan otomatis hanya didukung di Windows; di
+//     sistem lain (uji CI Linux) status dilaporkan apa adanya.
+//
+// Cara kerja (tetap dari v1.86):
 //   1. Saat halaman aplikasi dibuka, frontend memanggil API
-//      POST /api/deteksi/status (sekali per pembukaan — lihat skrip
-//      npbDeteksi di src/frontend.rs).
-//   2. HOST memeriksa aplikasi pendukung: WebView2 Runtime (WAJIB untuk
-//      jendela aplikasi), Rust/cargo (membangun ulang exe), Node.js
-//      ("codejs" — perkakas pengembangan web), dan Git (push pembaruan ke
-//      GitHub). Pemeriksaan perintah berjalan PARALEL dengan batas waktu
-//      per alat sehingga jalannya aplikasi tidak pernah tergantung lama.
-//   3. Hasil TERSIMPAN ke file deteksi.json DI KOMPUTER (di sebelah
+//      POST /api/deteksi/status (sekali per pembukaan).
+//   2. Hasil TERSIMPAN ke file deteksi.json DI KOMPUTER (di sebelah
 //      config.json — Windows: %LOCALAPPDATA%\Bli\deteksi.json). Pembukaan
 //      berikutnya LANGSUNG membaca simpanan tanpa memeriksa ulang; deteksi
-//      hanya diulang bila versi aplikasi berubah (hasil pembaruan mandiri)
-//      atau pengguna menekan tombol CEK ULANG (paksa=true).
-//   4. Frontend menampilkan NOTIFIKASI (spanduk pojok kanan bawah):
-//      hijau bila semua lengkap, merah bila pendukung WAJIB kurang, kuning
-//      bila hanya pendukung opsional yang kurang.
+//      hanya diulang bila versi aplikasi berubah atau tombol CEK ULANG.
+//   3. Frontend menampilkan NOTIFIKASI (spanduk kiri-bawah) + status
+//      pemasangan otomatis (MEMASANG… / TERPASANG OTOMATIS / GAGAL +
+//      tombol COBA PASANG LAGI).
 
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
@@ -35,6 +50,24 @@ const NAMA_SIMPANAN: &str = "deteksi.json";
 /// Batas waktu pemeriksaan satu alat (perintah yang tidak menjawab
 /// dianggap tidak terpasang — aplikasi tidak boleh menggantung).
 const BATAS_PER_ALAT: Duration = Duration::from_secs(4);
+
+/// Penginstal resmi yang diunduh saat pemasangan otomatis (hanya dipakai
+/// di Windows; diuji bentuknya oleh unit test).
+/// WebView2 Evergreen Bootstrapper (tautan resmi Microsoft — otomatis
+/// memilih arsitektur yang cocok untuk komputer).
+pub const URL_WEBVIEW2: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+/// rustup-init.exe resmi (static.rust-lang.org) — memasang Rust per-pengguna
+/// TANPA hak admin.
+pub const URL_RUSTUP: &str = "https://win.rustup.rs/x86_64";
+/// API rilis resmi Git for Windows — dipakai untuk mencari aset penginstal
+/// 64-bit terbaru ("Git-<versi>-64-bit.exe").
+pub const URL_GIT_API: &str = "https://api.github.com/repos/git-for-windows/git/releases/latest";
+/// Batas waktu menjalankan satu penginstal (20 menit — koneksi lambat
+/// tetap aman; aplikasi berjalan di thread latar jadi tidak menggantung).
+const BATAS_PASANG: Duration = Duration::from_secs(20 * 60);
+/// Ukuran minimum berkas penginstal yang sah (semua penginstal di atas
+/// jauh lebih besar dari 500 KB — berkas galat HTML/404 tertolak di sini).
+const MIN_PASANG_BYTES: u64 = 500_000;
 
 /// Hasil pemeriksaan satu aplikasi pendukung.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -69,6 +102,30 @@ impl HasilDeteksi {
     /// Semua pendukung (wajib + opsional) terpasang.
     pub fn semua_ada(&self) -> bool {
         self.alat.iter().all(|a| a.ada)
+    }
+}
+
+/// v1.87: status PEMASANGAN OTOMATIS satu alat (dipantau frontend).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct InfoPasang {
+    /// "berjalan" | "selesai" | "gagal"
+    pub status: String,
+    /// Pesan singkat untuk notifikasi (mis. "Mengunduh & memasang…").
+    pub pesan: String,
+    /// Waktu status ini dicatat "YYYY-MM-DD HH:MM:SS" (UTC).
+    pub waktu: String,
+}
+
+impl InfoPasang {
+    pub fn baru(status: &str, pesan: &str) -> Self {
+        InfoPasang {
+            status: status.to_string(),
+            pesan: pesan.to_string(),
+            waktu: crate::timefmt::display(crate::timefmt::now_ms()),
+        }
+    }
+    pub fn berjalan() -> Self {
+        Self::baru("berjalan", "Mengunduh penginstal resmi & memasang otomatis…")
     }
 }
 
@@ -138,6 +195,9 @@ struct DefAlat {
     keterangan: &'static str,
 }
 
+/// v1.87: daftar disesuaikan dengan yang DIPAKAI repo (uji program dulu):
+/// WebView2 (WAJIB, wry), Rust/cargo (bangun ulang exe), Git (push ke
+/// GitHub). Node.js TIDAK dipakai repo mana pun — dihapus.
 const ALAT_PERINTAH: &[DefAlat] = &[
     DefAlat {
         id: "rust",
@@ -146,16 +206,9 @@ const ALAT_PERINTAH: &[DefAlat] = &[
         argumen: "--version",
         keterangan: "Untuk MEMBANGUN ULANG Bli.exe dari kode sumber \
                      (cargo run --bin build-windows) — tidak wajib untuk memakai \
-                     aplikasi. Pasang dari https://rustup.rs bila ingin build sendiri.",
-    },
-    DefAlat {
-        id: "nodejs",
-        nama: "Node.js (Code JS)",
-        perintah: "node",
-        argumen: "--version",
-        keterangan: "Perkakas pengembangan web (JavaScript) — tidak wajib \
-                     untuk memakai aplikasi. Pasang dari https://nodejs.org bila \
-                     diperlukan.",
+                     aplikasi. Bila belum terpasang, aplikasi MEMASANGNYA OTOMATIS \
+                     (rustup dari static.rust-lang.org) — atau pasang sendiri dari \
+                     https://rustup.rs.",
     },
     DefAlat {
         id: "git",
@@ -164,7 +217,9 @@ const ALAT_PERINTAH: &[DefAlat] = &[
         argumen: "--version",
         keterangan: "Untuk MENGIRIM pembaruan ke repo GitHub \
                      (cargo run --bin push-ke-github) — tidak wajib untuk \
-                     memakai aplikasi. Pasang dari https://git-scm.com.",
+                     memakai aplikasi. Bila belum terpasang, aplikasi MEMASANGNYA \
+                     OTOMATIS (Git for Windows) — atau pasang sendiri dari \
+                     https://git-scm.com.",
     },
 ];
 
@@ -181,10 +236,11 @@ fn deteksi_semua() -> HasilDeteksi {
         ada,
         versi,
         wajib: true,
-        keterangan: "Mesin tampilan jendela aplikasi — WAJIB. Windows 10/11 \
-                     umumnya sudah memilikinya; bila hilang, unduh \"WebView2 \
-                     Evergreen Runtime\" dari developer.microsoft.com lalu jalankan \
-                     aplikasi lagi."
+        keterangan: "Mesin tampilan jendela aplikasi — WAJIB. Bila hilang, \
+                     aplikasi MEMASANGNYA OTOMATIS saat dijalankan \
+                     (WebView2 Evergreen resmi dari Microsoft); bila pemasangan \
+                     otomatis gagal, unduh sendiri \"WebView2 Evergreen Runtime\" \
+                     dari developer.microsoft.com lalu jalankan aplikasi lagi."
             .into(),
     });
 
@@ -216,6 +272,382 @@ fn deteksi_semua() -> HasilDeteksi {
         versi_app: versi_app(),
         waktu: crate::timefmt::display(crate::timefmt::now_ms()),
         alat,
+    }
+}
+
+/// Deteksi ULANG satu alat setelah pemasangan otomatis (id alat sama
+/// persis dengan field `id` AlatHasil). Mengembalikan (ada, versi).
+pub fn deteksi_satu(id: &str) -> (bool, String) {
+    match id {
+        "webview2" => cek_webview2(),
+        "rust" => deteksi_rust(),
+        "git" => deteksi_git(),
+        _ => (false, String::new()),
+    }
+}
+
+/// Deteksi Rust: cek `cargo` di PATH; bila baru dipasang rustup (belum
+/// ada di PATH proses ini), cek jalur standar %USERPROFILE%\.cargo\bin.
+fn deteksi_rust() -> (bool, String) {
+    if let Some(v) = jalankan("cargo", "--version") {
+        return (true, v);
+    }
+    if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        let cargo = home.join(".cargo").join("bin").join(cargo_exe());
+        if let Some(v) = jalankan(&cargo.to_string_lossy(), "--version") {
+            return (true, v);
+        }
+    }
+    (false, String::new())
+}
+
+/// Deteksi Git: cek `git` di PATH; bila baru dipasang (belum di PATH
+/// proses ini), cek jalur standar Program Files.
+fn deteksi_git() -> (bool, String) {
+    if let Some(v) = jalankan("git", "--version") {
+        return (true, v);
+    }
+    for kandidat in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(base) = std::env::var_os(kandidat).map(PathBuf::from) {
+            let g = base.join("Git").join("cmd").join(git_exe());
+            if let Some(v) = jalankan(&g.to_string_lossy(), "--version") {
+                return (true, v);
+            }
+        }
+    }
+    (false, String::new())
+}
+
+/// Nama berkas cargo.exe / git.exe (suffix .exe hanya di Windows).
+fn cargo_exe() -> &'static str {
+    if cfg!(windows) { "cargo.exe" } else { "cargo" }
+}
+fn git_exe() -> &'static str {
+    if cfg!(windows) { "git.exe" } else { "git" }
+}
+
+/// Perbarui SATU alat di file simpanan deteksi.json (dipanggil setelah
+/// pemasangan otomatis selesai). Bila simpanan tidak ada/tidak sah untuk
+/// versi sekarang, buat baru dari deteksi satu alat itu saja — simpanan
+/// penuh akan dibuat ulang pada pembukaan berikutnya bila versi beda.
+pub fn perbarui_simpanan_alat(state: &AppState, id: &str, ada: bool, versi: &str) {
+    let path = path_simpanan(state);
+    let mut hasil = baca_simpanan(&path, &versi_app()).unwrap_or(HasilDeteksi {
+        versi_app: versi_app(),
+        waktu: crate::timefmt::display(crate::timefmt::now_ms()),
+        alat: Vec::new(),
+    });
+    let nama = match id {
+        "webview2" => "WebView2 Runtime",
+        "rust" => "Rust (cargo)",
+        "git" => "Git",
+        _ => return,
+    };
+    if let Some(a) = hasil.alat.iter_mut().find(|a| a.id == id) {
+        a.ada = ada;
+        a.versi = versi.to_string();
+    } else {
+        hasil.alat.push(AlatHasil {
+            id: id.to_string(),
+            nama: nama.into(),
+            ada,
+            versi: versi.to_string(),
+            wajib: id == "webview2",
+            keterangan: String::new(),
+        });
+    }
+    simpan(&path, &hasil);
+}
+
+/// Apakah pemasangan otomatis didukung di sistem ini (hanya Windows —
+/// aplikasi target pengguna adalah aplikasi desktop Windows).
+pub fn pasang_diwindows() -> bool {
+    cfg!(windows)
+}
+
+/// Keran darurat: set BLI_DETEKSI_PASANG_OFF=1 untuk mematikan pemasangan
+/// otomatis (pengguna yang ingin memasang sendiri secara manual).
+pub fn pasang_otomatis_aktif() -> bool {
+    std::env::var_os("BLI_DETEKSI_PASANG_OFF").is_none()
+}
+
+/// v1.87: nyalakan PEMASANGAN OTOMATIS untuk semua alat yang belum
+/// terpasang pada hasil deteksi BARU. Berjalan di THREAD LATAR per alat —
+/// pemanggil (endpoint) langsung kembali tanpa menunggu. Setiap alat hanya
+/// dicoba SEKALI per jalannya aplikasi (status dicatat di state.pasang);
+/// gagal bisa diulang lewat tombol COBA PASANG LAGI (/api/deteksi/pasang).
+pub fn mulai_pemasangan_otomatis(state: &std::sync::Arc<AppState>, hasil: &HasilDeteksi) {
+    if !pasang_diwindows() || !pasang_otomatis_aktif() {
+        return;
+    }
+    for a in &hasil.alat {
+        if !a.ada {
+            mulai_pemasangan_alat(state, &a.id);
+        }
+    }
+}
+
+/// Nyalakan pemasangan satu alat (otomatis dari deteksi ATAU tombol COBA
+/// PASANG LAGI). Kembalikan true bila pemasangan BARU dimulai, false bila
+/// alat itu sedang berjalan / sudah dicoba pada sesi ini.
+pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool {
+    let sudah = {
+        let p = state.pasang.lock().unwrap();
+        match p.get(id) {
+            Some(info) => info.status == "berjalan" || info.status == "selesai",
+            None => false,
+        }
+    };
+    if sudah {
+        return false;
+    }
+    {
+        let mut p = state.pasang.lock().unwrap();
+        p.insert(id.to_string(), InfoPasang::berjalan());
+    }
+    let (st, idv) = (state.clone(), id.to_string());
+    std::thread::spawn(move || {
+        let nama = nama_alat(&idv);
+        st.log_line(
+            "info",
+            &format!("Pemasangan otomatis {} DIMULAI (unduh penginstal resmi + pasang senyap)", nama),
+        );
+        match pasang_alat(&idv) {
+            Ok(()) => {
+                let (ada, versi) = deteksi_satu(&idv);
+                if ada {
+                    perbarui_simpanan_alat(&st, &idv, true, &versi);
+                    let mut p = st.pasang.lock().unwrap();
+                    p.insert(
+                        idv.clone(),
+                        InfoPasang::baru(
+                            "selesai",
+                            &format!("Terpasang otomatis \u{2014} {}", versi),
+                        ),
+                    );
+                    st.log_line("info", &format!("Pemasangan otomatis {} BERHASIL ({})", nama, versi));
+                } else {
+                    let mut p = st.pasang.lock().unwrap();
+                    p.insert(
+                        idv.clone(),
+                        InfoPasang::baru(
+                            "gagal",
+                            "Penginstal selesai tetapi alat tetap tidak terdeteksi — coba COBA PASANG LAGI.",
+                        ),
+                    );
+                    st.log_line(
+                        "warn",
+                        &format!("Pemasangan otomatis {} selesai tapi alat tidak terdeteksi", nama),
+                    );
+                }
+            }
+            Err(e) => {
+                let mut p = st.pasang.lock().unwrap();
+                p.insert(idv.clone(), InfoPasang::baru("gagal", &e));
+                st.log_line("warn", &format!("Pemasangan otomatis {} GAGAL: {}", nama, e));
+            }
+        }
+    });
+    true
+}
+
+/// Nama tampilan alat dari id (untuk log).
+pub fn nama_alat(id: &str) -> &'static str {
+    match id {
+        "webview2" => "WebView2 Runtime",
+        "rust" => "Rust (cargo)",
+        "git" => "Git",
+        _ => "alat tidak dikenal",
+    }
+}
+
+/// PASANGKAN satu alat: unduh penginstal RESMI lewat HTTPS ke folder
+/// sementara, jalankan senyap, tunggu selesai (dengan batas waktu).
+/// Err = pesan ramah untuk notifikasi. Di luar Windows: tidak didukung
+/// (CI Linux menguji deteksi saja).
+pub fn pasang_alat(id: &str) -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err(
+            "Pemasangan otomatis hanya didukung di Windows \u{2014} di sistem ini \
+             pasang manual (WebView2: developer.microsoft.com; Rust: rustup.rs; \
+             Git: git-scm.com)."
+                .into(),
+        );
+    }
+    match id {
+        "webview2" => pasang_webview2(),
+        "rust" => pasang_rust(),
+        "git" => pasang_git(),
+        _ => Err(format!("Alat '{}' tidak dikenal.", id)),
+    }
+}
+
+/// Unduh berkas dari `url` ke `tujuan` (streaming, batas 256 MB) dan
+/// periksa bentuknya: ukuran minimum + berkas PE Windows (awalan "MZ")
+/// — berkas galat (HTML 404 dsb.) tertolak sebelum dijalankan.
+pub fn unduh_ke(url: &str, tujuan: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let resp = ureq::get(url)
+        .set("User-Agent", "Bli-updater")
+        .timeout(Duration::from_secs(120))
+        .call()
+        .map_err(|e| format!("Gagal mengunduh {}: {}", url_host(url), ringkas_ureq(&e)))?;
+    let mut reader = resp.into_reader();
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut chunk)
+            .map_err(|e| format!("Unduhan terputus: {}", e))?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if buf.len() as u64 > 256 * 1024 * 1024 {
+            return Err("Berkas penginstal terlalu besar (>256 MB) — dibatalkan.".into());
+        }
+    }
+    if (buf.len() as u64) < MIN_PASANG_BYTES {
+        return Err(format!(
+            "Berkas unduhan terlalu kecil ({} KB) — mungkin halaman galat, bukan penginstal.",
+            buf.len() / 1024
+        ));
+    }
+    if buf.len() < 2 || &buf[..2] != b"MZ" {
+        return Err("Berkas unduhan bukan program Windows yang sah — dibatalkan.".into());
+    }
+    if let Some(induk) = tujuan.parent() {
+        let _ = std::fs::create_dir_all(induk);
+    }
+    std::fs::write(tujuan, &buf).map_err(|e| format!("Gagal menulis berkas penginstal: {}", e))
+}
+
+/// Jalankan penginstal + argumen, tunggu selesai dengan batas waktu,
+/// sembunyikan jendela konsol di Windows. Ok hanya bila exit code 0.
+fn jalankan_installer(path: &Path, args: &[&str]) -> Result<(), String> {
+    let mut c = Command::new(path);
+    c.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    tanpa_jendela(&mut c);
+    let mut anak = c
+        .spawn()
+        .map_err(|e| format!("Gagal menjalankan {}: {}", path.display(), e))?;
+    let tenggat = std::time::Instant::now() + BATAS_PASANG;
+    loop {
+        match anak.try_wait() {
+            Ok(Some(status)) => {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "Penginstal berhenti dengan kode gagal ({:?}) — bila pemasangan \
+                         butuh hak ADMIN, jalankan aplikasi sebagai Administrator lalu \
+                         tekan COBA PASANG LAGI.",
+                        status.code()
+                    ))
+                }
+            }
+            Ok(None) => {
+                if std::time::Instant::now() >= tenggat {
+                    let _ = anak.kill();
+                    return Err("Penginstal terlalu lama (>20 menit) — dibatalkan.".into());
+                }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Err(e) => return Err(format!("Penginstal gagal berjalan: {}", e)),
+        }
+    }
+}
+
+/// Pasang WebView2 Runtime: unduh Evergreen Bootstrapper resmi Microsoft
+/// lalu jalankan "/install /silent" (menunggu sampai benar-benar selesai).
+pub fn pasang_webview2() -> Result<(), String> {
+    let tmp = berkas_tmp("MicrosoftEdgeWebview2Setup.exe");
+    unduh_ke(URL_WEBVIEW2, &tmp)?;
+    jalankan_installer(&tmp, &["/install", "/silent"])?;
+    let _ = std::fs::remove_file(&tmp);
+    Ok(())
+}
+
+/// Pasang Rust: unduh rustup-init.exe resmi lalu jalankan senyap
+/// "-y --profile minimal --default-toolchain stable" (per-pengguna,
+/// tidak butuh hak admin).
+pub fn pasang_rust() -> Result<(), String> {
+    let tmp = berkas_tmp("rustup-init.exe");
+    unduh_ke(URL_RUSTUP, &tmp)?;
+    jalankan_installer(
+        &tmp,
+        &["-y", "--profile", "minimal", "--default-toolchain", "stable"],
+    )?;
+    let _ = std::fs::remove_file(&tmp);
+    Ok(())
+}
+
+/// Pasang Git: cari aset "Git-…-64-bit.exe" dari rilis resmi Git for
+/// Windows (api.github.com), unduh, jalankan "/VERYSILENT /NORESTART".
+pub fn pasang_git() -> Result<(), String> {
+    let teks = ureq::get(URL_GIT_API)
+        .set("User-Agent", "Bli-updater")
+        .set("Accept", "application/vnd.github+json")
+        .timeout(Duration::from_secs(30))
+        .call()
+        .map_err(|e| format!("Gagal membaca rilis Git for Windows: {}", ringkas_ureq(&e)))?
+        .into_string()
+        .map_err(|e| format!("Balasan rilis Git tidak terbaca: {}", e))?;
+    let url = cari_aset_git(&teks)
+        .ok_or_else(|| "Penginstal Git 64-bit tidak ditemukan pada rilis resmi.".to_string())?;
+    let tmp = berkas_tmp("Git-setup-64bit.exe");
+    unduh_ke(&url, &tmp)?;
+    jalankan_installer(&tmp, &["/VERYSILENT", "/NORESTART", "/SUPPRESSMSGBOXES"])?;
+    let _ = std::fs::remove_file(&tmp);
+    Ok(())
+}
+
+/// Baca JSON rilis GitHub dan cari browser_download_url aset penginstal
+/// 64-bit ("Git-2.x.x-64-bit.exe"). Pure — diuji unit.
+pub fn cari_aset_git(teks: &str) -> Option<String> {
+    let v: serde_json::Value = teks.parse().ok()?;
+    let aset = v.get("assets")?.as_array()?;
+    for a in aset {
+        let nama = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
+        let pola_ok = nama.starts_with("Git-")
+            && nama.ends_with("-64-bit.exe")
+            && !nama.to_ascii_lowercase().contains("portable");
+        if pola_ok {
+            if let Some(u) = a.get("browser_download_url").and_then(|x| x.as_str()) {
+                if u.starts_with("https://") {
+                    return Some(u.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Folder + nama berkas sementara untuk penginstal (dihapus setelah pakai).
+fn berkas_tmp(nama: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("bli-pasang-{}-{}", std::process::id(), nama))
+}
+
+/// Host sebuah URL untuk pesan galat ("https://a/b" -> "a").
+fn url_host(url: &str) -> String {
+    url.trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or(url)
+        .to_string()
+}
+
+/// Ringkas galat ureq untuk ditampilkan ke pengguna.
+fn ringkas_ureq(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(kode, _) => format!("HTTP {} dari server unduhan", kode),
+        ureq::Error::Transport(t) => {
+            t.message().unwrap_or("koneksi terputus / tidak terjangkau").to_string()
+        }
     }
 }
 
@@ -360,7 +792,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("deteksi.json");
         let hasil = HasilDeteksi {
-            versi_app: "1.86.0".into(),
+            versi_app: "1.87.0".into(),
             waktu: "2026-12-25 08:00:00".into(),
             alat: vec![AlatHasil {
                 id: "rust".into(),
@@ -373,15 +805,15 @@ mod tests {
         };
         simpan(&path, &hasil);
         // versi sama -> terbaca (deteksi tidak diulang)
-        let baca = baca_simpanan(&path, "1.86.0").expect("simpanan sah");
-        assert_eq!(baca.versi_app, "1.86.0");
+        let baca = baca_simpanan(&path, "1.87.0").expect("simpanan sah");
+        assert_eq!(baca.versi_app, "1.87.0");
         assert_eq!(baca.alat.len(), 1);
         assert_eq!(baca.alat[0].versi, "cargo 1.83.0");
         // versi aplikasi berubah -> simpanan tidak dipakai (deteksi ulang)
-        assert!(baca_simpanan(&path, "1.87.0").is_none());
+        assert!(baca_simpanan(&path, "1.88.0").is_none());
         // isi rusak -> tidak dipakai
         std::fs::write(&path, "bukan json").unwrap();
-        assert!(baca_simpanan(&path, "1.86.0").is_none());
+        assert!(baca_simpanan(&path, "1.87.0").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -402,17 +834,17 @@ mod tests {
     }
 
     #[test]
-    fn test_deteksi_semua_membentuk_daftar_lengkap() {
-        // berjalan di Linux maupun Windows: 4 alat selalu hadir dengan
-        // field utuh; perintah di mesin uji bervariasi (ada/tidak) —
-        // yang dijaga hanya bentuk dan kelengkapannya.
+    fn test_deteksi_semua_sesuai_kebutuhan_repo() {
+        // v1.87: daftar alat disesuaikan dengan yang DIPAKAI repo hasil
+        // pengujian program: WebView2 (wajib), Rust, Git. Node.js DIHAPUS
+        // (repo tidak memakainya — tidak ada langkah build Node).
         let h = deteksi_semua();
         let id: Vec<&str> = h.alat.iter().map(|a| a.id.as_str()).collect();
         assert!(id.contains(&"webview2"));
         assert!(id.contains(&"rust"));
-        assert!(id.contains(&"nodejs"));
         assert!(id.contains(&"git"));
-        assert_eq!(h.alat.len(), 4);
+        assert_eq!(h.alat.len(), 3, "tepat 3 alat: webview2, rust, git — dapat {:?}", id);
+        assert!(!id.contains(&"nodejs"), "Node.js tidak dipakai repo — tidak dideteksi");
         assert_eq!(h.versi_app, versi_app());
         assert!(!h.waktu.is_empty());
         for a in &h.alat {
@@ -428,5 +860,121 @@ mod tests {
         let baca = baca_simpanan(&path, &h.versi_app).expect("terbaca");
         assert_eq!(baca.alat.len(), h.alat.len());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_url_penginstal_resmi() {
+        // semua penginstal harus HTTPS dari domain resmi (v1.87)
+        assert!(URL_WEBVIEW2.starts_with("https://go.microsoft.com/"));
+        assert!(URL_RUSTUP.starts_with("https://win.rustup.rs/"));
+        assert!(URL_GIT_API.starts_with("https://api.github.com/"));
+    }
+
+    #[test]
+    fn test_cari_aset_git() {
+        // JSON rilis contoh: harus memilih aset penginstal 64-bit, bukan
+        // portable / 32-bit / berkas lain.
+        let contoh = r#"{
+            "assets": [
+                {"name":"Git-2.47.1-32-bit.exe","browser_download_url":"https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-32-bit.exe"},
+                {"name":"PortableGit-2.47.1-64-bit.7z.exe","browser_download_url":"http://github.com/x/PortableGit.7z.exe"},
+                {"name":"Git-2.47.1-64-bit.exe","browser_download_url":"https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe"}
+            ]
+        }"#;
+        let url = cari_aset_git(contoh).expect("aset 64-bit ditemukan");
+        assert!(url.ends_with("/Git-2.47.1-64-bit.exe"));
+        assert!(url.starts_with("https://"));
+        // tak ada aset cocok -> None; JSON rusak -> None
+        assert!(cari_aset_git(r#"{"assets":[]}"#).is_none());
+        assert!(cari_aset_git("bukan json").is_none());
+    }
+
+    #[test]
+    fn test_pasang_alat_di_luar_windows() {
+        // pada server uji CI (Linux) pemasangan otomatis menolak dengan
+        // pesan jelas, TIDAK panik / tidak menggantung.
+        if !cfg!(windows) {
+            let e = pasang_alat("rust").unwrap_err();
+            assert!(e.contains("hanya didukung di Windows"));
+            let e = pasang_alat("webview2").unwrap_err();
+            assert!(e.contains("hanya didukung di Windows"));
+        }
+        // alat tak dikenal selalu ditolak
+        assert!(pasang_alat("bukan-alat").is_err());
+    }
+
+    #[test]
+    fn test_perbarui_simpanan_alat() {
+        let dir = std::env::temp_dir().join(format!("bli-dtk3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = crate::state::AppState::new("t".into(), dir.clone(), dir.join("config.json"));
+        // simpanan awal: rust tidak ada
+        let awal = HasilDeteksi {
+            versi_app: versi_app(),
+            waktu: "x".into(),
+            alat: vec![AlatHasil {
+                id: "rust".into(),
+                nama: "Rust (cargo)".into(),
+                ada: false,
+                versi: String::new(),
+                wajib: false,
+                keterangan: "k".into(),
+            }],
+        };
+        simpan(&path_simpanan(&state), &awal);
+        // setelah pemasangan otomatis: rust terpasang
+        perbarui_simpanan_alat(&state, "rust", true, "cargo 1.101.0");
+        let baca = baca_simpanan(&path_simpanan(&state), &versi_app()).unwrap();
+        let rust = baca.alat.iter().find(|a| a.id == "rust").unwrap();
+        assert!(rust.ada);
+        assert_eq!(rust.versi, "cargo 1.101.0");
+        // alat baru (belum ada di simpanan) ditambahkan, webview2 = wajib
+        perbarui_simpanan_alat(&state, "webview2", true, "131.0.2903.63");
+        let baca = baca_simpanan(&path_simpanan(&state), &versi_app()).unwrap();
+        let wv = baca.alat.iter().find(|a| a.id == "webview2").unwrap();
+        assert!(wv.ada);
+        assert!(wv.wajib);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_mulai_pemasangan_otomatis_di_linux_diam() {
+        // di luar Windows, mulai_pemasangan_otomatis TIDAK menyalakan apa
+        // pun (tidak ada thread / status) — CI Linux tetap tenang.
+        // (Di Windows uji ini sengaja tidak memanggil apa pun: pemasangan
+        // otomatis NYATA tidak boleh ikut menyala saat cargo test.)
+        if !cfg!(windows) {
+            let state = std::sync::Arc::new(crate::state::AppState::new(
+                "t".into(),
+                std::env::temp_dir().join(format!("bli-dtk4-{}", std::process::id())),
+                std::env::temp_dir().join(format!("bli-dtk4-{}", std::process::id())).join("config.json"),
+            ));
+            let hasil = HasilDeteksi {
+                versi_app: "1".into(),
+                waktu: "x".into(),
+                alat: vec![AlatHasil {
+                    id: "rust".into(),
+                    nama: "Rust".into(),
+                    ada: false,
+                    versi: String::new(),
+                    wajib: false,
+                    keterangan: "k".into(),
+                }],
+            };
+            mulai_pemasangan_otomatis(&state, &hasil);
+            let p = state.pasang.lock().unwrap();
+            assert!(p.is_empty(), "tidak ada pemasangan yang dinyalakan di Linux");
+        }
+    }
+
+    #[test]
+    fn test_info_pasang_bentuk() {
+        let i = InfoPasang::berjalan();
+        assert_eq!(i.status, "berjalan");
+        assert!(!i.pesan.is_empty());
+        assert!(!i.waktu.is_empty());
+        let s = serde_json::to_string(&i).unwrap();
+        assert!(s.contains("\"status\":\"berjalan\""));
     }
 }
