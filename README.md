@@ -107,6 +107,16 @@ Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadan
 - **Profil build release**: `opt-level = "z"` (paling kecil) — `lto`, `strip`, `codegen-units = 1` sudah aktif sebelumnya.
 - Seluruh 23 uji otomatis lulus; dekompresi gzip diverifikasi **byte-identik** (733.738 byte); alur pembaruan (pasang + cadangan + rollback + pemangkasan `ditolak`) diuji end-to-end tetap berjalan.
 
+### v1.80 — Mesin PERUBAHAN FRAC/KDSB/MINOR native (Rust) + golden-vector keempat
+
+Melanjutkan pola port mesin ke native (v1.77 line00, v1.78 kkso/dpd/expdate), **mesin PERUBAHAN — FRAC, KDSB & MINOR (api.processPerubahan, port Python perubahan_frac/kdsb/minor.py) kini punya versi Rust 1:1** (`src/perubahan.rs`) dan endpoint `POST /api/convert/perubahan`:
+
+- **Alur native-dulu yang sama**: di dalam exe, tombol MULAI PROSES ketiga fitur memanggil mesin host dulu (membaca folder `output\YYBLN\prdDD.csv` langsung dari disk — jauh lebih cepat untuk folder prd puluhan hari), lalu menulis ketiga keluaran sendiri: tabel `data\*.csv` ber-BOM, `Perubahan *.csv` ber-BOM, dan `History_*.xlsx`. Bila host tak merespons / folder bukan folder utama / mode browser, halaman lanjut ke mesin JS yang **tetap utuh** (fallback tidak diubah).
+- **Penulis XLSX dipindahkan ke Rust**: minimal writer OOXML (ZIP STORE, tanpa timestamp) di-port 1:1 — CRC-32 IEEE, urutan entri ZIP, XML sheet, dan lebar kolom (UTF-16) **byte-exact** dengan `buildXlsx` JS.
+- **Golden-vector keempat**: `tests/fixtures/golden-perubahan.json` (7 skenario — frac auto/tanpa Minor.csv/fallback SUMBER/awal bulan, kdsb, minor auto/custom) dibangkitkan langsung dari mesin JS asli (`tests/js/gen-golden-perubahan.js` mengevaluasi blok index.html di Node); uji Rust membandingkan **log, statistik, CSV, dan XLSX byte-per-byte**. CI meregenerasi keempat golden (kkso, dpddup, expdate, perubahan) sebelum build.
+- **Quirk asli dijaga**: kandidat kolom `DESKRIPSI` (E) memang tidak pernah cocok dengan header prdDD `diskripsi` (I) — deskripsi selalu diisi dari Minor.csv / SUMBER DATA, persis mesin JS/Python sebelumnya. Perilaku "aneh" yang sudah dikenal pengguna tidak berubah.
+- **Tes**: cargo test **64** lulus (5 baru), test-api.sh **99** lulus (13 baru untuk endpoint perubahan: fallback folder, proses frac normal, isi file ber-BOM + ZIP, minor tanpa perubahan, tanggal tidak valid).
+
 ### v1.79 — File upload KKSO & EXPDATE tersimpan sampai di-upload ulang + STOR dari SUMBER dipakai sama
 
 Sesuai permintaan *"file-file yang dibutuhkan pada fitur kkso dan expdate dibuat tetap menyimpan file yang pernah diupload sampai upload ulang terkecuali file-file yang mengambil dari sumber data, dan di fitur kkso dan expdate storage itu filenya sama saja seperti file stor yang ada di sumber data"*:
@@ -186,6 +196,9 @@ Bli/
 │   │                      status, ID_DPD SEHARUSNYA, saran roling
 │   ├── expdate.rs          mesin EXPDATE native (v1.78) — 8 laporan umur
 │   │                      exp STORAGE & DISPLAY, port expdate.prg
+│   ├── perubahan.rs        mesin PERUBAHAN FRAC/KDSB/MINOR native (v1.80) —
+│   │                      tabel + hasil CSV ber-BOM + History XLSX (writer
+│   │                      ZIP STORE byte-exact), port 1:1 dari mesin JS
 │   ├── jsutil.rs           util semantik JS/FoxPro (Number, toFixed eksak,
 │   │                      3 dialek parser CSV, parser DBF) + uji unit
 │   ├── paths.rs           validasi jalur (anti path-traversal)

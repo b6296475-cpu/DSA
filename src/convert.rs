@@ -123,7 +123,7 @@ fn js_number(s: &str) -> Option<f64> {
 
 /// tryFloat JS: trim; kosong -> None; pola desimal-biner-oktaf ditolak;
 /// selain itu Number(t) (NaN -> None).
-fn try_float(s: &str) -> Option<f64> {
+pub fn try_float(s: &str) -> Option<f64> {
     let t = s.trim();
     if t.is_empty() {
         return None;
@@ -143,12 +143,12 @@ fn try_float(s: &str) -> Option<f64> {
 }
 
 /// api.toNumber JS: 0.0 bila bukan angka.
-fn to_number(s: &str) -> f64 {
+pub fn to_number(s: &str) -> f64 {
     try_float(s).unwrap_or(0.0)
 }
 
 /// api.isInt JS: hingga & bilangan bulat.
-fn is_int(v: f64) -> bool {
+pub fn is_int(v: f64) -> bool {
     v.is_finite() && v == v.trunc()
 }
 
@@ -360,7 +360,7 @@ fn csv_field(v: &str, delim: char) -> String {
     }
 }
 
-fn csv_line(fields: &[&str], delim: char) -> String {
+pub fn csv_line(fields: &[&str], delim: char) -> String {
     fields
         .iter()
         .map(|f| csv_field(f, delim))
@@ -368,7 +368,7 @@ fn csv_line(fields: &[&str], delim: char) -> String {
         .join(&delim.to_string())
 }
 
-fn csv_join(lines: &[String]) -> String {
+pub fn csv_join(lines: &[String]) -> String {
     let mut s = lines.join("\r\n");
     s.push_str("\r\n");
     s

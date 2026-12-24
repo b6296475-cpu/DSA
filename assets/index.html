@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.79">
+<meta name="npb-version" content="v1.80">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -645,6 +645,28 @@
      SENDIRI cadangan terlama sampai tersisa 10 terbaru — tanpa konfirmasi
      tambahan. Juga otomatis ditawarkan saat aplikasi dibuka bila cadangan
      masih lebih dari 10 (pita di halaman login). Tombol manual tetap ada.
+
+   v1.80 — MESIN PERUBAHAN FRAC/KDSB/MINOR NATIVE DI HOST (Rust) + golden-vector
+   (kelanjutan port mesin ke native: v1.77 line00, v1.78 kkso/dpd/expdate):
+   - MESIN PERUBAHAN (api.processPerubahan JS: FRAC, KDSB, MINOR — port
+     Python perubahan_frac/kdsb/minor.py) kini ADA VERSI RUST 1:1
+     (src/perubahan.rs, ~2.000 baris) dan endpoint POST
+     /api/convert/perubahan. Di dalam exe, tombol MULAI PROSES ketiga fitur
+     (Frac/Kdsb/Minor) memanggil mesin host dulu (pola native-dulu); bila
+     host tak merespons / folder bukan folder utama, halaman lanjut ke mesin
+     JS yang tetap utuh (fallback tidak diubah). Hasil identik: log 10
+     langkah, tabel data\*.csv ber-BOM, Perubahan *.csv ber-BOM, dan
+     History_*.xlsx (penulis XLSX ZIP STORE dipindahkan ke Rust — byte-exact
+     dengan buildXlsx JS, termasuk CRC-32 dan urutan entri ZIP).
+   - QUIRK ASLI DIJAGA: kandidat kolom "DESKRIPSI" (E) memang tak pernah
+     cocok dengan header file prdDD "diskripsi" (I) — deskripsi selalu dari
+     Minor.csv / SUMBER DATA, persis mesin JS/Python sebelumnya.
+   - GOLDEN-VECTOR BARU: tests/fixtures/golden-perubahan.json (7 skenario:
+     frac auto/tanpa Minor.csv/sumber/awal bulan, kdsb, minor auto/custom)
+     dibangkitkan dari mesin JS asli (tests/js/gen-golden-perubahan.js yang
+     mengevaluasi blok index.html); uji Rust membandingkan log, statistik,
+     CSV, dan XLSX byte-per-byte. CI kini meregenerasi 4 file golden.
+   - TES: cargo test 64 (5 baru), test-api.sh 99 (13 baru).
 
    v1.79 — FILE UPLOAD KKSO & EXPDATE TERSIMPAN + STOR DARI SUMBER (permintaan:
    "file-file yang dibutuhkan pada fitur kkso dan expdate dibuat tetap menyimpan
@@ -4844,6 +4866,62 @@ var CP = (function () {
     return j.result;
   };
 
+  /* ---------- v1.80: mesin native PERUBAHAN di host (Rust) ----------
+     Pola LINE00 v1.77: dipakai hanya di dalam exe dengan folder data utama
+     cocok; null = browser biasa / exe lama (404) / folder beda -> pemanggil
+     lanjut ke mesin JS yang tetap utuh. Hasil (log, langkah, statistik,
+     tabel CSV, hasil CSV, history XLSX) identik dengan mesin JS — dijaga
+     uji golden-vector di host (tests/fixtures/golden-perubahan.json). */
+  api.processPerubahanHost = async function (modKey, env) {
+    var q = null;
+    try { q = new URLSearchParams(location.search).get("npb"); } catch (eQ) {}
+    if (!q) return null;
+    var pp = q.split(":"), BASE = "http://127.0.0.1:" + pp[0], TOKEN = pp[1];
+    var h = api._h();
+    if (!h || !api._w(h)) return null;
+    var tgl = env.tanggal;
+    var tanggalS = (tgl.getDate() < 10 ? "0" + tgl.getDate() : "" + tgl.getDate()) + "/" +
+      (tgl.getMonth() + 1 < 10 ? "0" + (tgl.getMonth() + 1) : "" + (tgl.getMonth() + 1)) + "/" + tgl.getFullYear();
+    var body = {
+      modKey: modKey,
+      tanggal: tanggalS,
+      folderName: (h && h.name) ? h.name : "",
+      folderMode: env.folderMode || "auto",
+      customRoot: env.customRoot || "",
+      minorText: env.minorText || null,
+      minorName: env.minorName || null,
+      sumberDesc: (api.sumber.loaded && api.sumber.desc) ? api.sumber.desc : {},
+      sumberQty: (api.sumber.loaded && api.sumber.qty) ? api.sumber.qty : {},
+      sumberLoaded: !!api.sumber.loaded
+    };
+    var r;
+    try {
+      r = await fetch(BASE + "/api/convert/perubahan", {
+        method: "POST",
+        headers: { "X-NPB-Token": TOKEN, "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+    } catch (eNet) { return null; } /* host tak merespons -> mesin JS */
+    if (r.status === 404) return null; /* exe lama tanpa mesin native */
+    var j = null;
+    try { j = await r.json(); } catch (eJson) {}
+    if (j && j.fallback) return null; /* folder utama beda/tak ada -> mesin JS */
+    var logLines = (j && j.log) ? j.log : [];
+    for (var i = 0; i < logLines.length; i++) {
+      var lineS = String(logLines[i]);
+      env.log(lineS);
+      if (env.progress) {
+        var mSt = /^\[Step (\d+)\/10\]/.exec(lineS);
+        if (mSt) env.progress(parseInt(mSt[1], 10), 10, lineS.replace(/^\[Step \d+\/10\] /, ""));
+      }
+    }
+    if (!r.ok) {
+      var msg = (j && j.error) ? j.error : ("HTTP " + r.status);
+      throw new Error(msg);
+    }
+    return j.result;
+  };
+
   return api;
 })();
 /* ================ AKHIR CORE CONVERT ================ */
@@ -6344,7 +6422,9 @@ CP.processLine00 = async function (env) {
     $(prefix + "Summary").style.display = "none";
     var log = mkLog(prefix), prog = mkProg(prefix);
     try {
-      var res = await api.processPerubahan(modKey, {
+      /* v1.80: mesin native PERUBAHAN (Rust) dicoba dulu di dalam exe;
+         null -> lanjut mesin JS di bawah (browser biasa / exe lama) */
+      var envP = {
         tanggal: tgl,
         folderMode: s.custom ? "custom" : "auto",
         customRoot: s.custom,
@@ -6352,7 +6432,10 @@ CP.processLine00 = async function (env) {
         minorName: modKey === "frac" && st.frac.minor ? st.frac.minor.name : null,
         source: getSource(modKey),
         log: log, progress: prog
-      });
+      };
+      var res = (api.mode === "folder" && api.processPerubahanHost)
+        ? await api.processPerubahanHost(modKey, envP) : null;
+      if (!res) res = await api.processPerubahan(modKey, envP);
       if (!window.CP.lastPerubahan) window.CP.lastPerubahan = {};
       window.CP.lastPerubahan[modKey] = res;
       $(prefix + "Bar").style.width = "100%";

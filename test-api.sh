@@ -219,6 +219,47 @@ python3 -c "import json; d=json.load(open('$TESTDIR/conv.json')); d['tanggal']='
 C=$(jcode convert/line00 "$(cat "$TESTDIR/conv-tgl.json")")
 [ "$C" = "400" ] && ok "tanggal tidak valid -> 400" || bad "tanggal tidak valid = $C"
 
+echo "== 19b. convert/perubahan (mesin native v1.80) =="
+# prdDD: prd05.csv sudah dibuat tes line00 (folder 2612); buat prd04 (H-1) dgn
+# frac sama, lalu ubah frac 0002 di prd05 (2 -> 5) agar terhitung perubahan
+cp "$MAINDIR/output/2612/prd05.csv" "$MAINDIR/output/2612/prd04.csv"
+python3 - "$MAINDIR/output/2612/prd05.csv" <<'PYEOF'
+import sys
+p = sys.argv[1]
+t = open(p, encoding="utf-8").read()
+t = t.replace("0002,Chitato,B-02,NONRAK,SB-02,Y,2,5,0", "0002,Chitato,B-02,NONRAK,SB-02,Y,5,5,0")
+open(p, "w", encoding="utf-8", newline="").write(t)
+PYEOF
+# folderName salah -> fallback
+python3 -c "import json; open('$TESTDIR/per-lain.json','w').write(json.dumps({'modKey':'frac','tanggal':'05/12/2026','folderName':'folder-lain'}))"
+R=$(jpost convert/perubahan "$(cat "$TESTDIR/per-lain.json")")
+echo "$R" | rg -q '"fallback":true' && ok "perubahan folder beda -> fallback" || bad "perubahan fallback = $R"
+# proses frac normal
+python3 -c "import json; open('$TESTDIR/per.json','w').write(json.dumps({'modKey':'frac','tanggal':'05/12/2026','folderName':'maindata','folderMode':'auto','minorText':'plu,deskripsi\n0002,Chitato Unggul\n','minorName':'Minor.csv','sumberDesc':{},'sumberQty':{},'sumberLoaded':False}))"
+C=$(curl -s -o "$TESTDIR/per-resp.json" -w '%{http_code}' -X POST "$BASE/api/convert/perubahan" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" --data-binary @"$TESTDIR/per.json")
+[ "$C" = "200" ] && ok "perubahan status 200" || bad "perubahan status = $C"
+rg -q '"ok":true' "$TESTDIR/per-resp.json" && ok "perubahan ok:true" || bad "perubahan ok"
+rg -q '"final_count":1' "$TESTDIR/per-resp.json" && ok "perubahan final_count=1 (0002)" || bad "final_count"
+rg -q '"plu_count":2' "$TESTDIR/per-resp.json" && ok "plu_count=2" || bad "plu_count"
+rg -q '"h_col":"frac05"' "$TESTDIR/per-resp.json" && ok "h_col frac05" || bad "h_col"
+rg -q 'Perubahan Frac\.csv' "$TESTDIR/per-resp.json" && ok "hasil_path ada" || bad "hasil_path"
+# file tertulis: tabel ber-BOM, hasil ber-BOM, xlsx ZIP (PK)
+if [ "$(head -c 3 "$MAINDIR/data/frac.csv" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then ok "frac.csv ber-BOM"; else bad "BOM frac.csv"; fi
+# diskripsi dari fallback Minor.csv (quirk asli: kandidat DESKRIPSI(E) tak
+# pernah cocok dgn header diskripsi(I) — perilaku identik dgn mesin JS)
+rg -q '0002,Chitato Unggul,B-02,NONRAK,0,2,5,Perubahan Frac' "$MAINDIR/output/Perubahan Frac.csv" && ok "isi Perubahan Frac.csv benar" || bad "isi Perubahan Frac.csv"
+if [ "$(head -c 2 "$MAINDIR/output/History_Frac.xlsx" | od -An -tx1 | tr -d ' \n')" = "504b" ]; then ok "History_Frac.xlsx ZIP (PK)"; else bad "xlsx PK"; fi
+# minor: tidak ada perubahan -> final_count 0
+python3 -c "import json; d=json.load(open('$TESTDIR/per.json')); d['modKey']='minor'; json.dump(d, open('$TESTDIR/per-minor.json','w'))"
+C=$(jcode convert/perubahan "$(cat "$TESTDIR/per-minor.json")")
+[ "$C" = "200" ] && ok "perubahan minor status 200" || bad "minor status = $C"
+R=$(jpost convert/perubahan "$(cat "$TESTDIR/per-minor.json")")
+echo "$R" | rg -q '"final_count":0' && ok "minor tanpa perubahan -> final_count=0" || bad "minor final_count"
+# tanggal tidak valid -> 400
+python3 -c "import json; d=json.load(open('$TESTDIR/per.json')); d['tanggal']='99/99/9999'; json.dump(d, open('$TESTDIR/per-tgl.json','w'))"
+C=$(jcode convert/perubahan "$(cat "$TESTDIR/per-tgl.json")")
+[ "$C" = "400" ] && ok "perubahan tanggal tidak valid -> 400" || bad "perubahan tanggal = $C"
+
 echo "== 20. kkso/process (mesin native v1.78) =="
 # payload dari golden-vector (mesin JS asli) — konsistensi endpoint vs golden
 python3 - "$TESTDIR/kkso.json" <<'PYEOF'

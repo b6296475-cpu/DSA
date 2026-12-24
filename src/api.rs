@@ -89,6 +89,7 @@ pub fn handle_api(state: &AppState, method: &str, path: &str, query: &str, body:
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
         ("POST", "/api/convert/line00") => api_convert_line00(state, body),
+        ("POST", "/api/convert/perubahan") => api_convert_perubahan(state, body),
         ("POST", "/api/kkso/process") => api_kkso_process(state, body),
         ("POST", "/api/dpddup/process") => api_dpddup_process(state, body),
         ("POST", "/api/expdate/process") => api_expdate_process(state, body),
@@ -662,6 +663,164 @@ fn api_convert_line00(state: &AppState, body: &[u8]) -> Reply {
         "ok": true,
         "log": out.log,
         "result": serde_json::to_value(&out.result).unwrap_or(serde_json::Value::Null),
+    }))
+}
+
+/// POST /api/convert/perubahan — mesin native PERUBAHAN FRAC/KDSB/MINOR (v1.80).
+/// Port 1:1 dari api.processPerubahan JS. Membaca prdDD.csv dari folder output
+/// utama (mode AUTO YYBLN) atau folder aplikasi (mode CUSTOM = root "src"),
+/// menulis 3 file hasil (tabel data\*.csv ber-BOM, Perubahan *.csv ber-BOM,
+/// History_*.xlsx ZIP STORE) langsung ke folder data utama. Bila folder yang
+/// dipilih halaman bukan folder utama host (atau belum ada), balas
+/// {"fallback":true} supaya halaman memakai mesin JS-nya.
+fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize)]
+    struct PerBody {
+        #[serde(rename = "modKey")]
+        mod_key: String,
+        tanggal: String,
+        #[serde(rename = "folderName", default)]
+        folder_name: String,
+        #[serde(rename = "folderMode", default)]
+        folder_mode: String,
+        #[serde(rename = "customRoot", default)]
+        custom_root: String,
+        #[serde(rename = "minorText", default)]
+        minor_text: Option<String>,
+        #[serde(rename = "minorName", default)]
+        minor_name: Option<String>,
+        #[serde(rename = "sumberDesc", default)]
+        sumber_desc: std::collections::BTreeMap<String, String>,
+        #[serde(rename = "sumberQty", default)]
+        sumber_qty: std::collections::BTreeMap<String, String>,
+        #[serde(rename = "sumberLoaded", default)]
+        sumber_loaded: bool,
+    }
+    let b: PerBody = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => {
+            return err_reply(&ApiError::bad_request(format!(
+                "Parameter perubahan tidak valid: {}",
+                e
+            )))
+        }
+    };
+
+    // folder utama harus ada dan cocok dengan yang dipilih halaman
+    let main = match state.resolve_root("main") {
+        Ok(p) => p,
+        Err(_) => return Reply::ok_json(json!({ "fallback": true })),
+    };
+    if b.folder_name != folder_display_name(&main) {
+        return Reply::ok_json(json!({ "fallback": true }));
+    }
+    let src = match state.resolve_root("src") {
+        Ok(p) => p,
+        Err(_) => return Reply::ok_json(json!({ "fallback": true })),
+    };
+
+    let tanggal = match crate::convert::parse_tanggal(&b.tanggal) {
+        Some(t) => t,
+        None => {
+            return err_reply(&ApiError::bad_request(
+                "Tanggal tidak valid (format DD/MM/YYYY)",
+            ))
+        }
+    };
+
+    let inp = crate::perubahan::PerubahanInput {
+        mod_key: b.mod_key,
+        tanggal,
+        main: &main,
+        src: &src,
+        main_display: folder_display_name(&main).to_string(),
+        folder_mode: if b.folder_mode.is_empty() { "auto".to_string() } else { b.folder_mode },
+        custom_root: b.custom_root,
+        minor_text: b.minor_text,
+        minor_name: b.minor_name,
+        sumber_desc: b.sumber_desc,
+        sumber_qty: b.sumber_qty,
+        sumber_loaded: b.sumber_loaded,
+    };
+
+    let out = match crate::perubahan::run(&inp) {
+        Ok(o) => o,
+        Err(e) => {
+            return Reply::Json(
+                400,
+                json!({ "error": e.message, "code": "PerubahanError", "log": e.log }),
+            )
+        }
+    };
+
+    // tulis hasil: tabel & hasil CSV ber-BOM (sama dengan saveOutputs JS
+    // withBom), history XLSX biner apa adanya
+    let main = inp.main;
+    let mut written: Vec<String> = Vec::new();
+    let targets: Vec<(&str, &String, Vec<u8>, bool)> = vec![
+        ("tabel", &out.table_path, {
+            let mut v = "\u{FEFF}".as_bytes().to_vec();
+            v.extend_from_slice(out.table_csv.as_bytes());
+            v
+        }, false),
+        ("hasil", &out.hasil_path, {
+            let mut v = "\u{FEFF}".as_bytes().to_vec();
+            v.extend_from_slice(out.hasil_csv.as_bytes());
+            v
+        }, false),
+        ("history", &out.history_path, out.xlsx.clone(), true),
+    ];
+    for (label, disp, data, _bin) in &targets {
+        // disp = "NAMA_MAIN\data\frac.csv" -> rel = data/frac.csv
+        let parts: Vec<&str> = disp.split('\\').collect();
+        let rel = if parts.len() >= 2 {
+            parts[parts.len() - 2..].join("/")
+        } else {
+            (*disp).replace('\\', "/")
+        };
+        let rel_path = match crate::paths::sanitize_rel_path(&rel) {
+            Ok(r) => r,
+            Err(e) => {
+                return Reply::Json(
+                    500,
+                    json!({
+                        "error": format!("File {} ({}) gagal disimpan: {}", label, rel, e.message),
+                        "code": "PerubahanError",
+                        "log": out.log,
+                    }),
+                )
+            }
+        };
+        let full = main.join(&rel_path);
+        if let Some(parent) = full.parent() {
+            if let Err(e) = std::fs::create_dir_all(parent) {
+                return Reply::Json(
+                    500,
+                    json!({
+                        "error": format!("File {} ({}): menyiapkan folder tujuan gagal: {}", label, rel, e),
+                        "code": "PerubahanError",
+                        "log": out.log,
+                    }),
+                );
+            }
+        }
+        if let Err(e) = std::fs::write(&full, data) {
+            return Reply::Json(
+                500,
+                json!({
+                    "error": format!("File {} ({}): menulis gagal: {}", label, rel, e),
+                    "code": "PerubahanError",
+                    "log": out.log,
+                }),
+            );
+        }
+        written.push((*disp).clone());
+    }
+
+    Reply::ok_json(json!({
+        "ok": true,
+        "log": out.log,
+        "result": crate::perubahan::result_to_value(&out, &written),
     }))
 }
 
