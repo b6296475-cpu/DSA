@@ -124,6 +124,10 @@ pub fn handle_api(
         ("POST", "/api/kkso/process") => api_kkso_process(state, body),
         ("POST", "/api/dpddup/process") => api_dpddup_process(state, body),
         ("POST", "/api/expdate/process") => api_expdate_process(state, body),
+        // v1.90: mesin native ITEM TIDAK BERGERAK (port Python
+        // item_tidak_bergerak.py) — input file dikirim halaman sebagai
+        // {kind:"csv",text}|{kind:"dbf",b64} (pola kkso/expdate).
+        ("POST", "/api/itb/process") => api_itb_process(state, body),
         _ => Reply::Json(404, json!({ "error": "Endpoint tidak dikenal", "code": "UnknownError" })),
     }
 }
@@ -1115,6 +1119,34 @@ fn api_expdate_process(_state: &AppState, body: &[u8]) -> Reply {
         Err(e) => Reply::Json(
             400,
             json!({ "error": e.message, "code": "ExpdateError", "log": e.log }),
+        ),
+    }
+}
+
+/// POST /api/itb/process — mesin native ITEM TIDAK BERGERAK (v1.90).
+/// Input: trnh1/trnh2/masterdc ({kind:"csv",text} | {kind:"dbf",b64}) +
+/// ketplu (teks CSV). Keluaran: log + result {mainCsv, historyCsv, nStuck,
+/// infoTgl, stats}. Mesin HANYA ada di host (Rust) — sesuai permintaan
+/// pengguna fitur ini ditulis murni Rust, halaman tidak memakai mesin JS.
+fn api_itb_process(_state: &AppState, body: &[u8]) -> Reply {
+    let v: serde_json::Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(e) => {
+            return err_reply(&ApiError::bad_request(format!(
+                "Parameter item tidak bergerak tidak valid: {}",
+                e
+            )))
+        }
+    };
+    let inp = match crate::itb::input_from_value(&v) {
+        Ok(i) => i,
+        Err(m) => return err_reply(&ApiError::bad_request(m)),
+    };
+    match crate::itb::itb_run(&inp) {
+        Ok(out) => Reply::ok_json(json!({ "log": out.log, "result": out.to_value() })),
+        Err(e) => Reply::Json(
+            400,
+            json!({ "error": e.message, "code": "ItbError", "log": e.log }),
         ),
     }
 }

@@ -197,6 +197,43 @@ Visual C++ Redistributable ini dan MEMASANGKANNYA OTOMATIS bila
 kurang (butuh hak Administrator - jalankan aplikasi sebagai
 Administrator lalu tekan COBA PASANG LAGI bila diminta).
 
+FITUR ITEM TIDAK BERGERAK (BARU v1.90)
+--------------------------------------
+Deteksi PLU yang stoknya STAGNAN (tidak bergerak): stok dibaca
+mundur dari H-1; PLU dengan stok sama berhari-hari diklasifikasi
+Stuck 28 / 14 / 7 / 3 Hari. Mesin fitur ini MURNI RUST di dalam
+aplikasi (jalan hanya di dalam Bli.exe / NPB NYELL.exe).
+
+Cara pakai:
+  1. Siapkan file input (upload di layar fitur, atau lewat slot
+     SUMBER DATA - tombol AMBIL DARI SUMBER mengisi semuanya):
+       - TRNH1  : file stok H-1 s.d H-6 (kolom STOCK01-06),
+                  boleh .CSV / .DBF
+       - TRNH2  : file stok H-7 s.d H-31 (kolom STOCK07-31)
+                  (file TRNH tunggal lengkap 31 hari juga bisa
+                  dipakai sendirian)
+       - MASTERDC (.DBF/.CSV): sumber desc, frac, acost, ptag,
+                  jtd, dan lt (lt MASTERDC menang; bila kosong
+                  dipakai LT dari TRNH1)
+       - ketplu.csv : daftar PLU depo (upload di layar LINE00,
+                  tersimpan permanen) -> depo = Y bila PLU ada
+  2. Tekan PROSES ITEM TIDAK BERGERAK.
+  3. Hasilnya dua laporan, otomatis tersimpan ke
+     FOLDER DATA\ITEM TIDAK BERGERAK\ dan bisa diunduh CSV:
+       - Item Tidak Bergerak.csv  (laporan utama 12 kolom:
+         prdcd, desc, frac, acost, ptag, stock06, stock04,
+         gross, kriteria, jtd, lt, depo - hanya PLU stuck dan
+         ptag bukan R; gross = acost x stock06)
+       - history_stock.csv  (SEMUA PLU, stok 31 hari lengkap)
+
+Catatan: tanggal proses dibaca dari kolom TGLUPD di TRNH1
+(H-1 = TGLUPD-1 -> stock06, H-3 = TGLUPD-3 -> stock04); bila
+kolom itu tidak ada, mapping kolom tetap berjalan.
+
+SUMBER DATA sekarang 9 slot: slot TRNH lama menjadi TRNH1
+(file yang sudah tersimpan di slot itu tetap terpasang) dan
+ada slot baru TRNH2.
+
 FILE YANG MUNCUL DI SEBELAH BLI.EXE (normal)
 --------------------------------------------
 - index.html            versi web yang terpasang (muncul setelah pembaruan)

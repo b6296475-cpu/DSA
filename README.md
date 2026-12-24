@@ -99,6 +99,17 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
+### v1.90 — FITUR BARU: ITEM TIDAK BERGERAK (deteksi stok stagnan) — mesin murni Rust
+
+Permintaan pemilik: *"ikuti seperti modules dan script pada zip terlampir akan tetapi memakai bahasa program rust … di zip kan ada item tidak bergerak, tambahkan fitur ke aplikasi"* — modul Python `item_tidak_bergerak.py` + 4 skrip ujinya (zip referensi) diport ke aplikasi **murni dalam bahasa Rust**:
+
+- **FITUR BARU di menu utama: ITEM TIDAK BERGERAK** — deteksi PLU yang stoknya stagnan: stok dibaca mundur dari H-1 (kolom `STOCK06` di TRNH1) dan PLU diklasifikasi **Stuck 28 / 14 / 7 / 3 Hari** bila stoknya sama berhari-hari (run mundur kronologis: `STOCK06,05,04,03,02,01` lalu `STOCK31..07`); stok H-1 = 0 atau berubah < 3 hari tidak masuk laporan.
+- **MESIN MURNI RUST** (`src/itb.rs`, ~870 baris, endpoint `POST /api/itb/process`) — sesuai permintaan, TIDAK ada mesin JavaScript: di dalam exe halaman memanggil host langsung; di browser biasa fitur menjelaskan bahwa aplikasi diperlukan. Input dikirim halaman sebagai `{kind:"csv",text}` / `{kind:"dbf",b64}` (pola KKSO/EXPDATE): **TRNH1** (stok H-1 s.d H-6), **TRNH2** (stok H-7 s.d H-31; file TRNH tunggal lengkap 31 hari juga bisa dipakai sendirian), **MASTERDC** .DBF/.CSV, dan **ketplu** (daftar PLU depo dari penyimpanan permanen LINE00).
+- **Perilaku persis modul Python** (dibekukan 4 skrip uji referensi): `lt` dari MASTERDC menang (fallback `LT` di TRNH1 — koreksi pemilik), `depo = Y` bila PLU ada di ketplu, `gross = acost × stock06` (acost kosong → 0), filter hanya kriteria terisi **dan ptag bukan R** (case-insensitive), cell stok KOSONG → 0 (NaN-safe — bug lama `cannot convert float NaN to integer` tidak mungkin), `TGLUPD` dibaca dinamis (format YYYYMMDD / YYYY-MM-DD / DD/MM/YYYY → H-1 = TGLUPD-1, H-3 = TGLUPD-3), dan tidak pernah ada string `nan` di keluaran.
+- **Dua laporan**: `Item Tidak Bergerak.csv` (12 kolom: prdcd, desc, frac, acost, ptag, stock06, stock04, gross, kriteria, jtd, lt, depo — hanya PLU stuck & ptag ≠ R) + `history_stock.csv` (41 kolom: SEMUA PLU + stok 31 hari lengkap) — keduanya otomatis ditulis ke `FOLDER DATA\ITEM TIDAK BERGERAK\` dan bisa diunduh CSV.
+- **SUMBER DATA kini 9 slot**: slot TRNH lama (cadangan, tak pernah dipakai fitur) menjadi **TRNH1** (file lama tetap terpasang di slotnya) + slot baru **TRNH2**; slot MASTER DC kini juga mengisi fitur ini (tombol AMBIL DARI SUMBER mengisi TRNH1/TRNH2/MASTERDC sekaligus).
+- **Uji baru** `tests/itb_flow.rs` (4 uji / **124 pemeriksaan** — port lengkap 4 skrip Python: layout & sumber field, koreksi lt/depo/ptag-R/NaN-acost, cell stok kosong NaN-safe + URUTAN_STUCK kronologis, TGLUPD dinamis + file TRNH tunggal, MASTERDC DBF) + 4 uji unit di `src/itb.rs` (hitung_stuck, urutan kronologis, baca TGLUPD, NaN-safe). Total **111 uji lulus tanpa galat** — 98 unit (+4) + 1 API + 1 pembaruan + 1 jembatan + 2 OTP + 3 deteksi + 1 alur perubahan custom + 4 alur ITB + golden-vector tetap konsisten.
+
 ### v1.89 — PERUBAHAN FRAC/KDSB/MINOR: prdDD.csv kini benar-benar terbaca (h-1 DAN h) + tombol PILIH FOLDER SUMBER kembali
 
 Laporan pengguna: *"file prd sudah ada di output akan tetapi tidak terbaca h-1 maamun h"* — tiga lapis penyebab diperbaiki sekaligus:
@@ -301,6 +312,9 @@ Bli/
 │   │                      status, ID_DPD SEHARUSNYA, saran roling
 │   ├── expdate.rs         mesin EXPDATE native (v1.78) — 8 laporan umur
 │   │                      exp STORAGE & DISPLAY, port expdate.prg
+│   ├── itb.rs             mesin ITEM TIDAK BERGERAK native (v1.90) — deteksi
+│   │                      stok stagnan Stuck 28/14/7/3 Hari dari TRNH1+
+│   │                      TRNH2+MASTERDC+ketplu (port item_tidak_bergerak.py)
 │   ├── perubahan.rs       mesin PERUBAHAN FRAC/KDSB/MINOR native (v1.80) —
 │   │                      tabel + hasil CSV ber-BOM + History XLSX (writer
 │   │                      ZIP STORE byte-exact), port 1:1 dari mesin JS
@@ -325,6 +339,8 @@ Bli/
 │   │                      (pengganti test-update.sh)
 │   ├── bridge_host.rs     12 uji kontrak jembatan host vs golden
 │   │                      (pengganti tests/js/test-bridge.js)
+│   ├── itb_flow.rs        4 uji alur ITEM TIDAK BERGERAK (v1.90; 124
+│   │                      pemeriksaan — port 4 skrip uji Python referensi)
 │   └── fixtures/          golden-vector mesin (line00, kkso, dpddup,
 │                          expdate, perubahan) — referensi beku
 └── .github/workflows/     build otomatis Bli.exe + uji Linux di Actions
@@ -355,6 +371,7 @@ Bli/
 | `POST /api/log` | catat ke `error-log.txt` |
 | `POST /api/convert/line00` | mesin CONVERT LINE00 native (v1.77) |
 | `POST /api/kkso/process`, `/api/dpddup/process`, `/api/expdate/process` | mesin native KKSO / ID DPD DOUBLE / EXPDATE (v1.78) |
+| `POST /api/itb/process` | mesin native ITEM TIDAK BERGERAK (v1.90) — deteksi stok stagnan Stuck 28/14/7/3 Hari dari TRNH1+TRNH2+MASTERDC+ketplu; laporan utama 12 kolom + history 41 kolom |
 | `GET /api/ping`, `POST /api/focus` | identifikasi & fokus instansi (tanpa token) |
 | `GET /<file>` | penyaji file statis hasil pembaruan (aset dilindungi blacklist) |
 
@@ -363,10 +380,11 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 ## Pengujian
 
 Lima lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (curl/python3/node tidak dibutuhkan lagi, v1.81):
-- **94 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, jeda anti-spam, mask token), v1.86/v1.87: deteksi pendukung (simpanan, versi WebView2, URL penginstal resmi, aset Git, perbarui simpanan pasca-pasang) + persetujuan tombol (tekan APPROVE/REJECT, keyboard JSON, parse callback getUpdates), v1.88: pencarian `vcruntime140.dll`/`vcruntime140_1.dll` di folder, v1.89: validasi kunci root custom (`is_custom_root_key`) + pendaftaran root `custom<N>` (`register_custom_root`) — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
+- **98 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, jeda anti-spam, mask token), v1.86/v1.87: deteksi pendukung (simpanan, versi WebView2, URL penginstal resmi, aset Git, perbarui simpanan pasca-pasang) + persetujuan tombol (tekan APPROVE/REJECT, keyboard JSON, parse callback getUpdates), v1.88: pencarian `vcruntime140.dll`/`vcruntime140_1.dll` di folder, v1.89: validasi kunci root custom (`is_custom_root_key`) + pendaftaran root `custom<N>` (`register_custom_root`), v1.90: mesin ITEM TIDAK BERGERAK (`hitung_stuck`, URUTAN_STUCK kronologis, `baca_tglupd`, NaN-safe) — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
 - **99 uji integrasi API** (`cargo test --test api`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk mesin native v1.77–v1.80: line00, perubahan, kkso, dpddup, expdate).
 - **31 uji pembaruan menyeluruh** (`cargo test --test update_flow`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (host exe kembali identik), pembersihan versi bawaan.
 - **12 uji jembatan host** (`cargo test --test bridge_host`) — kontrak jembatan native vs golden (hasil identik, log, replay progress, fallback 404 host-lama, penerusan error mesin).
+- **4 uji alur ITEM TIDAK BERGERAK** (`cargo test --test itb_flow`, v1.90; 124 pemeriksaan) — port lengkap 4 skrip uji Python referensi: layout 12 kolom & sumber field (masterdc/ketplu/trnh), koreksi lt-masterdc + depo Y/N + filter ptag R/r + gross acost kosong, cell stok KOSONG NaN-safe + URUTAN_STUCK kronologis (stock31 memutus run), TGLUPD dinamis (3 format + kosong) + file TRNH tunggal lengkap, MASTERDC versi DBF.
 - **2 uji alur persetujuan tombol** (`cargo test --test otp_flow`, v1.83→v1.87) — status, konfigurasi pertama bebas lalu terlindungi persetujuan, gerbang `update/apply` (403 OtpRequired/OtpPending/OtpRejected), tombol APPROVE → pemasangan operator, sekali pakai, tombol REJECT menolak, jeda anti-spam 429, ubah konfigurasi aktif lewat APPROVE, rollback tetap bebas.
 - **3 uji alur deteksi pendukung** (`cargo test --test deteksi_flow`, v1.86–v1.88) — daftar 4 alat sesuai kebutuhan repo, termasuk Visual C++ Redistributable x64, tanpa Node.js + notifikasi terbentuk, simpanan deteksi.json dibuat di komputer, panggilan kedua membaca simpanan ("sekali saja"), `paksa:true` memaksa cek ulang, simpanan versi lama dideteksi ulang, endpoint `deteksi/pasang` menolak anggun di Linux (400 PasangWindowsSaja).
 - **Verifikasi golden-vector** (`cargo run --bin gen-golden`) — 21 skenario (input, log, statistik, CSV & XLSX byte-per-byte) dibandingkan dengan fixture; dijalankan CI Linux sebelum `cargo test`.

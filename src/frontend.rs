@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.89">
+<meta name="npb-version" content="v1.90">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -2439,7 +2439,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <body>
 <div class="container">
  <div class="header"><img class="logo" alt="NPB" src="data:image/webp;base64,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"><div><b style="font-size:21px">G<span style="color:var(--cyan)">034</span></b></div></div>
- <h1>NPB NYELL <span class="pill" style="vertical-align:middle">VERSI v1.86</span></h1>
+ <h1>NPB NYELL <span class="pill" style="vertical-align:middle">VERSI v1.90</span></h1>
  <div id="npbNavBar" class="hidden"><button class="secondary" id="npbBackMenu" onclick="npbShowMenu()">&#8962; MENU UTAMA</button><span class="npbCrumb" id="npbCrumb"></span></div>
  <!-- v1.14: panel PILIH FOLDER DATA pindah ke HALAMAN LOGIN (npbGFolder) — layar utama bebas pemilih folder -->
  <input id="folderDirInput" type="file" webkitdirectory class="hidden" aria-hidden="true" tabindex="-1" title="Mode kompatibel: pilih folder data">
@@ -2460,6 +2460,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <button class="npbFeat" id="npbFeatDpddup" onclick="npbOpen('dpddup')"><span class="npbIco">🔁</span><span class="npbNm">ID DPD DOUBLE</span></button>
    <button class="npbFeat" id="npbFeatKkso" onclick="npbOpen('kkso')"><span class="npbIco">🏭</span><span class="npbNm">KKSO</span></button>
    <button class="npbFeat" id="npbFeatExpdate" onclick="npbOpen('expdate')"><span class="npbIco">⏳</span><span class="npbNm">EXPDATE</span></button>
+   <button class="npbFeat" id="npbFeatItb" onclick="npbOpen('itb')" title="v1.90: deteksi stok stagnan (Stuck 28/14/7/3 Hari) dari TRNH1 + TRNH2 + MASTERDC + ketplu"><span class="npbIco">&#10052;</span><span class="npbNm">ITEM TIDAK BERGERAK</span></button>
   </div>
  </div>
 
@@ -2470,7 +2471,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
  <!-- v1.47: pemilih folder 0 file (folder jaringan/ponsel) → klik sekali lagi membuka jendela PILIH FILE biasa (bisa masuk \\server\share) + tombol PILIH FILE SERVER -->
  <section id="sumberModule" class="hidden">
   <div class="card">
-   <h2>📥 SUMBER DATA &mdash; 8 Slot File (Permanen)</h2>
+   <h2>📥 SUMBER DATA &mdash; 9 Slot File (Permanen)</h2>
    <p class="cpHint">Upload satu kali &rarr; file tetap dipakai oleh fitur sampai Anda upload ulang.</p>
    <div class="actions" style="margin:10px 0 8px">
     <button class="secondary" onclick="sumberRestoreFromFolder()" title="Isi ulang slot SUMBER dari folder data (misal setelah ganti komputer atau bersih-bersih browser)">PULIHKAN DARI FOLDER</button>
@@ -2480,7 +2481,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="status" id="sumberStatus">Pilih file untuk tiap slot. File yang sudah masuk tetap dipakai sampai Anda upload ulang.</div>
    <div class="cpPanel" id="sumberAutoPanel" style="margin-top:10px">
     <div class="cpTitle">FOLDER SUMBER OTOMATIS <span class="cpStat dim" id="sumberAutoName">belum ada folder</span></div>
-    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih sekali. File di folder ini diambil sesuai nama/inisial slot: MINOR, LPP, HRGBELI, MSTXHG, DISP, MASTERDC, STOR, TRNH">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled>AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber (slot dan backup tidak dihapus)">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
+    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih sekali. File di folder ini diambil sesuai nama/inisial slot: MINOR, LPP, HRGBELI, MSTXHG, DISP, MASTERDC, STOR, TRNH1, TRNH2">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled>AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber (slot dan backup tidak dihapus)">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
     <div class="status" id="sumberAutoStatus" style="margin:6px 0 0;white-space:pre-line">Belum ada folder sumber.</div>
    </div>
    <div id="sumberGrid"></div>
@@ -2965,6 +2966,69 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     <select id="expPrevSel" class="dateSelect" onchange="expRenderPrev()" style="max-width:520px"></select>
     <div class="tablewrap" style="max-height:520px;margin-top:8px"><table><thead id="expPrevHead"></thead><tbody id="expPrevBody"></tbody></table></div>
     <div class="status" id="expPrevInfo"></div>
+   </div>
+  </div>
+ </section>
+
+ <!-- v1.90: ITEM TIDAK BERGERAK — port modul Python item_tidak_bergerak.py
+      (aplikasi lama); sesuai permintaan pemilik, mesin fitur ini MURNI RUST
+      native di host (src/itb.rs, endpoint /api/itb/process) — tanpa mesin JS. -->
+ <section id="itbModule" class="hidden">
+  <div class="card">
+   <h2>&#10052; ITEM TIDAK BERGERAK &mdash; Deteksi Stok Stagnan (Stuck 28/14/7/3 Hari)</h2>
+   <div class="cpPanel">
+    <div class="cpTitle">FILE INPUT</div>
+    <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('itb')" title="ambil TRNH1, TRNH2 &amp; MASTER DC dari slot file SUMBER">&#128229; AMBIL DARI SUMBER</button>
+      <span class="cpStat dim" id="sumberHintItb">TRNH1, TRNH2 &amp; MASTERDC dari slot SUMBER; ketplu dari penyimpanan LINE00</span></div>
+    <div class="cpRow"><label>TRNH1 &mdash; stok H-1 s.d H-6:</label><span class="cpPath" id="itbTrnh1Name">belum dipilih</span>
+      <button class="cpBtn" id="itbTrnh1Btn">Upload</button><input type="file" id="itbTrnh1Input" accept=".csv,.dbf" hidden>
+      <span class="cpStat" id="itbTrnh1Stat"></span></div>
+    <div class="cpRow"><label>TRNH2 &mdash; stok H-7 s.d H-31:</label><span class="cpPath" id="itbTrnh2Name">belum dipilih</span>
+      <button class="cpBtn" id="itbTrnh2Btn">Upload</button><input type="file" id="itbTrnh2Input" accept=".csv,.dbf" hidden>
+      <span class="cpStat" id="itbTrnh2Stat"></span></div>
+    <div class="cpRow"><label>MASTERDC (.DBF/.CSV):</label><span class="cpPath" id="itbMdcName">belum dipilih</span>
+      <button class="cpBtn" id="itbMdcBtn">Upload</button><input type="file" id="itbMdcInput" accept=".dbf,.csv" hidden>
+      <span class="cpStat" id="itbMdcStat"></span></div>
+    <div class="cpRow"><label>ketplu.csv (depo):</label><span class="cpStat" id="itbKetStat">memuat...</span>
+      <span class="cpStat dim">daftar PLU depo dari LINE00 (upload ketplu.csv di layar itu) &mdash; depo = Y bila PLU ada di daftar</span></div>
+   </div>
+   <div class="cpPanel">
+    <div class="cpTitle">CARA KERJA</div>
+    <div class="status" style="margin:0">Stok dibaca mundur dari H-1 (kolom <b>STOCK06</b> di TRNH1): bila stok SAMA berhari-hari, PLU diklasifikasi <b>Stuck 28 / 14 / 7 / 3 Hari</b>; stok H-1 = 0 atau berubah dalam &lt; 3 hari tidak masuk laporan. Laporan utama hanya memuat PLU stuck dengan <b>ptag bukan R</b>; <b>gross = acost &times; stock06</b>. History memuat SEMUA PLU lengkap stok 31 hari. Tanggal proses dibaca dari kolom <b>TGLUPD</b> (H-1 = TGLUPD-1 &rarr; stock06, H-3 = TGLUPD-3 &rarr; stock04); lt diambil dari MASTERDC (fallback LT di TRNH1), depo dari ketplu.</div>
+   </div>
+   <div class="cpPanel">
+    <div class="cpTitle">PROSES</div>
+    <button class="primary cpBigBtn" id="itbBtn" onclick="itbStart()">PROSES ITEM TIDAK BERGERAK</button>
+    <div class="cpProgWrap"><span>Progress:</span><div class="cpProg"><div id="itbBar"></div></div></div>
+    <div class="cpStepLbl" id="itbStep"></div>
+   </div>
+   <div class="cpPanel">
+    <div class="cpTitle">LOG PROSES</div>
+    <div class="cpLogWrap"><div class="cpLog" id="itbLog"></div></div>
+   </div>
+   <div class="cpSummary" id="itbSummary" style="display:none"></div>
+  </div>
+  <div id="itbResults" class="hidden">
+   <div class="card"><h2>Ringkasan ITEM TIDAK BERGERAK</h2><div class="stats">
+    <div class="stat"><strong id="itbS1">0</strong><span>PLU di TRNH</span></div>
+    <div class="stat"><strong class="cyan" id="itbS2">0</strong><span>PLU masuk laporan utama</span></div>
+    <div class="stat"><strong class="red" id="itbS3">0</strong><span>Stuck 28 Hari</span></div>
+    <div class="stat"><strong class="red" id="itbS4">0</strong><span>Stuck 14 Hari</span></div>
+    <div class="stat"><strong class="cyan" id="itbS5">0</strong><span>Stuck 7 Hari</span></div>
+    <div class="stat"><strong class="cyan" id="itbS6">0</strong><span>Stuck 3 Hari</span></div>
+   </div><div class="rules"><span class="pill" id="itbPillInfo">-</span></div></div>
+   <div class="card"><h2>Hasil &mdash; unduh CSV</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">
+      <button class="cpBtn" onclick="itbDownloadCsv('main')" title="12 kolom: prdcd,desc,frac,acost,ptag,stock06,stock04,gross,kriteria,jtd,lt,depo">&#11015; Item Tidak Bergerak.csv (laporan utama)</button>
+      <button class="cpBtn" onclick="itbDownloadCsv('history')" title="41 kolom: semua PLU + stok 31 hari lengkap">&#11015; history_stock.csv (semua PLU)</button>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="secondary" onclick="itbSaveFolder()" title="Tulis ulang kedua laporan ke FOLDER DATA\ITEM TIDAK BERGERAK\*.csv">SIMPAN HASIL KE FOLDER DATA</button>
+    </div>
+   </div>
+   <div class="card"><h2>Preview Laporan Utama</h2>
+    <div class="tablewrap" style="max-height:520px;margin-top:8px"><table style="min-width:1050px"><thead id="itbPrevHead"></thead><tbody id="itbPrevBody"></tbody></table></div>
+    <div class="status" id="itbPrevInfo"></div>
    </div>
   </div>
  </section>
@@ -4039,7 +4103,7 @@ async function autoLoadLatest(){
   }catch(e){console.warn("Muat otomatis "+m+" dilewati:",e);}
  }
 }
-function switchTab(tab){["sumber","salin","schedule","pbro","monitoring","cline00","pfrac","pkdsb","pminor","dpddup","kkso","expdate"].forEach(t=>{const m=$(t+"Module");if(m)m.classList.toggle("hidden",t!==tab);const tb=$("tab"+t.charAt(0).toUpperCase()+t.slice(1));if(tb)tb.classList.toggle("active",t===tab);});}
+function switchTab(tab){["sumber","salin","schedule","pbro","monitoring","cline00","pfrac","pkdsb","pminor","dpddup","kkso","expdate","itb"].forEach(t=>{const m=$(t+"Module");if(m)m.classList.toggle("hidden",t!==tab);const tb=$("tab"+t.charAt(0).toUpperCase()+t.slice(1));if(tb)tb.classList.toggle("active",t===tab);});}
 ["planFile","scheduleFile","pbroFile"].forEach(id=>$(id).addEventListener("change",()=>{const f=$(id).files[0];const name=id==="planFile"?"planName":id==="scheduleFile"?"scheduleName":"pbroName";$(name).textContent=f?f.name:"Belum dipilih";if(id!=="pbroFile")$("processScheduleBtn").disabled=!($("planFile").files[0]&&$("scheduleFile").files[0]);else $("processPbroBtn").disabled=!f;}));
 ["monitorCsvFile","monitorXlsxFile"].forEach(id=>$(id).addEventListener("change",()=>{$(id==="monitorCsvFile"?"monitorCsvName":"monitorXlsxName").textContent=($(id).files[0]||{}).name||"Belum dipilih";$("processMonitoringBtn").disabled=!($("monitorCsvFile").files.length&&$("monitorXlsxFile").files.length);}));
 /* PLANOGRAM: input file listener */
@@ -9349,6 +9413,203 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   try { $("expTgl").value = todayStr(); } catch (e) {}
 })();
 </script>
+<script id="npbItbModule">
+/* ==================== NPB NYELL v1.90 — FITUR ITEM TIDAK BERGERAK ====================
+   Deteksi stok stagnan: Stuck 28/14/7/3 Hari (run stok sama mundur dari H-1).
+   Input: TRNH1 (STOCK01-06 = H-6..H-1), TRNH2 (STOCK07-31 = H-31..H-7),
+   MASTERDC .DBF/.CSV (desc=DESC2/frac/acost/ptag/jtd/lt — lt masterdc MENANG,
+   fallback LT TRNH1 bila kosong), ketplu (depo Y/N — file ketplu.csv LINE00,
+   tersimpan permanen, api.ketplu / api.ketpluText). TGLUPD di TRNH1 ->
+   tanggal proses; H-1 = TGLUPD-1 (kolom STOCK06), H-3 = TGLUPD-3 (STOCK04).
+   Port modul Python item_tidak_bergerak.py (aplikasi lama). SESUAI PERMINTAAN
+   PEMILIK ("memakai bahasa program rust") mesin fitur ini MURNI RUST native
+   di host (src/itb.rs, endpoint /api/itb/process) — tidak ada mesin JS;
+   di browser biasa (tanpa host) fitur menjelaskan bahwa aplikasi diperlukan.
+   Keluaran: utama 12 kolom (prdcd,desc,frac,acost,ptag,stock06,stock04,gross,
+   kriteria,jtd,lt,depo — hanya kriteria terisi & ptag != R; gross = acost *
+   stock06) + history 41 kolom (SEMUA PLU, stock01-31 lengkap). Kedua file
+   ditulis ke FOLDER DATA\ITEM TIDAK BERGERAK\ bila folder data aktif.
+   ============================================================================================== */
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var CP = (typeof window.CP === "object" && window.CP) ? window.CP : null;
+  var UP = {};          /* kunci -> File (pilihan sesi ini) */
+  var lastOut = null, running = false;
+
+  function esc(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function J() { var p = []; for (var i = 0; i < arguments.length; i++) { var s = String(arguments[i]); if (s) p.push(s.replace(/[\\/]+$/, "")); } return p.join("\\"); }
+  function log(msg) {
+    var el = $("itbLog"); if (!el) return;
+    var d = new Date(), div = document.createElement("div");
+    div.textContent = "[" + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()) + "] " + msg;
+    el.appendChild(div); el.scrollTop = el.scrollHeight;
+  }
+  function prog(pct, label) { $("itbBar").style.width = pct + "%"; $("itbStep").textContent = pct + "% - " + label; }
+  function setTxt(id, v) { var el = $(id); if (el) el.textContent = v; }
+  function modal(title, html) {
+    if (CP && CP.showModal) CP.showModal(title, html, [{ label: "OK", value: true, cls: "primary" }]);
+    else { try { alert(String(html).replace(/<br\s*\/?>/g, "\n").replace(/&[a-z]+;/g, " ")); } catch (e) {} }
+  }
+  function download(name, data) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([data], { type: "text/csv;charset=utf-8" })); a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  }
+  function decodeBuf(buf) {
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+    catch (e) { return new TextDecoder("windows-1252").decode(buf); }
+  }
+  function readBuf(f) {
+    if (f.arrayBuffer) return f.arrayBuffer();
+    return new Promise(function (res, rej) {
+      var fr = new FileReader();
+      fr.onload = function () { res(fr.result); };
+      fr.onerror = function () { rej(new Error("Gagal membaca file " + f.name)); };
+      fr.readAsArrayBuffer(f);
+    });
+  }
+  function hostB64(buf) {
+    var u8 = new Uint8Array(buf), s = "", CH = 0x8000;
+    for (var i = 0; i < u8.length; i += CH) s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+    return btoa(s);
+  }
+
+  /* ---------- upload TRNH1 / TRNH2 / MASTERDC ---------- */
+  function bind(k) {
+    var btn = $("itb" + k + "Btn"), inp = $("itb" + k + "Input"), nm = $("itb" + k + "Name"), st = $("itb" + k + "Stat");
+    if (!btn || !inp) return;
+    btn.addEventListener("click", function () { inp.click(); });
+    inp.addEventListener("change", function () {
+      var f = inp.files && inp.files[0]; if (!f) return;
+      UP[k] = f; nm.textContent = f.name; st.textContent = (f.size / 1024).toFixed(0) + " KB";
+    });
+  }
+  ["Trnh1", "Trnh2", "Mdc"].forEach(bind);
+
+  /* ---------- ketplu: penyimpanan permanen LINE00 (data\ketplu.csv) ---------- */
+  function ketCount() { var n = 0; try { if (CP && CP.ketplu) for (var k in CP.ketplu) n++; } catch (e) {} return n; }
+  function ketRefresh() {
+    setTxt("itbKetStat", ketCount() ? (ketCount() + " PLU depo tersimpan") : "belum ada PLU depo (depo semua N)");
+  }
+  ketRefresh();
+
+  /* ---------- proses: mesin native Rust /api/itb/process ---------- */
+  async function srcTab(k) {
+    var f = UP[k];
+    if (!f) return null;
+    var buf = await readBuf(f);
+    if (/\.dbf$/i.test(f.name || "")) return { kind: "dbf", b64: hostB64(buf) };
+    return { kind: "csv", text: decodeBuf(buf) };
+  }
+  window.itbStart = async function () {
+    if (running) return;
+    var q = null;
+    try { q = new URLSearchParams(location.search).get("npb"); } catch (e) {}
+    if (!q) {
+      modal("Perlu aplikasi (host)",
+        "Fitur ITEM TIDAK BERGERAK memakai mesin native <b>Rust</b> di dalam aplikasi (Bli.exe / NPB NYELL.exe) sesuai permintaan pemilik fitur &mdash; tidak ada mesin JavaScript-nya.<br><br>Buka halaman ini lewat aplikasinya; di browser biasa fitur ini tidak tersedia.");
+      return;
+    }
+    if (!UP.Trnh1 && !UP.Trnh2) {
+      modal("File TRNH belum ada",
+        "Upload minimal SATU file TRNH (boleh keduanya):<br><br>&bull; <b>TRNH1</b> &mdash; stok H-1 s.d H-6 (kolom STOCK01-06)<br>&bull; <b>TRNH2</b> &mdash; stok H-7 s.d H-31 (kolom STOCK07-31)<br><br>File TRNH lengkap 31 hari juga bisa dipakai sendirian. Keduanya bisa diambil dari slot SUMBER DATA (tombol AMBIL DARI SUMBER).");
+      return;
+    }
+    running = true; $("itbBtn").disabled = true;
+    $("itbResults").classList.add("hidden"); $("itbLog").innerHTML = ""; $("itbBar").style.width = "0%"; $("itbStep").textContent = "";
+    log("ITEM TIDAK BERGERAK mulai — mesin native Rust (host).");
+    var t0 = Date.now();
+    try {
+      var body = {
+        trnh1: await srcTab("Trnh1"),
+        trnh2: await srcTab("Trnh2"),
+        masterdc: await srcTab("Mdc"),
+        ketplu: (CP && CP.ketpluText) ? CP.ketpluText() : null
+      };
+      var pp = q.split(":"), BASE = "http://127.0.0.1:" + pp[0], TOKEN = pp[1];
+      var r = await fetch(BASE + "/api/itb/process", { method: "POST", headers: { "X-NPB-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      var j = null;
+      try { j = await r.json(); } catch (eJson) {}
+      var lines = (j && j.log) ? j.log : [];
+      for (var i = 0; i < lines.length; i++) {
+        var lineS = String(lines[i]);
+        log(lineS);
+        var mSt = /^\[Step (\d+)\/6\]/.exec(lineS);
+        if (mSt) prog(Math.floor(parseInt(mSt[1], 10) / 6 * 100), lineS.replace(/^\[Step \d+\/6\] /, ""));
+      }
+      if (!r.ok) throw new Error((j && j.error) ? j.error : ("HTTP " + r.status));
+      prog(100, "selesai");
+      lastOut = j.result;
+      renderResults(lastOut);
+      $("itbResults").classList.remove("hidden");
+      var s = lastOut.stats, el = $("itbSummary"), ls = [];
+      ls.push("<b>ITEM TIDAK BERGERAK selesai dalam " + ((Date.now() - t0) / 1000).toFixed(1) + " detik.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R).");
+      if (lastOut.infoTgl) ls.push("Tanggal proses (TGLUPD) " + esc(lastOut.infoTgl.tglProses) + " &rarr; H-1 (stock06) = " + esc(lastOut.infoTgl.h1) + ", H-3 (stock04) = " + esc(lastOut.infoTgl.h3) + ".");
+      el.style.display = "block"; el.innerHTML = ls.map(function (l) { return "<div>" + l + "</div>"; }).join("");
+      try { await writeHasil(); } catch (eF) { log("Catatan: laporan tidak ditulis ke folder — " + (eF.message || eF) + ". Gunakan SIMPAN HASIL KE FOLDER DATA / unduh CSV."); }
+    } catch (e) {
+      log("\u2717 GAGAL: " + (e.message || e));
+      modal("ITEM TIDAK BERGERAK berhenti", esc(e.message || e));
+    } finally { running = false; $("itbBtn").disabled = false; }
+  };
+
+  /* ---------- hasil: statistik, unduh, preview, simpan folder ---------- */
+  function parsePrev(csv, max) {
+    var rows = (CP && CP.parseCsv) ? CP.parseCsv(String(csv || ""), ",") : String(csv || "").split(/\r?\n/);
+    if (!rows || !rows.length) return null;
+    return { head: rows[0], body: rows.slice(1, 1 + (max || 200)), count: rows.length - 1 };
+  }
+  window.itbDownloadCsv = function (which) {
+    if (!lastOut) return;
+    if (which === "history") download("history_stock.csv", "\uFEFF" + lastOut.historyCsv);
+    else download("Item Tidak Bergerak.csv", "\uFEFF" + lastOut.mainCsv);
+  };
+  function itbDir() {
+    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "ITEM TIDAK BERGERAK"); } catch (e) {}
+    return null;
+  }
+  async function writeHasil() {
+    var ed = itbDir();
+    if (!CP || !CP.saveOutputs || !ed) { log("Folder data tidak aktif — laporan hanya bisa diunduh (CSV)."); return false; }
+    var files = [
+      { name: "Item Tidak Bergerak.csv", path: J(ed, "Item Tidak Bergerak.csv"), data: lastOut.mainCsv },
+      { name: "history_stock.csv", path: J(ed, "history_stock.csv"), data: lastOut.historyCsv }
+    ];
+    var r = await CP.saveOutputs(files, log);
+    log("\u2713 " + r.written.length + " laporan tersimpan ke " + ed);
+    return true;
+  }
+  window.itbSaveFolder = async function () {
+    if (!lastOut) return;
+    try { await writeHasil(); } catch (e) { log("\u2717 Gagal simpan ke folder: " + (e.message || e)); modal("Gagal simpan ke folder", esc(e.message || e)); }
+  };
+  function renderResults(out) {
+    var ns = out.nStuck || {};
+    setTxt("itbS1", out.stats.pluTotal);
+    setTxt("itbS2", out.stats.pluStuck);
+    setTxt("itbS3", ns["Stuck 28 Hari"] || 0);
+    setTxt("itbS4", ns["Stuck 14 Hari"] || 0);
+    setTxt("itbS5", ns["Stuck 7 Hari"] || 0);
+    setTxt("itbS6", ns["Stuck 3 Hari"] || 0);
+    var it = out.infoTgl;
+    setTxt("itbPillInfo", it ? ("Tanggal proses " + it.tglProses + " · H-1 = " + it.h1 + " (stock06) · H-3 = " + it.h3 + " (stock04)") : "TGLUPD tidak ada — mapping kolom tetap (stock06 = H-1, stock04 = H-3)");
+    var p = parsePrev(out.mainCsv, 200), head = $("itbPrevHead"), body = $("itbPrevBody");
+    if (head) head.innerHTML = "";
+    if (body) body.innerHTML = "";
+    if (p) {
+      var h = "<tr>" + p.head.map(function (x) { return "<th>" + esc(x) + "</th>"; }).join("") + "</tr>", b = "";
+      for (var i = 0; i < p.body.length; i++) b += "<tr>" + p.body[i].map(function (v) { return "<td>" + esc(v) + "</td>"; }).join("") + "</tr>";
+      if (head) head.innerHTML = h;
+      if (body) body.innerHTML = b;
+      var hh = parsePrev(out.historyCsv, 0), nh = hh ? hh.count : 0;
+      setTxt("itbPrevInfo", "Menampilkan " + p.body.length + " dari " + p.count + " baris laporan utama (12 kolom). History: " + nh + " PLU (41 kolom) — unduh CSV untuk isi penuh.");
+    }
+  }
+})();
+</script>
 <script id="npbMenuNav">
 /* ==================== NPB NYELL v1.7 — MENU UTAMA SATU-SATUNYA PINTU FITUR ====================
    Layar utama = panel FOLDER DATA + menu fitur (satu-satunya daftar fitur).
@@ -9364,7 +9625,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   window.__NPB_MENU__ = true;
   var TABS = ["sumber", "salin", "schedule", "pbro", "monitoring", "cline00", "pfrac", "pkdsb", "pminor", "dpddup", "kkso", "expdate"]; /* v1.43: + sumber */
   var NAMA = { sumber: "SUMBER DATA", salin: "SALIN FILE", schedule: "JADWAL", pbro: "PBRO", monitoring: "MONITORING", cline00: "LINE00",
-               pfrac: "FRAC", pkdsb: "KDSB", pminor: "MINOR", dpddup: "ID DPD DOUBLE", kkso: "KKSO", expdate: "EXPDATE" };
+               pfrac: "FRAC", pkdsb: "KDSB", pminor: "MINOR", dpddup: "ID DPD DOUBLE", kkso: "KKSO", expdate: "EXPDATE", itb: "ITEM TIDAK BERGERAK" };
   function $(id) { return document.getElementById(id); }
   function npbFolderLabel() {
     try { if (typeof dataFolderHandle !== "undefined" && dataFolderHandle && dataFolderHandle.name) return dataFolderHandle.name + (dataFolderHandle.fallback ? " (BACA SAJA)" : ""); } catch (e) {}
@@ -9463,20 +9724,22 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   window.__NPB_SUMBER__ = true;
   var $ = function (id) { return document.getElementById(id); };
 
-  /* ---------- definisi 8 slot file (REVISI v1.44: SLOT HANYA FILE) ---------- */
+  /* ---------- definisi slot file (REVISI v1.44: SLOT HANYA FILE; v1.90: 9 slot — TRNH1 + TRNH2) ---------- */
   var SLOTS = [
     { key: "minor",   no: 1, label: "MINOR",     folder: "MINOR",    hint: "Minor.csv",                         accept: ".csv",      use: ["LINE00", "FRAC", "KKSO"], targets: [{ tab: "cline00", input: "cp00MinorInput" }, { tab: "pfrac", input: "cpFrMinorInput" }, { tab: "kkso", input: "kksoMinInput" }] },
     { key: "lpp",     no: 2, label: "LPP",       folder: "LPP",      hint: "Lpp.csv",                           accept: ".csv",      use: ["LINE00", "KKSO", "EXPDATE"], targets: [{ tab: "cline00", input: "cp00LppInput" }, { tab: "kkso", input: "kksoLppInput" }, { tab: "expdate", input: "expLppInput" }] },
     { key: "hrgbeli", no: 3, label: "HRGBELI",   folder: "HRGBELI",  hint: "hrgbeli.csv",                       accept: ".csv",      use: ["LINE00"],                 targets: [{ tab: "cline00", input: "cp00HrgbeliInput" }] },
     { key: "mstxhg",  no: 4, label: "MSTXHG",    folder: "MSTXHG",   hint: "MSTXHG{bln}*.CSV (boleh > 1 file)", accept: ".csv", multi: true, use: ["KKSO"],     targets: [{ tab: "kkso", input: "kksoMstxInput" }] },
     { key: "disp",    no: 5, label: "DISP",      folder: "DISP",     hint: "DISP.csv (display)",                accept: ".csv",      use: ["KKSO", "EXPDATE"],         targets: [{ tab: "kkso", input: "kksoDispInput" }, { tab: "expdate", input: "expDispInput" }] },
-    { key: "mdc",     no: 6, label: "MASTER DC", folder: "MASTERDC", hint: "MASTERDC (.DBF/.CSV)",              accept: ".dbf,.csv", use: ["KKSO", "EXPDATE"],         targets: [{ tab: "kkso", input: "kksoMdcInput" }, { tab: "expdate", input: "expMdcInput" }] },
+    { key: "mdc",     no: 6, label: "MASTER DC", folder: "MASTERDC", hint: "MASTERDC (.DBF/.CSV)",              accept: ".dbf,.csv", use: ["KKSO", "EXPDATE", "ITEM TIDAK BERGERAK"], targets: [{ tab: "kkso", input: "kksoMdcInput" }, { tab: "expdate", input: "expMdcInput" }, { tab: "itb", input: "itbMdcInput" }] },
     { key: "stor",    no: 7, label: "STOR",      folder: "STOR",     hint: "STOR (.DBF/.CSV) — dipakai KKSO & EXPDATE", accept: ".dbf,.csv", use: ["KKSO", "EXPDATE"], targets: [{ tab: "kkso", input: "kksoStorInput" }, { tab: "expdate", input: "expStoInput" }] },
-    { key: "trnh",    no: 8, label: "TRNH",      folder: "TRNH",     hint: "TRNH (.DBF/.CSV)",                  accept: ".dbf,.csv", use: [],                         targets: [] }
+    { key: "trnh",    no: 8, label: "TRNH1",     folder: "TRNH1",    hint: "trnh1.csv — stok H-1 s.d H-6 (file TRNH lengkap juga bisa)", accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh1Input" }], alt: "TRNH" },
+    /* v1.90: slot TRNH2 — pasangan TRNH1 untuk fitur ITEM TIDAK BERGERAK */
+    { key: "trnh2",   no: 9, label: "TRNH2",     folder: "TRNH2",    hint: "trnh2.csv — stok H-7 s.d H-31",      accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh2Input" }] }
   ];
   var BY_KEY = {}; SLOTS.forEach(function (s) { BY_KEY[s.key] = s; });
-  var FEAT_TITLE = { cline00: "LINE00", pfrac: "FRAC", kkso: "KKSO", expdate: "EXPDATE" };
-  var HINT = { cline00: "sumberHintCline00", pfrac: "sumberHintPfrac", kkso: "sumberHintKkso", expdate: "sumberHintExp" };
+  var FEAT_TITLE = { cline00: "LINE00", pfrac: "FRAC", kkso: "KKSO", expdate: "EXPDATE", itb: "ITEM TIDAK BERGERAK" };
+  var HINT = { cline00: "sumberHintCline00", pfrac: "sumberHintPfrac", kkso: "sumberHintKkso", expdate: "sumberHintExp", itb: "sumberHintItb" };
 
   /* ---------- migrasi slot lama v1.43 -> slot file baru ---------- */
   var OLD_KEYS = ["sPlan", "sJadwal", "sPbro", "sCanvas", "sPemband", "sPlano", "s00Minor", "s00Lpp", "s00Hrg", "s00Plu", "s00Ket", "sFrMinor", "sKkMstx", "sKkLpp", "sKkDisp", "sKkMdc", "sKkMin", "sKkVir", "sKkStor", "sKkItm"];
@@ -9850,7 +10113,11 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   /* ==================== v1.45: DATA SERVER — salin HRGBELI, TRNH (sesuai tanggal) & MASTER DC dari folder server ==================== */
   var SRV_TYPES = [
     { type: "hrgbeli", slot: "hrgbeli", label: "HRGBELI",   pre: "HRGBELI" },
-    { type: "trnh",    slot: "trnh",    label: "TRNH",      pre: "TRNH" },
+    /* v1.90: TRNH1 (slot lama "trnh") + TRNH2 — file tanggal (TRNH20261115.DBF)
+       TIDAK boleh tertangkap prefix TRNH2 (lihat srvClassify). */
+    { type: "trnh1",   slot: "trnh",    label: "TRNH1",     pre: "TRNH1" },
+    { type: "trnh2",   slot: "trnh2",   label: "TRNH2",     pre: "TRNH2" },
+    { type: "trnh",    slot: "trnh",    label: "TRNH1",     pre: "TRNH" },
     { type: "mdc",     slot: "mdc",     label: "MASTER DC", pre: "MASTERDC" }
   ];
   var SRV_EXTS = [".csv", ".dbf", ".txt"];
@@ -9873,7 +10140,22 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     if (nn.indexOf("~$") === 0 || nm.indexOf(".") === 0) return null; /* file sementara/tersembunyi dilewati */
     var ex = srvExt(nm);
     if (ex && SRV_EXTS.indexOf(ex) < 0) return null;
-    for (var i = 0; i < SRV_TYPES.length; i++) if (nn.indexOf(SRV_TYPES[i].pre) === 0) return SRV_TYPES[i].type;
+    /* v1.90: keluarga TRNH dikenali lebih dulu supaya file bernama TANGGAL
+       (TRNH20261115.DBF / TRNH261112.CSV — 8/6 digit) tetap TRNH PENUH,
+       bukan tertangkap awalan "TRNH2"; TRNH1/TRNH2 = file stok terpisah. */
+    if (nn.indexOf("TRNH") === 0) {
+      var sisa = nn.slice(4);
+      var d8 = sisa.substr(0, 8), d6 = sisa.substr(0, 6);
+      if (/^\d{8}$/.test(d8) || /^\d{6}$/.test(d6)) return "trnh";
+      if (sisa.charAt(0) === "1") return "trnh1";
+      if (sisa.charAt(0) === "2") return "trnh2";
+      return "trnh";
+    }
+    for (var i = 0; i < SRV_TYPES.length; i++) {
+      var t = SRV_TYPES[i];
+      if (t.pre === "TRNH1" || t.pre === "TRNH2" || t.pre === "TRNH") continue; /* ditangani di atas */
+      if (nn.indexOf(t.pre) === 0) return t.type;
+    }
     return null;
   }
   function srvDateHits(name, mtime, ymd) {
@@ -10493,10 +10775,10 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     if (!grid) return;
     var total = 0;
     var rows = SLOTS.map(function (s) { var rec = mem[s.key]; if (rec) total++; return slotRow(s, rec); }).join("");
-    grid.innerHTML = '<div class="cpPanel"><div class="cpTitle">SLOT FILE <span class="cpStat dim">(' + total + "/8 terisi)</span></div>" + rows + "</div>";
+    grid.innerHTML = '<div class="cpPanel"><div class="cpTitle">SLOT FILE <span class="cpStat dim">(' + total + "/9 terisi)</span></div>" + rows + "</div>";
     var root = folderRoot();
     var info = $("sumberInfo");
-    if (info) info.textContent = "SUMBER: " + total + "/8 slot terisi · " +
+    if (info) info.textContent = "SUMBER: " + total + "/9 slot terisi · " +
       (root ? ("folder data: " + (root.name || "?") + " — backup aktif (BACKUP\\<nama file>\\<tanggal>)") : "folder data belum dipilih — file permanen di penyimpanan aplikasi, backup folder jalan otomatis saat folder data aktif");
     var logs = await slogAll();
     var tb = $("sumberLogBody");
@@ -10571,13 +10853,34 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     var nn = nm.toUpperCase().replace(/[\s_\-]+/g, "");
     var best = null, bestLen = -1;
     for (var i = 0; i < SLOTS.length; i++) {
-      var s = SLOTS[i], pre = s.folder;
+      var s = SLOTS[i];
       if (String(s.accept || "").split(",").indexOf(ext) < 0) continue;
-      var at = nn.indexOf(pre);                     /* nama slot muncul di mana pun: awalan (perilaku lama) atau di tengah */
-      if (at < 0) continue;
-      var nx = nn.charAt(at + pre.length);           /* huruf setelah nama slot tidak boleh huruf (STORE bukan STOR) */
-      if (nx >= "A" && nx <= "Z") continue;
-      if (pre.length > bestLen) { bestLen = pre.length; best = s.key; }
+      /* v1.90: kandidat awalan = nama folder slot + AWALAN ALTERNATIF (s.alt —
+         slot TRNH1 juga cocok untuk file TRNH generik/bernama tanggal:
+         "TRNH.CSV", "TRNH 20261115.DBF" -> slot TRNH1 sbg file penuh). */
+      var pres = [s.folder];
+      if (s.alt && pres.indexOf(s.alt) < 0) pres.push(s.alt);
+      for (var k = 0; k < pres.length; k++) {
+        var pre = pres[k];
+        var at = nn.indexOf(pre);               /* nama slot muncul di mana pun: awalan (perilaku lama) atau di tengah */
+        if (at < 0) continue;
+        var nx = nn.charAt(at + pre.length);     /* huruf setelah nama slot tidak boleh huruf (STORE bukan STOR) */
+        if (nx >= "A" && nx <= "Z") continue;
+        /* v1.90: "TRNH1"/"TRNH2" TIDAK boleh menangkap file TRNH bernama
+           TANGGAL ("TRNH20261115.DBF", "TRNH261112.CSV" — 8/6 digit setelah
+           "TRNH"); file tanggal itu cocok lewat awalan alternatif "TRNH"
+           (slot TRNH1 sbg file penuh). "TRNH2 2612.CSV" (bukan tanggal)
+           tetap benar masuk slot TRNH2. */
+        if (pre === "TRNH1" || pre === "TRNH2") {
+          var tAt = nn.indexOf("TRNH");
+          if (tAt >= 0) {
+            var sisaT = nn.slice(tAt + 4);
+            var d8T = sisaT.substr(0, 8), d6T = sisaT.substr(0, 6);
+            if (/^\d{8}$/.test(d8T) || /^\d{6}$/.test(d6T)) continue;
+          }
+        }
+        if (pre.length > bestLen) { bestLen = pre.length; best = s.key; }
+      }
     }
     return best;
   }
