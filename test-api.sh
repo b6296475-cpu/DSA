@@ -219,6 +219,72 @@ python3 -c "import json; d=json.load(open('$TESTDIR/conv.json')); d['tanggal']='
 C=$(jcode convert/line00 "$(cat "$TESTDIR/conv-tgl.json")")
 [ "$C" = "400" ] && ok "tanggal tidak valid -> 400" || bad "tanggal tidak valid = $C"
 
+echo "== 20. kkso/process (mesin native v1.78) =="
+# payload dari golden-vector (mesin JS asli) — konsistensi endpoint vs golden
+python3 - "$TESTDIR/kkso.json" <<'PYEOF'
+import json, sys
+sc = [s for s in json.load(open("tests/fixtures/golden-kkso.json")) if s["name"] == "normal-lengkap"][0]
+json.dump(sc["inp"], open(sys.argv[1], "w"))
+PYEOF
+C=$(curl -s -o "$TESTDIR/kkso-resp.json" -w '%{http_code}' -X POST "$BASE/api/kkso/process" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" --data-binary @"$TESTDIR/kkso.json")
+[ "$C" = "200" ] && ok "kkso status 200" || bad "kkso status = $C"
+rg -q '"dateKey":"51113"' "$TESTDIR/kkso-resp.json" && ok "kkso dateKey 51113" || bad "kkso dateKey"
+rg -q '"LINE00"' "$TESTDIR/kkso-resp.json" && rg -q '"LINEVIRTUAL"' "$TESTDIR/kkso-resp.json" && rg -q '"RESUME_VIR"' "$TESTDIR/kkso-resp.json" && ok "kkso 3 laporan ada" || bad "kkso laporan"
+rg -q 'SELESAI: 3 laporan dihasilkan' "$TESTDIR/kkso-resp.json" && ok "kkso log SELESAI" || bad "kkso log"
+rg -q '"nklPlu":3' "$TESTDIR/kkso-resp.json" && ok "kkso stats nklPlu = 3" || bad "kkso stats"
+# MASTERDC DBF lewat base64 — skenario golden kedua
+python3 - "$TESTDIR/kkso-dbf.json" <<'PYEOF'
+import json, sys
+sc = [s for s in json.load(open("tests/fixtures/golden-kkso.json")) if s["name"] == "masterdc-dbf"][0]
+json.dump(sc["inp"], open(sys.argv[1], "w"))
+PYEOF
+C=$(curl -s -o "$TESTDIR/kkso-dbf-resp.json" -w '%{http_code}' -X POST "$BASE/api/kkso/process" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" --data-binary @"$TESTDIR/kkso-dbf.json")
+[ "$C" = "200" ] && ok "kkso masterdc DBF -> 200" || bad "kkso dbf = $C"
+rg -q '"masterdcRows":9' "$TESTDIR/kkso-dbf-resp.json" && ok "kkso DBF terbaca (9 baris)" || bad "kkso dbf rows"
+# tanggal tidak valid -> 400 dengan pesan persis mesin JS
+python3 -c "import json; d=json.load(open('$TESTDIR/kkso.json')); d['tanggal']='13/13/2025'; json.dump(d, open('$TESTDIR/kkso-err.json','w'))"
+C=$(jcode kkso/process "$(cat "$TESTDIR/kkso-err.json")")
+[ "$C" = "400" ] && ok "kkso tanggal invalid -> 400" || bad "kkso tgl invalid = $C"
+# mstx bulan beda -> 400 pesan HARAP UPDATE (persis kkso.prg)
+python3 -c "import json; d=json.load(open('$TESTDIR/kkso.json')); d['mstx']=[{'name':'MSTXHG12AA.CSV','text':d['mstx'][0]['text'],'lastModified':None}]; json.dump(d, open('$TESTDIR/kkso-err2.json','w'))"
+C=$(jcode kkso/process "$(cat "$TESTDIR/kkso-err2.json")")
+[ "$C" = "400" ] && ok "kkso bulan mstx beda -> 400" || bad "kkso mstx = $C"
+jpost kkso/process "$(cat "$TESTDIR/kkso-err2.json")" | rg -q 'HARAP UPDATE MSTXHG.CSV SESUAI TGL' && ok "pesan HARAP UPDATE persis" || bad "pesan mstx"
+
+echo "== 21. dpddup/process (mesin native v1.78) =="
+python3 - "$TESTDIR/dd.json" <<'PYEOF'
+import json, sys
+sc = [s for s in json.load(open("tests/fixtures/golden-dpddup.json")) if s["name"] == "normal-lengkap"][0]
+json.dump({"name": sc["fileName"], "text": sc["text"]}, open(sys.argv[1], "w"))
+PYEOF
+C=$(curl -s -o "$TESTDIR/dd-resp.json" -w '%{http_code}' -X POST "$BASE/api/dpddup/process" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" --data-binary @"$TESTDIR/dd.json")
+[ "$C" = "200" ] && ok "dpddup status 200" || bad "dpddup status = $C"
+rg -q '"dupIds":3' "$TESTDIR/dd-resp.json" && rg -q '"skip00":1' "$TESTDIR/dd-resp.json" && ok "dpddup stats double (3 ID) & skip00" || bad "dpddup stats"
+rg -q '"TUKAR"' "$TESTDIR/dd-resp.json" && rg -q '"PUTAR"' "$TESTDIR/dd-resp.json" && rg -q '"PERIKSA"' "$TESTDIR/dd-resp.json" && ok "dpddup saran roling lengkap" || bad "dpddup roling"
+rg -q '"GESER ID"' "$TESTDIR/dd-resp.json" && ok "dpddup status GESER ID" || bad "dpddup geser"
+# kolom wajib hilang -> 400
+python3 -c "import json; json.dump({'name':'x.csv','text':'LINE,RAK,PLU\n01,1,100\n'}, open('$TESTDIR/dd-err.json','w'))"
+C=$(jcode dpddup/process "$(cat "$TESTDIR/dd-err.json")")
+[ "$C" = "400" ] && ok "dpddup tanpa ID_DPD -> 400" || bad "dpddup kolom = $C"
+jpost dpddup/process "$(cat "$TESTDIR/dd-err.json")" | rg -q 'Kolom wajib tidak ditemukan' && ok "pesan kolom wajib persis" || bad "pesan kolom"
+
+echo "== 22. expdate/process (mesin native v1.78) =="
+python3 - "$TESTDIR/exp.json" <<'PYEOF'
+import json, sys
+sc = [s for s in json.load(open("tests/fixtures/golden-expdate.json")) if s["name"] == "normal-lengkap"][0]
+json.dump(sc["inp"], open(sys.argv[1], "w"))
+PYEOF
+C=$(curl -s -o "$TESTDIR/exp-resp.json" -w '%{http_code}' -X POST "$BASE/api/expdate/process" -H "X-NPB-Token: $TOKEN" -H "Content-Type: application/json" --data-binary @"$TESTDIR/exp.json")
+[ "$C" = "200" ] && ok "expdate status 200" || bad "expdate status = $C"
+rg -q '"EXPSTORAGE"' "$TESTDIR/exp-resp.json" && rg -q '"FOKUS_TDKFIFO"' "$TESTDIR/exp-resp.json" && ok "expdate 8 laporan (spot)" || bad "expdate laporan"
+rg -q '"st":7' "$TESTDIR/exp-resp.json" && ok "expdate stats st = 7" || bad "expdate stats"
+rg -q '"tdkFifo":3' "$TESTDIR/exp-resp.json" && ok "expdate tdkFifo = 3" || bad "expdate fifo"
+# tanggal kalender tidak valid -> 400 pesan persis
+python3 -c "import json; d=json.load(open('$TESTDIR/exp.json')); d['tanggal']='31/02/2025'; json.dump(d, open('$TESTDIR/exp-err.json','w'))"
+C=$(jcode expdate/process "$(cat "$TESTDIR/exp-err.json")")
+[ "$C" = "400" ] && ok "expdate tanggal invalid -> 400" || bad "expdate tgl = $C"
+jpost expdate/process "$(cat "$TESTDIR/exp-err.json")" | rg -q 'Tanggal acuan harus DD/MM/YYYY yang valid' && ok "pesan tanggal acuan persis" || bad "pesan tgl"
+
 echo
 echo "HASIL: $PASS lulus, $FAIL gagal"
 kill $SRV 2>/dev/null
