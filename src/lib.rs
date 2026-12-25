@@ -6,6 +6,7 @@
 // berikut lewat crate `bli`.
 
 pub mod api;
+pub mod cache;
 pub mod deteksi;
 pub mod itb;
 pub mod jsutil;

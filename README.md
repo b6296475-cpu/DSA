@@ -99,6 +99,18 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
+### v1.93 — TRNH HARIAN vs TRNH BULANAN + HAPUS CACHE (admin) + tukar posisi G034/NPB NYELL
+
+Tiga permintaan pemilik diterapkan sekaligus (semua diuji dulu — 101 uji unit + seluruh uji integrasi termasuk uji alur HAPUS CACHE baru lulus tanpa galat sebelum di-push):
+
+- **"Trnh yang bulanan tidak mengambil file dari sumber… yang harian ambil saja ke sumber data setiap hari"** — kini ada keterangan jelas **TRNH HARIAN (TRNH1)** dan **TRNH BULANAN (TRNH2)** di layar ITEM TIDAK BERGERAK:
+  - **TRNH HARIAN (TRNH1)** — stok H-1 s.d H-6 — tetap **diambil otomatis dari folder SUMBER setiap hari** (perilaku lama, termasuk file TRNH bernama tanggal seperti `TRNH20261115.DBF` sebagai file penuh).
+  - **TRNH BULANAN (TRNH2)** — stok H-7 s.d H-31 — **TIDAK PERNAH diambil otomatis dari sumber**: file bernama TRNH2 di folder sumber **diabaikan** (`autoMatch`), tombol **AMBIL DARI SUMBER** hanya mengisi TRNH1 + MASTERDC, dan slot TRNH2 hanya terisi lewat **UPLOAD MANUAL** di layar ITB (tersimpan permanen + backup, otomatis dipulihkan saat layar dibuka lagi).
+- **"Untuk trnh bulanan ingatkan update file ketika tanggal akhir bulan… ketika program dibuka notif akan muncul"** — saat program dibuka dan tanggal sudah **menjelang akhir bulan (3 hari terakhir bulan termasuk tanggal akhir bulan)**, notif **"SILAKAN UPDATE TRNH BULANAN"** muncul di MENU UTAMA (bisa ditutup; muncul lagi saat program dibuka berikutnya), lengkap dengan nama file TRNH2 terakhir yang di-upload + tombol BUKA ITEM TIDAK BERGERAK.
+- **"Untuk pengguna admin pada pengaturan tambahkan fitur hapus cache… program harus pintar dalam memilih folder yang mau dihapus"** — tombol **HAPUS CACHE SEKARANG** di jendela PENGATURAN (khusus admin; host menolak non-admin 403 AdminOnly, endpoint baru `POST /api/cache/clean`, modul baru `src/cache.rs`). Program memilih sendiri yang aman dihapus: paket pembaruan lama `update\`, file ditolak `update\ditolak\`, cadangan versi LAMA `backup\` (**TERBARU dipertahankan agar rollback tetap bisa**), `error-log.txt` dikosongkan, cache WebView2 (hanya folder `Cache`/`Code Cache`/`GPUCache` dll — **Local Storage / IndexedDB / Cookies tidak disentuh**), sisa unduhan penginstal di folder sementara. Saat pembaruan sedang dipasang, kategori update/backup otomatis DILEWATI. **Folder data pengguna (output, laporan, history, slot SUMBER) TIDAK PERNAH disentuh.** Laporan per kategori (file/folder/byte dibebaskan + catatan) ditampilkan setelah selesai.
+- **"Dihalaman utama tukar posisi teks g034 dengan npb nyell"** — header kecil di samping logo kini bertuliskan **NPB NYELL** (sebelumnya G034) dan judul besar halaman utama kini **G034** (sebelumnya NPB NYELL).
+- **Uji baru**: `tests/cache_flow.rs` (uji alur HAPUS CACHE — gerbang admin 403, file sampah terhapus, cadangan terbaru selamat, file inti & idempotensi) + 3 uji unit di `src/cache.rs` (bersihkan aman & pintar: Local Storage/IndexedDB tiruan selamat, struktur kosong, ukuran path). Total **116 uji lulus tanpa galat** — 101 unit (+3) + 1 API + 1 pembaruan + 1 jembatan + 2 OTP + 3 deteksi + 1 alur perubahan custom + 4 alur ITB + 1 alur cache + 1 alat apply-bridges; golden-vector tetap konsisten; seluruh blok script frontend tervalidasi sintaks (17/17) + uji fungsional Node untuk `autoMatch`/`injectFeature`/pengingat TRNH bulanan (41 pemeriksaan).
+
 ### v1.92 — KKSO tanpa LINE00 + SATU folder laporan untuk semua hasil fitur + pembersihan repo
 
 Tiga permintaan pemilik diterapkan sekaligus (semua diuji dulu — 98 uji unit + seluruh uji integrasi lulus tanpa galat sebelum di-push):
@@ -327,6 +339,10 @@ Bli/
 │   ├── itb.rs             mesin ITEM TIDAK BERGERAK native (v1.90) — deteksi
 │   │                      stok stagnan Stuck 28/14/7/3 Hari dari TRNH1+
 │   │                      TRNH2+MASTERDC+ketplu (port item_tidak_bergerak.py)
+│   ├── cache.rs           HAPUS CACHE (v1.93, khusus admin) — pemilihan
+│   │                      cerdas folder sampah yang aman dihapus (paket
+│   │                      pembaruan lama, cadangan lama — terbaru tetap,
+│   │                      log, cache WebView2, sisa penginstal)
 │   ├── perubahan.rs       mesin PERUBAHAN FRAC/KDSB/MINOR native (v1.80) —
 │   │                      tabel + hasil CSV ber-BOM + History XLSX (writer
 │   │                      ZIP STORE byte-exact), port 1:1 dari mesin JS
@@ -384,6 +400,7 @@ Bli/
 | `POST /api/convert/line00` | mesin CONVERT LINE00 native (v1.77) |
 | `POST /api/kkso/process`, `/api/dpddup/process`, `/api/expdate/process` | mesin native KKSO / ID DPD DOUBLE / EXPDATE (v1.78) |
 | `POST /api/itb/process` | mesin native ITEM TIDAK BERGERAK (v1.90) — deteksi stok stagnan Stuck 28/14/7/3 Hari dari TRNH1+TRNH2+MASTERDC+ketplu; laporan utama 12 kolom + history 41 kolom |
+| `POST /api/cache/clean` | HAPUS CACHE (v1.93, khusus admin 403 AdminOnly) — bersihkan file sampah yang tidak dibutuhkan aplikasi; cadangan TERBARU dipertahankan agar rollback tetap bisa; folder data pengguna tidak disentuh |
 | `GET /api/ping`, `POST /api/focus` | identifikasi & fokus instansi (tanpa token) |
 | `GET /<file>` | penyaji file statis hasil pembaruan (aset dilindungi blacklist) |
 
@@ -392,11 +409,12 @@ Keamanan: server hanya mendengar di `127.0.0.1`, semua endpoint (kecuali ping/fo
 ## Pengujian
 
 Lima lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (curl/python3/node tidak dibutuhkan lagi, v1.81):
-- **98 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, jeda anti-spam, mask token), v1.86/v1.87: deteksi pendukung (simpanan, versi WebView2, URL penginstal resmi, aset Git, perbarui simpanan pasca-pasang) + persetujuan tombol (tekan APPROVE/REJECT, keyboard JSON, parse callback getUpdates), v1.88: pencarian `vcruntime140.dll`/`vcruntime140_1.dll` di folder, v1.89: validasi kunci root custom (`is_custom_root_key`) + pendaftaran root `custom<N>` (`register_custom_root`), v1.90: mesin ITEM TIDAK BERGERAK (`hitung_stuck`, URUTAN_STUCK kronologis, `baca_tglupd`, NaN-safe) — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
+- **101 uji unit** (`cargo test --lib`) — parsing versi, validasi jalur, cache html bawaan/kustom (v1.76), pemuatan paket ZIP (deteksi folder induk, tolak jalur terlarang/traversal, deteksi exe + validasi MZ), mesin CONVERT LINE00 native (v1.77), mesin native v1.78/v1.80 (KKSO, DPD DOUBLE, EXPDATE, PERUBAHAN + util JS/FoxPro), v1.83: OTP (terbit/verifikasi sekali-pakai, kedaluwarsa, jeda anti-spam, mask token), v1.86/v1.87: deteksi pendukung (simpanan, versi WebView2, URL penginstal resmi, aset Git, perbarui simpanan pasca-pasang) + persetujuan tombol (tekan APPROVE/REJECT, keyboard JSON, parse callback getUpdates), v1.88: pencarian `vcruntime140.dll`/`vcruntime140_1.dll` di folder, v1.89: validasi kunci root custom (`is_custom_root_key`) + pendaftaran root `custom<N>` (`register_custom_root`), v1.90: mesin ITEM TIDAK BERGERAK (`hitung_stuck`, URUTAN_STUCK kronologis, `baca_tglupd`, NaN-safe), v1.93: HAPUS CACHE (`bersihkan_di` — cadangan terbaru selamat, Local Storage/IndexedDB tidak disentuh, idempoten) — termasuk uji golden-vector byte-per-byte terhadap referensi mesin JavaScript asli (fixture beku).
 - **99 uji integrasi API** (`cargo test --test api`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk mesin native v1.77–v1.80: line00, perubahan, kkso, dpddup, expdate).
 - **31 uji pembaruan menyeluruh** (`cargo test --test update_flow`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (host exe kembali identik), pembersihan versi bawaan.
 - **12 uji jembatan host** (`cargo test --test bridge_host`) — kontrak jembatan native vs golden (hasil identik, log, replay progress, fallback 404 host-lama, penerusan error mesin).
 - **4 uji alur ITEM TIDAK BERGERAK** (`cargo test --test itb_flow`, v1.90; 124 pemeriksaan) — port lengkap 4 skrip uji Python referensi: layout 12 kolom & sumber field (masterdc/ketplu/trnh), koreksi lt-masterdc + depo Y/N + filter ptag R/r + gross acost kosong, cell stok KOSONG NaN-safe + URUTAN_STUCK kronologis (stock31 memutus run), TGLUPD dinamis (3 format + kosong) + file TRNH tunggal lengkap, MASTERDC versi DBF.
+- **1 uji alur HAPUS CACHE** (`cargo test --test cache_flow`, v1.93; 18 pemeriksaan) — gerbang peran (operator 403 AdminOnly tanpa menghapus apa pun), laporan 6 kategori, file sampah terhapus, cadangan TERBARU selamat (rollback tetap bisa), file inti (Bli.exe/index.html/installed-files.json) selamat, log dikosongkan, idempoten.
 - **2 uji alur persetujuan tombol** (`cargo test --test otp_flow`, v1.83→v1.87) — status, konfigurasi pertama bebas lalu terlindungi persetujuan, gerbang `update/apply` (403 OtpRequired/OtpPending/OtpRejected), tombol APPROVE → pemasangan operator, sekali pakai, tombol REJECT menolak, jeda anti-spam 429, ubah konfigurasi aktif lewat APPROVE, rollback tetap bebas.
 - **3 uji alur deteksi pendukung** (`cargo test --test deteksi_flow`, v1.86–v1.88) — daftar 4 alat sesuai kebutuhan repo, termasuk Visual C++ Redistributable x64, tanpa Node.js + notifikasi terbentuk, simpanan deteksi.json dibuat di komputer, panggilan kedua membaca simpanan ("sekali saja"), `paksa:true` memaksa cek ulang, simpanan versi lama dideteksi ulang, endpoint `deteksi/pasang` menolak anggun di Linux (400 PasangWindowsSaja).
 - **Verifikasi golden-vector** (`cargo run --bin gen-golden`) — 21 skenario (input, log, statistik, CSV & XLSX byte-per-byte) dibandingkan dengan fixture; dijalankan CI Linux sebelum `cargo test`.

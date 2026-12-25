@@ -206,12 +206,22 @@ aplikasi (jalan hanya di dalam Bli.exe / NPB NYELL.exe).
 
 Cara pakai:
   1. Siapkan file input (upload di layar fitur, atau lewat slot
-     SUMBER DATA - tombol AMBIL DARI SUMBER mengisi semuanya):
-       - TRNH1  : file stok H-1 s.d H-6 (kolom STOCK01-06),
-                  boleh .CSV / .DBF
-       - TRNH2  : file stok H-7 s.d H-31 (kolom STOCK07-31)
+     SUMBER DATA - tombol AMBIL DARI SUMBER mengisi TRNH HARIAN
+     dan MASTERDC saja):
+       - TRNH HARIAN (TRNH1) : file stok H-1 s.d H-6 (kolom
+                  STOCK01-06), boleh .CSV / .DBF. DIAMBIL OTOMATIS
+                  dari folder SUMBER setiap hari (perilaku lama).
                   (file TRNH tunggal lengkap 31 hari juga bisa
                   dipakai sendirian)
+       - TRNH BULANAN (TRNH2) : file stok H-7 s.d H-31 (kolom
+                  STOCK07-31). UPLOAD MANUAL di layar ITEM TIDAK
+                  BERGERAK - TIDAK diambil otomatis dari folder
+                  sumber. Perbarui tiap AKHIR BULAN: saat program
+                  dibuka menjelang akhir bulan (3 hari terakhir
+                  bulan) muncul notif "SILAKAN UPDATE TRNH BULANAN"
+                  di menu utama. File yang sudah di-upload tersimpan
+                  permanen + backup dan otomatis dipulihkan saat
+                  layar dibuka lagi.
        - MASTERDC (.DBF/.CSV): sumber desc, frac, acost, ptag,
                   jtd, dan lt (lt MASTERDC menang; bila kosong
                   dipakai LT dari TRNH1)
@@ -231,8 +241,28 @@ Catatan: tanggal proses dibaca dari kolom TGLUPD di TRNH1
 kolom itu tidak ada, mapping kolom tetap berjalan.
 
 SUMBER DATA sekarang 9 slot: slot TRNH lama menjadi TRNH1
-(file yang sudah tersimpan di slot itu tetap terpasang) dan
-ada slot baru TRNH2.
+(TRNH HARIAN - file yang sudah tersimpan di slot itu tetap
+terpasang) dan ada slot TRNH2 (TRNH BULANAN - manual: slot
+ini TIDAK pernah diisi otomatis dari folder sumber; file
+bernama TRNH2 di folder sumber diabaikan).
+
+HAPUS CACHE (BARU v1.93 - khusus ADMIN)
+--------------------------------------
+Di menu AKUN -> tombol PENGATURAN (khusus admin) ada tombol
+HAPUS CACHE SEKARANG. Fungsinya menghapus file sampah yang
+TIDAK dibutuhkan aplikasi:
+  - paket pembaruan lama di update\ (bisa diunduh ulang)
+  - file pembaruan yang ditolak (update\ditolak\)
+  - cadangan versi LAMA di backup\ (yang TERBARU tetap
+    dipertahankan supaya ROLLBACK tetap bisa)
+  - error-log.txt dikosongkan
+  - cache tampilan WebView2 (Local Storage / IndexedDB /
+    Cookies TIDAK disentuh)
+  - sisa unduhan penginstal di folder sementara
+Program memilih foldernya sendiri dengan cerdas - folder
+data Anda (output, laporan, history, slot SUMBER, hasil
+fitur apa pun) TIDAK PERNAH disentuh, jadi program tidak
+akan error/korup.
 
 FOLDER LAPORAN (BARU v1.92)
 --------------------------

@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.92">
+<meta name="npb-version" content="v1.93">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -518,11 +518,41 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       "<h3>PENGATURAN \u2014 Persetujuan Telegram (tombol APPROVE/REJECT)</h3>"+
       "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Operator tidak melihat pengaturan ini; saat memasang pembaruan versi, operator menunggu Anda menekan tombol APPROVE pada pesan di Telegram (tanpa kode apa pun), sedangkan ADMIN langsung memasang tanpa persetujuan.</div>"+
       "<div id='npbOtpBox'></div>"+
+      "<h3 style='margin-top:16px'>HAPUS CACHE \u2014 bersihkan file sampah aplikasi</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Menghapus file yang TIDAK dibutuhkan aplikasi: paket pembaruan lama, file pembaruan yang ditolak, cadangan versi lama (yang TERBARU dipertahankan agar ROLLBACK tetap bisa), log kesalahan, cache tampilan (WebView2), dan sisa file penginstal. Program memilih sendiri folder yang aman dihapus \u2014 <b>folder data Anda (output, laporan, history, slot SUMBER, hasil fitur apa pun) TIDAK disentuh</b>, jadi program tidak akan error/korup.</div>"+
+      "<div style='text-align:left;margin:6px 0'><button id='npbCacheCleanBtn'>HAPUS CACHE SEKARANG</button></div>"+
+      "<div id='npbCacheOut' style='font-size:12px;color:#333;margin-top:6px;white-space:pre-wrap'></div>"+
       "<div style='text-align:right;margin-top:10px'><button class='s' id='npbSBoxX'>Tutup</button></div></div>";
     document.body.appendChild(sBox);
     function tutupS(){sBox.style.display="none";}
     sBox.addEventListener("click",function(e){if(e.target===sBox)tutupS();});
     try{document.getElementById("npbSBoxX").onclick=tutupS;}catch(eS){}
+    /* v1.93: HAPUS CACHE (khusus admin) — panggil /api/cache/clean; host
+       memilih folder sampah yang aman (src/cache.rs) dan menolak permintaan
+       non-admin (403 AdminOnly). */
+    var cacheBtn=document.getElementById("npbCacheCleanBtn");
+    if(cacheBtn)cacheBtn.onclick=async function(){
+      var out=document.getElementById("npbCacheOut");
+      if(out)out.textContent="";
+      if(!confirm("Hapus cache sekarang?\n\nFile sampah yang tidak dibutuhkan aplikasi akan dihapus (paket pembaruan lama, cadangan versi lama, log, cache tampilan, sisa penginstal). Folder data & hasil laporan Anda TIDAK disentuh."))return;
+      cacheBtn.disabled=true;cacheBtn.textContent="MEMBERSIHKAN...";
+      try{
+        var j=await pj("cache/clean",{role:"admin"});
+        var baris=[];
+        (j.kategori||[]).forEach(function(k){
+          baris.push("\u2022 "+k.nama+": "+k.file+" file"+(k.folder?(", "+k.folder+" folder"):"")+" dibebaskan ("+Math.round((k.byte||0)/1024)+" KB)"+(k.dilewati?(" — "+k.dilewati+" terkunci dilewati"):"")+(k.catatan?("\n    "+k.catatan):""));
+        });
+        var teks="SELESAI \u2014 "+(j.totalFile||0)+" file, "+(j.totalFolder||0)+" folder, "+((j.totalByte||0)/1048576).toFixed(2)+" MB dibebaskan.";
+        if(j.totalDilewati)teks+=" ("+j.totalDilewati+" file/folder terkunci dilewati \u2014 normal bila aplikasi sedang berjalan.)";
+        if(out)out.textContent=teks+"\n"+baris.join("\n");
+        try{pj("log",{level:"info",msg:"HAPUS CACHE oleh admin: "+(j.totalFile||0)+" file / "+((j.totalByte||0)/1048576).toFixed(2)+" MB dibebaskan"});}catch(eL){}
+      }catch(e){
+        alert("Gagal menghapus cache: "+((e&&e.message)||e));
+        if(out)out.textContent="GAGAL: "+((e&&e.message)||e);
+      }finally{
+        cacheBtn.disabled=false;cacheBtn.textContent="HAPUS CACHE SEKARANG";
+      }
+    };
     window.npbOpenOtpSettings=function(){
       var s=npbSess();
       if(!s||s.r!=="admin"){alert("Pengaturan hanya dapat dibuka oleh ADMIN.");return;}
@@ -1737,7 +1767,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       '<span class="npbName" id="npbCName"></span>' +
       '<span class="npbRole" id="npbCRole"></span>' +
       '<span class="npbWarn" id="npbCWarn"></span>' +
-      '<button class="bSet" id="npbCSet" title="Pengaturan persetujuan OTP Telegram (khusus admin)">PENGATURAN</button>' +
+      '<button class="bSet" id="npbCSet" title="Pengaturan (khusus admin): persetujuan OTP Telegram + HAPUS CACHE file sampah aplikasi">PENGATURAN</button>' +
       '<button class="bUser" id="npbCUsers" title="Kelola pengguna (khusus admin)">PENGGUNA</button>' +
       '<button class="bPw" id="npbCPw" title="Ganti kata sandi sendiri">SANDI</button>' +
       '<button class="bOut" id="npbCOut" title="Keluar">KELUAR</button>';
@@ -2440,8 +2470,8 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 </head>
 <body>
 <div class="container">
- <div class="header"><img class="logo" alt="NPB" src="data:image/webp;base64,UklGRvgUAABXRUJQVlA4WAoAAAAQAAAAXwAALAAAQUxQSE4JAAAB/yckSPD/eGtEpO4DjNu2kSTB+a37b3iO3e0gov8TwIdVedvW7cyi2lZt+wJ8uxsQ1D7sAJKZJFQFLmDGJFncdocG4CIXa+v5hW3v/PIHWLttW3UbeWXr3PskmUHG2I7LUBRmLmamwczVzF3Y3AXNzMyMgaZipnSYOXFixzGjLOm9d88HyXIgIiaAE1lEREOyRwpiEcJkIk2mVccJbqwlq6mbf81D3//rMwUmcKKp0Y5DW3bsO6BgThwxRgC8ugXXP/L9VW9v2bJ9d0ePT65Dm/+9QjhBRQCkYup5N9551123XH/FJeddeM6ZZ523bCgRi7fMXjAFAjzCf71rRvTEQGJljVVxejtHY/FJjfUNJQURAH9soH3H2rUH8s67ewkhOuAJEXt8ifUMJr926pk3l5SWNEzm6Hb/54dvznvyElQqz1zK6PEjxpDZcOljf9qaVqB33c729t6+0bQTGy2e1DRjZhVpYwy8+u6t93yr2DmKz645diIiiAhQNOWGp1es2bX99d88fPW+I31MvPL8Dy92Rh02uPt3F/ylVExAjRwTEVRBUChvqS/o2/DCkd6UjRVF8zyrYehSI0PJnpEMAefgs59xBkIbnNd77RNOEEa3yDHI6nmBi5ZUNQ73Dbmy6fUFnp8a6T10oLO7bzhJXkHEI7sgxrm/XBtaCGJ//dw116sqyl87JiTjaKy0ov7kpsba2uoCsn7ph0l/YCSdUM+zMcJ4JEwAiGZkRsN7f0xmasN1l185y3ga2sHPTSjHkuqS4qpiL5pSsWUl+eVD7u1khckLU0Sjqd3vHEpAqjfR358AbMQoKcfN9ycMobOd3yl+6OQtvRjkXROqsC4diO9HGTcmaBg1T+z80Nq1zRq0be0e9fMSPr6X70WLwrHDfV7L3CmVhX27N+xJ9JPVFgijIdfswjyWk1jz7Q93VE+t9eurLjDWRLikY8Wh/hGpi9a+voTrvjxbol7ECAiIqqpLdG/8YcvnFki+Fyh+atgH1BHVlHSv/NrqGI/mZPnQuoX1tizPvfTdP+MZEx/ceH75cGDjhX7rfQ03/4Gju/naUx46l6P7Z55ovCUXw4Ltt+44FWD5db84nQj/br9k/0lkn1v5DBN3oEHs3X9+/6cDDw0VzZKKFiiEdD668Y5TcxApfeFdP9O0RXz2FP+8goe65y5X30KY0qe5+tbrJSeJTHugAiHQS8iPhIItFzJNOOPx+VZIR39an1wrOXh88/13qO8BBjY3fuPy9qb3qe8BgW6OMWGtnetECfUVLj7fV8zoU4x75w9ixmE7Z1yldzG+5c7HTuoPneBAhYVT9i9oCQInoEG4mMqKysqcJDK9EhVl7JS6oWIyV2oWNVOaLfDqrV0HNlozjmHGk7yigaKCoLa7poJ1GigQ6JP8srezuzsnFVAJ1buf5zVlCdXzyFGH/vK7l0//6YEmxhGT/w37OArKcxtwqLQd+TBZhSv4T1xVNScInAlVn+aj6qs6JUeH0dT6r/7tk0/MwpLd4/ElczTDzT2nuhFBGBgxCphw6vQX+l3gwokAuukGZo4FTkP96WsupYDx530sIgAXHX7lK8bLZrn4U7LPKcbFzx9d2FASCnCeAKKRS7rfNKjTzn/6DkWzSfLgHI/oag000FfI8Z9XiIF05Mv7PvYCJouh/telKzQA4erEg6tMjaegSgZX8ncU5+vFlIjFWpUMXPGVC3lafXVu5PyGWJghdulXqlUglPcXP7oym5jCt6//svqqoe6L3PDWexg9CQQLqJvX9MyIUYEr+VLvznWRoRGjWdR+QM7XwAoEiagCiNoogPrR3108i09iMzxWbHlIfRem07q4vCt8RrqGT0HJDAovOrjaOHVcaFdEypvk0b8lyLGpPa0GEOvIKhqIYAwv7nh4ir8EASzv1++O+Wmnqk+ySlXvO9g/3IqGEEavYTmhi3Lq/Nc7hKEjz5Br7X5Vjm7fj3760Xp+U5RhpHV4Zaeq6pavXBB5QrXt5wsPVm2niSgwUPnMmFg6vj029KLl+TcxqhkC+XbhN5/6svoOBUUBQUmOJLasNp8pZ/VzCGD544//rbr987Nab/vwT/XwL7/z3rIon/W/dFmAK9m3b3eEtTcSuXS57rkGLIAIDk4ZYlwjxhhjJUi5SKQgL6/p7Jtb6CpAAMs5P70v/b3Z1H0qqbrrKx97Y0UF4vGdru02Vrbmtd1seYLWn47pOx+txApiDEBeaYFpo2Dxw2dOL3QDPf2dw109kUkzl1SPHcwvKnO73/nNPrJq7Of110+d8ehrbW996aqyab/VdREMAssi4G19xP/2fy9+eeS190wGPCMAsdLKQn/Ur5n+612qAIm+jvbutNdck9zyzls780sL032DfWR3Dz125ge/+5vPnFcCPJDQYA4eOZ770c1Xfzz48GTAeABeedOsRTYSb5k751Sr6lIqxgMSvQc2vfnWLnKUcaYt//j9Z5QBSOGvNAxexZDVmLC5rCnenFixCSISOmxRZXV9zNOS5skxIAzEMwD+gY1r/r+xE8DDKYiCjtOeD2A9a4r+rr6vL2KziXj3d/q9a5NktRVN02ZOqa9OkXvfgV07t23YlQbEqjqO4gDGGgExP9K0Ojd2OtEsQP4Ymba87qRTTju1tc4y/lhPe3tX1+GDHank6PAYVtQpR1mE7Ddq4FRDXV2NeFbySooKS2sm1dU11NZUMG5iYKi7be/hjmTDKZVVRYl3dvckBkcDQTmGSqaQv1IDVdVQ91xvgLLKsqqW+nhJgUXCZNr5Jt+17e8cSETipy6dG21fvWbtwTiZohyHQummMMzQUHXt4wuLRpigV9fYOPm0U+uKXNfubev/vytVkF9iEVHlODXyZ01m0TBU1UM797R1DSd88vPL4lWNzfXlgL7++toOLYvHg+EBD0CV41bsooOqQRA651zgO2XCXTvXvLO/cMqM4u71b+0AMKocz2LqL/9Vv6oyYb99z7Zt+8KC4klTZjQMr/7nCz2AVVWOd4lc9LH3fPLXz9eUF3lWQn9stLtz/9497X1BSePMudObihPbnvvb2hAsTjlBL/3ts8t/eLhtZEiDMDU6kNLSySefOqW5IjLYtmfzxq2HAYtTTlih8Jwv/6vIS/UPBV56RETD5JGewb6eocE0mVZVOaENYAripRhNJZKJUXI1oqhyQgJWUDgghAsAALAyAJ0BKmAALQA+KRCFQqGhDjcgDAFCWwAxQsONzeS/jr/GP2K+UCk/y/7x8ciXfsB/j+bD1Afib/I+4B+i39j/QD/of3T4cvUx+kv+A9gH8k/p3+b/sPYK/wvqAfzL+1dYB+1XsAfrd6sH+W/Yf4Fv2C/Z34B/5V/Wf95+d3GAbGH9s8FfxH5N+sfkJ+8P+P5we4z0N/i31u+7/0P90P7T64/3jwB97X836hH4p/D/7L+Uvmg7ArIv6b+jHsBenfy7++/2D9uv7d5JvoB4gH6af6b80fVJ/s3iDeF/4z7M/sD/lv8y/1n+M/cX/TfSj/G/73+/fuF/vPa5+Wf1b/bf4f93/8r9gv8Y/mP+K/tP+T/7H93////W+6D2Lftp7Gv6utqgC0aNUJLlqMWXDtVcMM32P4nyr2iHMmq/pRjzb+vflPH7mRmMT9vUe3Xt60AxNCIrcJDnVvPyLaa2GWdvEqJc4MUJx0ro9bnTgBlYJfidEHiXyCEp/lBv61YWU0cPeTqL3I4G82DYNxx/8ica/om+2g5p7PsQkTRIAAD+//7omUH//w3O2p2l8MNCGnkkzMc5IsEzeyGjY9B6lvxhseWgolEHRL9Yd1kOIMBTLsdPG31iOqIwYELxec9gPglthgAMpbDlk3ypnVV2OAaTCvAe1aLRYHpaRvZ5HgofZyXrq4mh5/f2yUpT8phmgg7HYUbcI5HBkm9h6hFNi271ibYf9IKN2jF3o2pDOv9+P4LK2VysfEj23r2gewQHXYN//BQ9qQoc26lArWIFHJ/UaWomr2SfgzF3myPyapp0x8ZdXVmitqKtxSh2EnwNb96cClyE2w87mEZzCBalacFdZ3DflnfUc93UtEmD3d33C69vdpmdUnZn0gwUCb2fOHjrGKnzUoJPYwcSwIsyeGNwazxu3IjAVUNLk/unAUaI/+SX/Ejvy7KA/6h4sXUpYXrc4Tp0CwmQsAkpEcHg1bOl1Wlhnn6U7k3wOh3r+WGrmqYJWsXsDmz0yXKCGnwacvvSye8fZ36awyWhmOCAhf4y0W0SWQsDOyzdu0DEv40YYBS0B9cS8r+NYKIbfSaSnwvwC6rbk3AWm6KVuIhrAtGCfzbMYfeuw5DJU2qdTQc0yjaQUAv+E8vi5yt5eOZ/n3eDAwbZU7JPptRPNd2ary/nXti1B6o+1erpFVM6uABYcfWFmN/D17ID6lifZKSllQPwx+/PB4e+qMq93oKYYyBshaisp+paTn89rkch5jso43M6uOvq8KRloVW3415VxTqlkIq8ImG73uuCc7NMwd4/ox57OeDwo4w1NBYM7LYgkOPD3rhxi3rQ6FxxeBa7gXobIz8Y5ZYbhjryf95EGJjFif6U4UhgT4RZRgXEQJxQGT9jqvPWcNOE5b9AJesAiL7znj+AT2ZvRfNufoj2YsbCK7CUF32Q/WctVbl/XMqdhXwnNwHf2b0bE1v5iKAJvjcdoNS98yz0tiu4ub6aloBAB5sgadUainpV/1JS6YJRBnP4vNcReOxGW+ZylWifwzjUu/+ELOCsjK9sF/1Zd8z5rMXX+cmoBJ124mfVF3qm9MY1Ky3q5RKDrIsnKBl1Y8vvdq0x6sA5wCvnBOjOocH5LZSRC+wX4/DQfrJ2xxAZ5pMTQkvDbKz6sWHERflKC6+QwMM8HBmS2pbmX7/sB7oy9NO8Oaq8Btz6M630WsHFCn6BSXfRmDjgaA60R0sDUr+NnyVa4xeO+gYTnfzagsaGt/0E/2lfKn5XiGSxcPOJvYl3x30Xzj/bkVGVh7DlT00WUcvL0JiaOyD9VTRPerpoIyBm1XGauVgbYWFDXcIf8SD6Lhs9lLUQI1KuuCfMlqpdRj8HUVFmZzDIJtrRHQLxlfrKY2Il4RhZPHjGxgcqirTa2cVxxPQLFQ6tUQXjuQPliOgGglV45wEM2Ywxg5tghfzImsr8cr4NTUQDqfzQhHkMG6k6DiSWhwLmDqgpMNqAHXZwTQXqHTpV2iGzqvhvaKD682c9JFLvnSauT4Ex8Zxf1T1FAfUkRdZj+vUxnfZZcfc3kDhXbIB52EoOjWnmERpyj7HvufYCt//+Y/lMdMPC7cQuGjMckNWUeA3U9QorZJ/Kw7Q0rd+FMJfzuKy/af0DrxWLaxyV1OiGXqodgTWS7iwouaaGu2hakamD/AvQ+vZw5RO9UYHhuflqAypbB3lH34tz60iTWuO5OZCxwd/9VT8p/az/oug0PTPXtBecKjRGxxSGN8eQ/YGbuGP8ad2/axwuQkSZNo9nG1h5mEtACTdE96GWp7qYV3rgJVIvSFP1CPT8J/zxcgDD2DxPLe4DcGbEsfeU4KXRz25WN7uaZXMqWMAssXvgkpGgX2mQ4T9AveqY/5O26kQJgT3o1J12pgy9JUQf2tWkMV4ndidsoZdhwg4VfbG3DiK32o6lrCL+3czGMxNIt2rI30DYX4GZCKjt7Tpy5gRawn7dg8/uGqV4XgXnPEL+8WPU0oa1l6y3gCzd7IBOeMIvVhgzi7GfN0Tvr0CS9ixS9X/796LDQKQkNNhgHxlyk7gjKyWEONjjRMfYOOSUOkOVEH7o9he9mHTXC71ws+vIW98fDr89uWeVc1YvmSX/qKOUKOPBcHeVV7BWSCFjQ8tXr1sDuPcL3AHd+eBr9D9B0lCl2rMQcoXy239sRRmsOhkMXNsS/V4SB08a/+hrwT9l0rBX05joaSZUf2bIHb0tvEWZfm0USFokSoDM5oePZsR6v5lv6GFRPH2YeVc7A5+MERTCa7//6PDL8XGpPi0YDpR553K+PGVctJt8CX9vMmoKZZgWZgr32V6Rscc63555UdA49TT/yfBoDq6W3GRHLzGV5dT49f6Bvyraw3p0tfmhpTa7nsw8YrfymYxfOptdbvv8iqc46dszHboYDh6OS+iwB7n9w4Z+0fuRv2EkakMGgy7KgWFoTyfkERhztNkGwSu6jbfvhQJoQZuOcV5da7DLOO47BsZVzkCXyP+lb2xiQW+yhcPtXayEtDAS0O55OfA5CzFF8H1iczs9B8D2YzJav/ycJHq3zJBCCyvHZ5VDKEKFfqdNbM75UoY93IyGrXd+for9HZ3Nq/x8jq95aRI0MN+oci7vEMQv4VOmIh+lr0uzT7X9UDHGQRa/e3cgINVTJLafhpB0nBaNyaxh7ZtkSOQumr+KA6+iGxYPkVjK07qeLm79Dj4RplSwNq362nRzFJjL5fTkXWUkKjqdvUyJ9dCMMSWk2RL4tR8rNCFCmrW9/6XVxHX+SZTBj5uhYuX6Ief8Y1xuAQrXaqenToGX1B6ARqEMU/dLAWkoIsz8dudcTfjxEC/57CvmgzW13hPXfxOZuPncSb/waNIPCki9jqW1Z4ddlqDouclhJ9EzIakXiWYDiFT+Z1Fb007QvMOXdnY+TLF3/n2pWGtwjDKdxW8tUOxCVyS4O1v0FrFJTntt1PJi6ks2nmd6wOLIyW9Fa0F9g1vx1bFLV/IoNgjm/pCIIWkGAM/r1YLMggSRWa8QxEBb5zHEbRLEpM174UAU3Y1Nf35URtTjTL/UR+NKf25WwKeegneFKRamJDOyzVOW7hPXkGhSzXWfm9ylO1o/3bndAYp0GOXELyR+evn+rMKsOexyIYMmRYQ35eLchJZCcmKmdVDwcv+Fn5nE/yYmOrZL4GPdFT6bR6Nxa/RY7A0TN7f27o1u52QURySRD350SuSw9uPxHq6u042xuXUAdWjJIziAgIR1oISy6lS4pTnTBbQEOMydj3KIRGxtRuCArBHfkPuxGk0a8exAnefEg8PK3Ro36v2gz1gL8gMqPQvrIf1tSvZLrAcz1JoiTI+JQ1XsHcWAikrygmMC8WMecRnJ3KHxPokRoknRrxeaCb9Of3teQIhMMGYcQsM0FyOqio/uTsv2gdBQgwIiyxJaAAAA"><div><b style="font-size:21px">G<span style="color:var(--cyan)">034</span></b></div></div>
- <h1>NPB NYELL <span class="pill" style="vertical-align:middle">VERSI v1.92</span></h1>
+ <div class="header"><img class="logo" alt="NPB" src="data:image/webp;base64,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"><div><b style="font-size:21px">NPB <span style="color:var(--cyan)">NYELL</span></b></div></div>
+ <h1>G034 <span class="pill" style="vertical-align:middle">VERSI v1.93</span></h1>
  <div id="npbNavBar" class="hidden"><button class="secondary" id="npbBackMenu" onclick="npbShowMenu()">&#8962; MENU UTAMA</button><span class="npbCrumb" id="npbCrumb"></span></div>
  <!-- v1.14: panel PILIH FOLDER DATA pindah ke HALAMAN LOGIN (npbGFolder) — layar utama bebas pemilih folder -->
  <input id="folderDirInput" type="file" webkitdirectory class="hidden" aria-hidden="true" tabindex="-1" title="Mode kompatibel: pilih folder data">
@@ -2462,7 +2492,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <button class="npbFeat" id="npbFeatDpddup" onclick="npbOpen('dpddup')"><span class="npbIco">🔁</span><span class="npbNm">ID DPD DOUBLE</span></button>
    <button class="npbFeat" id="npbFeatKkso" onclick="npbOpen('kkso')"><span class="npbIco">🏭</span><span class="npbNm">KKSO</span></button>
    <button class="npbFeat" id="npbFeatExpdate" onclick="npbOpen('expdate')"><span class="npbIco">⏳</span><span class="npbNm">EXPDATE</span></button>
-   <button class="npbFeat" id="npbFeatItb" onclick="npbOpen('itb')" title="v1.90: deteksi stok stagnan (Stuck 28/14/7/3 Hari) dari TRNH1 + TRNH2 + MASTERDC + ketplu"><span class="npbIco">&#10052;</span><span class="npbNm">ITEM TIDAK BERGERAK</span></button>
+   <button class="npbFeat" id="npbFeatItb" onclick="npbOpen('itb')" title="v1.90: deteksi stok stagnan (Stuck 28/14/7/3 Hari) dari TRNH HARIAN (TRNH1) + TRNH BULANAN (TRNH2) + MASTERDC + ketplu"><span class="npbIco">&#10052;</span><span class="npbNm">ITEM TIDAK BERGERAK</span></button>
   </div>
  </div>
 
@@ -2483,7 +2513,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="status" id="sumberStatus">Pilih file untuk tiap slot. File yang sudah masuk tetap dipakai sampai Anda upload ulang.</div>
    <div class="cpPanel" id="sumberAutoPanel" style="margin-top:10px">
     <div class="cpTitle">FOLDER SUMBER OTOMATIS <span class="cpStat dim" id="sumberAutoName">belum ada folder</span></div>
-    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih sekali. File di folder ini diambil sesuai nama/inisial slot: MINOR, LPP, HRGBELI, MSTXHG, DISP, MASTERDC, STOR, TRNH1, TRNH2">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled>AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber (slot dan backup tidak dihapus)">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
+    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih sekali. File di folder ini diambil sesuai nama/inisial slot: MINOR, LPP, HRGBELI, MSTXHG, DISP, MASTERDC, STOR, TRNH1 (TRNH HARIAN). TRNH BULANAN (TRNH2) TIDAK diambil dari folder sumber — upload manual di ITEM TIDAK BERGERAK.">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled>AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber (slot dan backup tidak dihapus)">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
     <div class="status" id="sumberAutoStatus" style="margin:6px 0 0;white-space:pre-line">Belum ada folder sumber.</div>
    </div>
    <div id="sumberGrid"></div>
@@ -2973,14 +3003,14 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <h2>&#10052; ITEM TIDAK BERGERAK &mdash; Deteksi Stok Stagnan (Stuck 28/14/7/3 Hari)</h2>
    <div class="cpPanel">
     <div class="cpTitle">FILE INPUT</div>
-    <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('itb')" title="ambil TRNH1, TRNH2 &amp; MASTER DC dari slot file SUMBER">&#128229; AMBIL DARI SUMBER</button>
-      <span class="cpStat dim" id="sumberHintItb">TRNH1, TRNH2 &amp; MASTERDC dari slot SUMBER; ketplu dari penyimpanan LINE00</span></div>
-    <div class="cpRow"><label>TRNH1 &mdash; stok H-1 s.d H-6:</label><span class="cpPath" id="itbTrnh1Name">belum dipilih</span>
+    <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('itb')" title="v1.93: hanya ambil TRNH HARIAN (TRNH1) &amp; MASTER DC dari slot file SUMBER — TRNH BULANAN (TRNH2) TIDAK diambil dari sumber (upload manual)">&#128229; AMBIL DARI SUMBER</button>
+      <span class="cpStat dim" id="sumberHintItb">TRNH HARIAN (TRNH1) &amp; MASTERDC dari slot SUMBER; TRNH BULANAN (TRNH2) UPLOAD MANUAL — tidak diambil dari sumber; ketplu dari penyimpanan LINE00</span></div>
+    <div class="cpRow"><label>TRNH HARIAN (TRNH1) &mdash; stok H-1 s.d H-6:</label><span class="cpPath" id="itbTrnh1Name">belum dipilih</span>
       <button class="cpBtn" id="itbTrnh1Btn">Upload</button><input type="file" id="itbTrnh1Input" accept=".csv,.dbf" hidden>
-      <span class="cpStat" id="itbTrnh1Stat"></span></div>
-    <div class="cpRow"><label>TRNH2 &mdash; stok H-7 s.d H-31:</label><span class="cpPath" id="itbTrnh2Name">belum dipilih</span>
+      <span class="cpStat" id="itbTrnh1Stat"></span><span class="cpStat dim">diambil otomatis dari SUMBER setiap hari</span></div>
+    <div class="cpRow"><label>TRNH BULANAN (TRNH2) &mdash; stok H-7 s.d H-31:</label><span class="cpPath" id="itbTrnh2Name">belum dipilih</span>
       <button class="cpBtn" id="itbTrnh2Btn">Upload</button><input type="file" id="itbTrnh2Input" accept=".csv,.dbf" hidden>
-      <span class="cpStat" id="itbTrnh2Stat"></span></div>
+      <span class="cpStat" id="itbTrnh2Stat"></span><span class="cpStat dim">UPLOAD MANUAL &mdash; tidak diambil dari sumber; perbarui tiap akhir bulan</span></div>
     <div class="cpRow"><label>MASTERDC (.DBF/.CSV):</label><span class="cpPath" id="itbMdcName">belum dipilih</span>
       <button class="cpBtn" id="itbMdcBtn">Upload</button><input type="file" id="itbMdcInput" accept=".dbf,.csv" hidden>
       <span class="cpStat" id="itbMdcStat"></span></div>
@@ -9363,9 +9393,12 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
 <script id="npbItbModule">
 /* ==================== NPB NYELL v1.90 — FITUR ITEM TIDAK BERGERAK ====================
    Deteksi stok stagnan: Stuck 28/14/7/3 Hari (run stok sama mundur dari H-1).
-   Input: TRNH1 (STOCK01-06 = H-6..H-1), TRNH2 (STOCK07-31 = H-31..H-7),
-   MASTERDC .DBF/.CSV (desc=DESC2/frac/acost/ptag/jtd/lt — lt masterdc MENANG,
-   fallback LT TRNH1 bila kosong), ketplu (depo Y/N — file ketplu.csv LINE00,
+   Input: TRNH HARIAN (TRNH1: STOCK01-06 = H-6..H-1 — diambil otomatis
+   dari SUMBER setiap hari), TRNH BULANAN (TRNH2: STOCK07-31 = H-31..H-7
+   — UPLOAD MANUAL, tidak diambil dari sumber; ingatkan update tiap akhir
+   bulan), MASTERDC .DBF/.CSV (desc=DESC2/frac/acost/ptag/jtd/lt —
+   lt masterdc MENANG, fallback LT TRNH1 bila kosong), ketplu (depo Y/N —
+   file ketplu.csv LINE00,
    tersimpan permanen, api.ketplu / api.ketpluText). TGLUPD di TRNH1 ->
    tanggal proses; H-1 = TGLUPD-1 (kolom STOCK06), H-3 = TGLUPD-3 (STOCK04).
    Port modul Python item_tidak_bergerak.py (aplikasi lama). SESUAI PERMINTAAN
@@ -9462,7 +9495,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
     if (!UP.Trnh1 && !UP.Trnh2) {
       modal("File TRNH belum ada",
-        "Upload minimal SATU file TRNH (boleh keduanya):<br><br>&bull; <b>TRNH1</b> &mdash; stok H-1 s.d H-6 (kolom STOCK01-06)<br>&bull; <b>TRNH2</b> &mdash; stok H-7 s.d H-31 (kolom STOCK07-31)<br><br>File TRNH lengkap 31 hari juga bisa dipakai sendirian. Keduanya bisa diambil dari slot SUMBER DATA (tombol AMBIL DARI SUMBER).");
+        "Upload minimal SATU file TRNH (boleh keduanya):<br><br>&bull; <b>TRNH HARIAN (TRNH1)</b> &mdash; stok H-1 s.d H-6 (kolom STOCK01-06) &mdash; diambil otomatis dari SUMBER setiap hari<br>&bull; <b>TRNH BULANAN (TRNH2)</b> &mdash; stok H-7 s.d H-31 (kolom STOCK07-31) &mdash; <b>UPLOAD MANUAL</b> (tidak diambil dari sumber; perbarui tiap akhir bulan)<br><br>File TRNH lengkap 31 hari juga bisa dipakai sendirian. TRNH HARIAN bisa diambil dari slot SUMBER DATA (tombol AMBIL DARI SUMBER); TRNH BULANAN hanya lewat tombol Upload di sini.");
       return;
     }
     running = true; $("itbBtn").disabled = true;
@@ -9680,9 +9713,14 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     { key: "disp",    no: 5, label: "DISP",      folder: "DISP",     hint: "DISP.csv (display)",                accept: ".csv",      use: ["KKSO", "EXPDATE"],         targets: [{ tab: "kkso", input: "kksoDispInput" }, { tab: "expdate", input: "expDispInput" }] },
     { key: "mdc",     no: 6, label: "MASTER DC", folder: "MASTERDC", hint: "MASTERDC (.DBF/.CSV)",              accept: ".dbf,.csv", use: ["KKSO", "EXPDATE", "ITEM TIDAK BERGERAK"], targets: [{ tab: "kkso", input: "kksoMdcInput" }, { tab: "expdate", input: "expMdcInput" }, { tab: "itb", input: "itbMdcInput" }] },
     { key: "stor",    no: 7, label: "STOR",      folder: "STOR",     hint: "STOR (.DBF/.CSV) — dipakai KKSO & EXPDATE", accept: ".dbf,.csv", use: ["KKSO", "EXPDATE"], targets: [{ tab: "kkso", input: "kksoStorInput" }, { tab: "expdate", input: "expStoInput" }] },
-    { key: "trnh",    no: 8, label: "TRNH1",     folder: "TRNH1",    hint: "trnh1.csv — stok H-1 s.d H-6 (file TRNH lengkap juga bisa)", accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh1Input" }], alt: "TRNH" },
-    /* v1.90: slot TRNH2 — pasangan TRNH1 untuk fitur ITEM TIDAK BERGERAK */
-    { key: "trnh2",   no: 9, label: "TRNH2",     folder: "TRNH2",    hint: "trnh2.csv — stok H-7 s.d H-31",      accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh2Input" }] }
+    { key: "trnh",    no: 8, label: "TRNH1",     folder: "TRNH1",    hint: "TRNH HARIAN — trnh1.csv — stok H-1 s.d H-6; diambil otomatis dari folder sumber tiap hari (file TRNH lengkap juga bisa)", accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh1Input" }], alt: "TRNH" },
+    /* v1.90: slot TRNH2 — pasangan TRNH1 untuk fitur ITEM TIDAK BERGERAK.
+       v1.93: TRNH2 = TRNH BULANAN — manual:true berarti TIDAK PERNAH
+       diambil otomatis dari folder sumber (autoMatch) dan TIDAK diisi
+       tombol AMBIL DARI SUMBER; file masuk slot hanya lewat UPLOAD
+       MANUAL pengguna di layar ITEM TIDAK BERGERAK (tersimpan permanen
+       + backup, dipulihkan otomatis saat layar itu dibuka kembali). */
+    { key: "trnh2",   no: 9, label: "TRNH2",     folder: "TRNH2",    hint: "TRNH BULAN — trnh2.csv — stok H-7 s.d H-31 — UPLOAD MANUAL (tidak diambil dari folder sumber; perbarui tiap akhir bulan)", accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh2Input" }], manual: true }
   ];
   var BY_KEY = {}; SLOTS.forEach(function (s) { BY_KEY[s.key] = s; });
   var FEAT_TITLE = { cline00: "LINE00", pfrac: "FRAC", kkso: "KKSO", expdate: "EXPDATE", itb: "ITEM TIDAK BERGERAK" };
@@ -9958,6 +9996,11 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     var n = 0, ada = 0, namaAda = [], filled = [];
     for (var i = 0; i < SLOTS.length; i++) {
       var s = SLOTS[i];
+      /* v1.93: slot MANUAL (TRNH BULANAN/TRNH2) tidak pernah diisi lewat
+         tombol AMBIL DARI SUMBER — permintaan pemilik: "trnh yang bulanan
+         tidak mengambil file dari sumber". autoFill (layar dibuka, input
+         kosong) tetap memulihkan file upload manual pengguna dari slot. */
+      if (opts.manual && s.manual) continue;
       for (var t = 0; t < (s.targets || []).length; t++) {
         var tg = s.targets[t];
         if (tg.tab !== tab) continue;
@@ -10798,9 +10841,24 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     if (nm.charAt(0) === "." || nm.charAt(0) === "~") return null;
     var dot = nm.lastIndexOf("."), ext = dot >= 0 ? nm.slice(dot).toLowerCase() : "";
     var nn = nm.toUpperCase().replace(/[\s_\-]+/g, "");
+    /* v1.93: TRNH BULANAN (TRNH2) TIDAK PERNAH diambil otomatis dari folder
+       sumber — file yang mengandung "TRNH2" diabaikan seluruhnya (upload
+       manual di layar ITEM TIDAK BERGERAK). Pengecualian: file TRNH bernama
+       TANGGAL (tepat 8 atau 6 digit LANGSUNG setelah "TRNH" lalu bukan
+       digit, mis. "TRNH20261115.DBF" / "TRNH261112.CSV") tetap masuk slot
+       TRNH1 sbg file TRNH penuh (perilaku v1.90 dipertahankan). */
+    var tAt0 = nn.indexOf("TRNH");
+    if (tAt0 >= 0) {
+      var sisa0 = nn.slice(tAt0 + 4);
+      var nDigit0 = 0;
+      while (nDigit0 < sisa0.length && sisa0.charAt(nDigit0) >= "0" && sisa0.charAt(nDigit0) <= "9") nDigit0++;
+      var trnhTanggal = nDigit0 === 8 || nDigit0 === 6;
+      if (!trnhTanggal && nn.indexOf("TRNH2") >= 0) return null; /* file TRNH bulanan -> abaikan */
+    }
     var best = null, bestLen = -1;
     for (var i = 0; i < SLOTS.length; i++) {
       var s = SLOTS[i];
+      if (s.manual) continue; /* v1.93: slot manual (TRNH2) tidak ikut pengambilan otomatis */
       if (String(s.accept || "").split(",").indexOf(ext) < 0) continue;
       /* v1.90: kandidat awalan = nama folder slot + AWALAN ALTERNATIF (s.alt —
          slot TRNH1 juga cocok untuk file TRNH generik/bernama tanggal:
@@ -11064,6 +11122,55 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     hookInputs();
     bootLoad();
   })();
+
+  /* ==================== v1.93: PENGINGAT TRNH BULANAN ====================
+     Permintaan pemilik: "untuk trnh bulanan ingatkan update file ketika
+     tanggal akhir bulan jadi ketika program dibuka notif akan muncul
+     silahkan update trnh bulanan". Saat program dibuka dan tanggal sudah
+     MENJELANG AKHIR BULAN (3 hari terakhir bulan, termasuk tanggal akhir
+     bulan), notif muncul di MENU UTAMA. File TRNH BULANAN (TRNH2) memang
+     tidak pernah diambil otomatis dari folder sumber — harus di-update
+     manual tiap akhir bulan di layar ITEM TIDAK BERGERAK. Notif sekali per
+     sesi (ditutup bisa; muncul lagi saat program dibuka berikutnya). */
+  var BULAN_NAMA = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  async function trnhBulananIngat() {
+    try {
+      if (window.__npbTrnhIngatTampil) return;
+      var kini = new Date();
+      var akhir = new Date(kini.getFullYear(), kini.getMonth() + 1, 0).getDate();
+      var sisa = akhir - kini.getDate();
+      if (sisa > 3) return; /* belum menjelang akhir bulan */
+      window.__npbTrnhIngatTampil = true;
+      var ketFile = "file TRNH bulanan belum pernah di-upload";
+      try {
+        var rec = await sget("trnh2");
+        if (rec && rec.files && rec.files.length) {
+          var ts = 0;
+          rec.files.forEach(function (f) { ts = Math.max(ts, (f && f.lastModified) || 0); });
+          if (ts) {
+            var d = new Date(ts);
+            ketFile = "file terakhir yang di-upload: " + rec.files[0].name + " (" + d.getDate() + " " + BULAN_NAMA[d.getMonth()] + " " + d.getFullYear() + ")";
+          }
+        }
+      } catch (eR) {}
+      var menu = document.getElementById("npbMenu");
+      if (!menu) return;
+      var el = document.createElement("div");
+      el.id = "npbTrnhIngat";
+      el.style.cssText = "margin:0 0 12px;padding:13px 15px;border:1px solid var(--cyan);background:rgba(85,213,206,.10);border-radius:12px;font-size:13px;line-height:1.65";
+      el.innerHTML = "&#128276; <b>SILAKAN UPDATE TRNH BULANAN.</b> Sudah menjelang akhir bulan (" +
+        akhir + " " + BULAN_NAMA[kini.getMonth()] + " " + kini.getFullYear() + ") &mdash; file <b>TRNH BULANAN</b> (TRNH2, stok H-7 s.d H-31) tidak diambil otomatis dari folder sumber, jadi unggah file bulan berikutnya lewat fitur <b>ITEM TIDAK BERGERAK</b>.<br>" +
+        "<span style='color:#9eb0c7;font-size:12px'>" + ketFile + "</span><br>" +
+        "<button type='button' id='npbTrnhIngatBtn' style='margin-top:8px;border:0;border-radius:8px;padding:8px 14px;font-weight:bold;cursor:pointer;background:var(--cyan);color:#071321;font-size:12.5px'>BUKA ITEM TIDAK BERGERAK</button> " +
+        "<button type='button' id='npbTrnhIngatX' style='margin-top:8px;border:0;border-radius:8px;padding:8px 14px;font-weight:bold;cursor:pointer;background:#263d5a;color:#fff;font-size:12.5px'>TUTUP</button>";
+      menu.insertBefore(el, menu.firstChild);
+      var bBuka = document.getElementById("npbTrnhIngatBtn"), bTutup = document.getElementById("npbTrnhIngatX");
+      if (bBuka) bBuka.onclick = function () { try { window.npbOpen("itb"); } catch (eO) {} };
+      if (bTutup) bTutup.onclick = function () { if (el.parentNode) el.parentNode.removeChild(el); };
+    } catch (e) {}
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { trnhBulananIngat(); });
+  else trnhBulananIngat();
 
   /* v1.57: helper untuk fitur SALIN FILE (daftar lokasi = daftar SERVER, pemilih folder, tulis file) */
   window.__npbSrv = {

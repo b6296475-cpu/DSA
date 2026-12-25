@@ -117,6 +117,11 @@ pub fn handle_api(
         // v1.87: pasang ULANG otomatis satu alat pendukung (tombol COBA
         // PASANG LAGI pada notifikasi deteksi).
         ("POST", "/api/deteksi/pasang") => api_deteksi_pasang(state, body),
+        // v1.93: HAPUS CACHE — bersihkan file sampah yang tidak dibutuhkan
+        // aplikasi (khusus ADMIN, tombol di jendela PENGATURAN). Program
+        // memilih foldernya sendiri (src/cache.rs) — folder data pengguna
+        // (output/laporan/history) tidak pernah disentuh.
+        ("POST", "/api/cache/clean") => api_cache_clean(state, body),
         ("POST", "/api/rollback") => api_rollback(state, body),
         ("POST", "/api/restart") => api_restart(state),
         ("POST", "/api/convert/line00") => api_convert_line00(state, body),
@@ -555,6 +560,49 @@ fn api_otp_status(state: &AppState) -> Reply {
 /// pengaturan jeda anti-spam OTP khusus uji otomatis CI.
 fn env_u64(nama: &str, bawaan: u64) -> u64 {
     std::env::var(nama).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(bawaan)
+}
+
+/// POST /api/cache/clean {role} — v1.93: HAPUS CACHE (khusus ADMIN, tombol
+/// di jendela PENGATURAN menu akun). Bersihkan file sampah yang tidak
+/// dibutuhkan aplikasi: paket pembaruan lama, file pembaruan ditolak,
+/// cadangan versi lama (TERBARU dipertahankan agar rollback tetap bisa),
+/// log kesalahan, cache WebView2, sisa file penginstal. Pemilihan folder
+/// ada di src/cache.rs — folder data pengguna tidak pernah disentuh.
+/// Permintaan non-admin ditolak 403 AdminOnly (pola /api/otp/config).
+fn api_cache_clean(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct CleanBody {
+        #[serde(default)]
+        role: String,
+    }
+    let b: CleanBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    if !b.role.trim().eq_ignore_ascii_case("admin") {
+        state.log_line(
+            "warn",
+            "HAPUS CACHE DITOLAK: hanya ADMIN yang boleh (tombol PENGATURAN)",
+        );
+        return err_reply(&ApiError {
+            status: 403,
+            code: "AdminOnly",
+            message: "Hapus cache hanya dapat dilakukan oleh ADMIN \u{2014} lewat tombol \
+                     PENGATURAN di menu akun (khusus admin)."
+                .into(),
+        });
+    }
+    let hasil = crate::cache::bersihkan(state);
+    state.log_line(
+        "info",
+        &format!(
+            "HAPUS CACHE oleh admin: {} file, {} folder, {} byte dibebaskan",
+            hasil["totalFile"].as_u64().unwrap_or(0),
+            hasil["totalFolder"].as_u64().unwrap_or(0),
+            hasil["totalByte"].as_u64().unwrap_or(0)
+        ),
+    );
+    Reply::ok_json(hasil)
 }
 
 /// POST /api/otp/config {botToken, chatId, role?} — simpan / nonaktifkan
