@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.99">
+<meta name="npb-version" content="v2.0">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -448,11 +448,11 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       var s=npbSess(),admin=!!(s&&s.r==="admin");
       var h="";
       if(st.enabled){
-        h+="<div class='m' style='background:#e8f8ee'>AKTIF \u2014 pembaruan oleh OPERATOR hanya jalan setelah pemilik menekan tombol <b>APPROVE</b> pada pesan Telegram: chat <b>"+esc(st.chatId)+"</b>, bot <code>"+esc(st.botTokenMasked)+"</code>. ADMIN memasang pembaruan tanpa persetujuan.</div>";
+        h+="<div class='m' style='background:#e8f8ee'>AKTIF \u2014 pembaruan operator menunggu tombol <b>APPROVE</b> di Telegram: chat <b>"+esc(st.chatId)+"</b>, bot <code>"+esc(st.botTokenMasked)+"</code>.</div>";
       }else{
-        h+="<div class='m'>NONAKTIF \u2014 semua pengguna bisa memasang pembaruan tanpa persetujuan. Isi token bot &amp; chat id lalu SIMPAN agar pembaruan oleh OPERATOR hanya bisa dipasang setelah Anda menekan tombol APPROVE di Telegram Anda (admin tetap bebas tanpa persetujuan).</div>";
+        h+="<div class='m'>NONAKTIF \u2014 semua pengguna bisa memasang pembaruan tanpa persetujuan. Isi token bot &amp; chat id lalu SIMPAN.</div>";
       }
-      h+="<div style='margin:6px 0 4px;font-size:12px;color:#555;line-height:1.5'>Cara: (1) buat bot lewat <b>@BotFather</b> di Telegram, salin tokennya; (2) kirim pesan apa pun ke bot Anda, ambil chat id dari <b>@userinfobot</b>; (3) isi keduanya \u2192 SIMPAN \u2192 UJI KIRIM. Saat operator memasang pembaruan, pesan di Telegram hanya memuat TOMBOL APPROVE / REJECT \u2014 tanpa kode apa pun. Bila Telegram rusak hingga pesan tak terkirim: tutup aplikasi, sunting %LOCALAPPDATA%\\Bli\\config.json (kosongkan otp_bot_token &amp; otp_chat_id), lalu buka lagi.</div>";
+      h+="<div style='margin:6px 0 4px;font-size:12px;color:#555;line-height:1.5'>Cara: buat bot lewat <b>@BotFather</b>, ambil chat id dari <b>@userinfobot</b>, isi keduanya \u2192 SIMPAN \u2192 UJI KIRIM.</div>";
       if(admin){
         h+="<div style='display:flex;gap:6px;flex-wrap:wrap;align-items:center'>";
         h+="<input id='npbOtgTok' placeholder='token bot (mis. 123456:AAHx…)' style='flex:1 1 220px;padding:5px 8px;border:1px solid #bbb;border-radius:6px;font:13px system-ui'>";
@@ -513,7 +513,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
         }catch(e){
           var nama=(e&&e.name)||"";
           if(nama==="OtpRequired"||nama==="OtpPending"||nama==="OtpRejected"){
-            say("Konfigurasi persetujuan sudah aktif \u2014 mengubahnya juga butuh persetujuan. Klik MINTA PERSETUJUAN, tekan APPROVE di Telegram, lalu SIMPAN LAGI.",false);
+            say("Klik MINTA PERSETUJUAN, tekan APPROVE di Telegram, lalu SIMPAN LAGI.",false);
             mintaPersetujuan();
           }else{
             say((e&&e.message)||String(e),false);
@@ -540,11 +540,11 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     var sBox=document.createElement("div");
     sBox.id="npbSBox";
     sBox.innerHTML="<div class='c'>"+
-      "<h3>PENGATURAN \u2014 Persetujuan Telegram (tombol APPROVE/REJECT)</h3>"+
-      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Operator tidak melihat pengaturan ini; saat memasang pembaruan versi, operator menunggu Anda menekan tombol APPROVE pada pesan di Telegram (tanpa kode apa pun), sedangkan ADMIN langsung memasang tanpa persetujuan.</div>"+
+      "<h3>PENGATURAN \u2014 Persetujuan Telegram</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN.</div>"+
       "<div id='npbOtpBox'></div>"+
-      "<h3 style='margin-top:16px'>HAPUS CACHE \u2014 pilih sendiri folder yang TIDAK boleh dihapus</h3>"+
-      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Membuka <b>folder data yang sebelumnya Anda pilih</b>, lalu Anda mencentang folder/file yang <b>TIDAK BOLEH DIHAPUS</b> \u2014 sisanya dihapus bersih beserta isinya. Bisa sekalian membersihkan sampah aplikasi (paket pembaruan lama, cadangan versi lama, log, cache tampilan, sisa penginstal). Selama proses berjalan muncul <b>notif berapa % proses menghapus sampah</b>.</div>"+
+      "<h3 style='margin-top:16px'>HAPUS CACHE</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Centang yang TIDAK boleh dihapus \u2014 sisanya dihapus bersih.</div>"+
       "<div style='text-align:left;margin:6px 0'><button id='npbCacheCleanBtn'>HAPUS CACHE SEKARANG</button></div>"+
       "<div id='npbCacheOut' style='font-size:12px;color:#333;margin-top:6px;white-space:pre-wrap'></div>"+
       "<div style='text-align:right;margin-top:10px'><button class='s' id='npbSBoxX'>Tutup</button></div></div>";
@@ -594,7 +594,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       }
       var h="<div class='c'><h3>HAPUS CACHE \u2014 pilih yang TIDAK boleh dihapus</h3>";
       if(pv.ada){
-        h+="<div style='font-size:12px;color:#555;margin:2px 0 6px'>Folder data Anda: <b>"+esc(pv.folder)+"</b><br>Centang folder/file yang <b>TIDAK BOLEH DIHAPUS</b> \u2014 yang TIDAK dicentang akan <b>DIHAPUS BERSIH</b> beserta seluruh isinya. (Ingat: file history laporan tersimpan di folder <b>output</b>.)</div>"+
+        h+="<div style='font-size:12px;color:#555;margin:2px 0 6px'>Folder data: <b>"+esc(pv.folder)+"</b><br>Yang TIDAK dicentang akan <b>DIHAPUS PERMANEN</b>.</div>"+
           "<div style='margin:4px 0'><a href='#' id='npbCacheAll' style='font-size:12px'>centang semua</a> \u00b7 <a href='#' id='npbCacheNone' style='font-size:12px'>kosongkan semua</a> \u00b7 <span id='npbCacheSum' style='font-size:12px;color:#333'></span></div>"+
           "<ul class='daftar' id='npbCacheList'>";
         (pv.entri||[]).forEach(function(it){
@@ -602,10 +602,10 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
         });
         h+="</ul>";
       }else{
-        h+="<div class='m'>Belum ada folder data yang dipilih di aplikasi ini \u2014 pilih folder data dulu (layar login), lalu kembali ke sini. Untuk sekarang Anda tetap bisa membersihkan sampah aplikasi lewat pilihan di bawah.</div>";
+        h+="<div class='m'>Belum ada folder data \u2014 pilih dulu di layar login. Sampah aplikasi tetap bisa dibersihkan di bawah.</div>";
       }
-      h+="<label style='display:block;margin:10px 0 4px;font-size:13px'><input type='checkbox' id='npbCacheJunk' checked> Bersihkan juga sampah aplikasi (paket pembaruan lama, cadangan versi lama, log, cache tampilan, sisa penginstal) \u2014 cadangan TERBARU dipertahankan agar ROLLBACK tetap bisa</label>"+
-        "<div class='m' style='background:#fff4f4'>Peringatan: folder/file yang TIDAK dicentang dihapus PERMANEN dan tidak bisa dikembalikan. Pastikan hanya sampah yang tidak Anda centang.</div>"+
+      h+="<label style='display:block;margin:10px 0 4px;font-size:13px'><input type='checkbox' id='npbCacheJunk' checked> Bersihkan juga sampah aplikasi (cadangan terbaru dipertahankan)</label>"+
+        "<div class='m' style='background:#fff4f4'>Peringatan: yang tidak dicentang dihapus permanen.</div>"+
         "<div id='npbCacheOutD' style='font-size:12px;color:#333;margin-top:6px;white-space:pre-wrap'></div>"+
         "<div style='text-align:right;margin-top:10px'><button class='s' id='npbCacheBatal'>Batal</button> <button class='bahaya' id='npbCacheGo'>HAPUS</button></div></div>";
       cacheDlg.innerHTML=h;
@@ -638,12 +638,11 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
         });
         var junkEl=cacheDlg.querySelector("#npbCacheJunk");
         var junk=!!(junkEl&&junkEl.checked);
-        if(!hapusNama.length&&!junk){alert("Tidak ada yang perlu dihapus: semua item dicentang (dilindungi) dan sampah aplikasi tidak dipilih.");return;}
-        var konfirm="Hapus sampah sekarang?\n\n";
-        if(hapusNama.length)konfirm+="DIHAPUS dari folder data ("+hapusNama.length+" item):\n  - "+hapusNama.join("\n  - ")+"\n";
-        else konfirm+="Semua isi folder data DILINDUNGI (tidak ada yang dihapus dari folder data).\n";
-        konfirm+=junk?"\nSampah aplikasi juga dibersihkan (paket pembaruan lama, cadangan lama, log, cache tampilan, sisa penginstal).":"\nSampah aplikasi TIDAK dibersihkan (centangnya dilepas).";
-        konfirm+="\n\nFolder/file yang dihapus tidak bisa dikembalikan.";
+        if(!hapusNama.length&&!junk){alert("Tidak ada yang dihapus: semua item dilindungi.");return;}
+        var konfirm="Hapus sekarang?\n\n";
+        if(hapusNama.length)konfirm+="DIHAPUS ("+hapusNama.length+" item):\n  - "+hapusNama.join("\n  - ")+"\n";
+        konfirm+=junk?"\nTermasuk sampah aplikasi.":"\nSampah aplikasi tidak disertakan.";
+        konfirm+="\n\nYang dihapus tidak bisa dikembalikan.";
         if(!confirm(konfirm))return;
         go.disabled=true;go.textContent="MEMULAI\u2026";
         try{
@@ -2014,7 +2013,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       '<span class="npbName" id="npbCName"></span>' +
       '<span class="npbRole" id="npbCRole"></span>' +
       '<span class="npbWarn" id="npbCWarn"></span>' +
-      '<button class="bSet" id="npbCSet" title="Pengaturan (khusus admin): persetujuan OTP Telegram + HAPUS CACHE file sampah aplikasi">PENGATURAN</button>' +
+      '<button class="bSet" id="npbCSet" title="Pengaturan (khusus admin)">PENGATURAN</button>' +
       '<button class="bUser" id="npbCUsers" title="Kelola pengguna (khusus admin)">PENGGUNA</button>' +
       '<button class="bPw" id="npbCPw" title="Ganti kata sandi sendiri">SANDI</button>' +
       '<button class="bOut" id="npbCOut" title="Keluar">KELUAR</button>';
@@ -2712,13 +2711,23 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 .npbFeat .npbNm{font-size:13px;font-weight:bold;letter-spacing:.3px;line-height:1.25}
 #npbNavBar{display:flex;align-items:center;gap:12px;margin:2px 0 10px;flex-wrap:wrap}
 #npbNavBar .npbCrumb{font-size:13px;color:#9eb0c7;font-weight:bold;letter-spacing:.5px}
+/* ===== v2.0: HALAMAN UTAMA - brand NPB NYELL + judul G034 tampil menarik ===== */
+.header .npbBrand{font-size:23px;font-weight:900;letter-spacing:1.6px;color:#eaf2fc;line-height:1.15}
+.header .npbBrand .npbBrandNy{background:linear-gradient(90deg,var(--cyan) 0%,var(--blue) 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+h1.npbHero{margin:8px 0 4px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+h1.npbHero .npbHeroT{font-size:36px;font-weight:900;letter-spacing:3.5px;background:linear-gradient(92deg,#f2fbff 0%,var(--cyan) 55%,var(--blue) 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;filter:drop-shadow(0 0 16px rgba(85,213,206,.30))}
+.npbVerPill{display:inline-flex;align-items:center;gap:7px;vertical-align:middle;background:rgba(6,182,212,.10);border:1px solid rgba(85,213,206,.45);color:var(--cyan);font-size:12px;font-weight:700;letter-spacing:.8px;padding:5px 13px;border-radius:999px;box-shadow:0 0 16px rgba(85,213,206,.16)}
+.npbVerPill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan);animation:npbVerPulse 2.4s ease-in-out infinite}
+@keyframes npbVerPulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media(max-width:700px){h1.npbHero .npbHeroT{font-size:27px;letter-spacing:2px}}
 </style>
 
 </head>
 <body>
 <div class="container">
- <div class="header"><img class="logo" alt="NPB" src="data:image/webp;base64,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"><div><b style="font-size:21px">NPB <span style="color:var(--cyan)">NYELL</span></b></div></div>
- <h1>G034 <span class="pill" style="vertical-align:middle">VERSI v1.98</span></h1>
+ <div class="header"><img class="logo" alt="NPB" src="data:image/webp;base64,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"><div class="npbBrand">NPB <span class="npbBrandNy">NYELL</span></div></div>
+ <h1 class="npbHero"><span class="npbHeroT">G034</span><span class="pill npbVerPill" id="npbVerPill">VERSI v2.0</span></h1>
+ <script>try{var npbVm=document.querySelector('meta[name="npb-version"]'),npbVp=document.getElementById("npbVerPill");if(npbVm&&npbVp&&npbVm.content)npbVp.textContent="VERSI "+npbVm.content;}catch(e){}</script>
  <div id="npbNavBar" class="hidden"><button class="secondary" id="npbBackMenu" onclick="npbShowMenu()">&#8962; MENU UTAMA</button><span class="npbCrumb" id="npbCrumb"></span></div>
  <!-- v1.14: panel PILIH FOLDER DATA pindah ke HALAMAN LOGIN (npbGFolder) — layar utama bebas pemilih folder -->
  <input id="folderDirInput" type="file" webkitdirectory class="hidden" aria-hidden="true" tabindex="-1" title="Mode kompatibel: pilih folder data">
@@ -2739,7 +2748,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <button class="npbFeat" id="npbFeatDpddup" onclick="npbOpen('dpddup')"><span class="npbIco">🔁</span><span class="npbNm">ID DPD DOUBLE</span></button>
    <button class="npbFeat" id="npbFeatKkso" onclick="npbOpen('kkso')"><span class="npbIco">🏭</span><span class="npbNm">KKSO</span></button>
    <button class="npbFeat" id="npbFeatExpdate" onclick="npbOpen('expdate')"><span class="npbIco">⏳</span><span class="npbNm">EXPDATE</span></button>
-   <button class="npbFeat" id="npbFeatItb" onclick="npbOpen('itb')" title="v1.90: deteksi stok stagnan (Stuck 28/14/7/3 Hari) dari TRNH HARIAN (TRNH1) + TRNH BULANAN (TRNH2) + MASTERDC + ketplu"><span class="npbIco">&#10052;</span><span class="npbNm">ITEM TIDAK BERGERAK</span></button>
+   <button class="npbFeat" id="npbFeatItb" onclick="npbOpen('itb')" title="Deteksi stok stagnan (28/14/7/3 hari)"><span class="npbIco">&#10052;</span><span class="npbNm">ITEM TIDAK BERGERAK</span></button>
   </div>
  </div>
 
@@ -2752,32 +2761,32 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
   <div class="card">
    <h2>📥 SUMBER DATA &mdash; 9 Slot File (Permanen)</h2>
    <div class="actions" style="margin:10px 0 8px">
-    <button class="secondary" onclick="sumberRestoreFromFolder()" title="Isi ulang slot SUMBER dari folder data (misal setelah ganti komputer atau bersih-bersih browser)">PULIHKAN DARI FOLDER</button>
+    <button class="secondary" onclick="sumberRestoreFromFolder()" title="Isi ulang slot dari folder data">PULIHKAN DARI FOLDER</button>
     <button class="secondary" onclick="sumberRender()" title="Muat ulang tampilan slot &amp; riwayat">SEGARKAN TAMPILAN</button>
    </div>
    <span class="pill" id="sumberInfo">SUMBER: memuat...</span>
-   <div class="status" id="sumberStatus">Pilih file untuk tiap slot. File yang sudah masuk tetap dipakai sampai Anda upload ulang.</div>
+   <div class="status" id="sumberStatus">Pilih file untuk tiap slot.</div>
    <div class="cpPanel" id="sumberAutoPanel" style="margin-top:10px">
     <div class="cpTitle">FOLDER SUMBER OTOMATIS <span class="cpStat dim" id="sumberAutoName">belum ada folder</span></div>
-    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih sekali. File di folder ini diambil sesuai nama/inisial slot: MINOR, LPP, HRGBELI, MSTXHG, DISP, MASTERDC, STOR, TRNH1 (TRNH HARIAN). TRNH BULANAN (TRNH2) TIDAK diambil dari folder sumber — upload manual di ITEM TIDAK BERGERAK.">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled>AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber (slot dan backup tidak dihapus)">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
+    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih folder sumber sekali — file diambil otomatis sesuai nama slot.">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled>AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
     <div class="status" id="sumberAutoStatus" style="margin:6px 0 0;white-space:pre-line">Belum ada folder sumber.</div>
    </div>
    <div id="sumberGrid"></div>
    <input type="file" id="sumberPickInput" class="hidden" aria-hidden="true" tabindex="-1">
    <input type="file" id="sumberSrvDirInput" webkitdirectory class="hidden" aria-hidden="true" tabindex="-1" title="Mode kompatibel: pilih folder server">
-   <input type="file" id="sumberSrvFileInput" multiple class="hidden" aria-hidden="true" tabindex="-1" title="Cadangan v1.47: pilih file di folder server lewat jendela file biasa (bisa masuk \\server\share)">
+   <input type="file" id="sumberSrvFileInput" multiple class="hidden" aria-hidden="true" tabindex="-1" title="Pilih file di folder server">
    <!-- v1.58: panel DATA SERVER & CARI OTOMATIS disembunyikan (penyederhanaan SUMBER DATA). Elemen dipertahankan karena daftar lokasi SALIN FILE memakai kode yang sama. -->
    <div class="cpPanel hidden" id="sumberServerPanel" style="margin-top:14px">
     <div class="cpTitle">DATA SERVER &mdash; SALIN HRGBELI &middot; TRNH (SESUAI TANGGAL) &middot; MASTER DC DARI SERVER</div>
-    <div class="cpRow"><label style="min-width:210px">SERVER:</label><select id="sumberServerSel" class="dateSelect" style="min-width:240px;max-width:340px" onchange="sumberServerSelChange(this.value)" title="Pilih server tempat file disalin"></select><button class="cpBtn" onclick="sumberServerAdd()" title="Daftarkan server baru: nama server + folder data di server">＋ TAMBAH SERVER</button><button class="cpBtn" id="sumberServerEditBtn" onclick="sumberServerEdit()" title="Pilih ulang folder data server yang aktif (mis. setelah pindah alamat jaringan)">GANTI FOLDER</button><button class="cpBtn" onclick="sumberServerFilePick()" title="Cara pasti v1.47: pilih file HRGBELI / TRNH / MASTER DC langsung di folder server lewat jendela file biasa — bisa masuk \\server\share, Ctrl+A untuk memilih semua">PILIH FILE SERVER</button><button class="cpBtn red" id="sumberServerDelBtn" onclick="sumberServerDel()" title="Hapus server dari daftar (file di server tidak ikut terhapus)">HAPUS</button><button class="cpBtn" id="sumberServerAutoBtn" onclick="sumberSrvAuto()" title="CARI OTOMATIS v1.48: SEMUA folder &amp; subfolder di server (folder yang berbeda-beda, sampai 8 tingkat) diperiksa otomatis — HRGBELI &amp; MASTER DC terbaru + TRNH sesuai tanggal LANGSUNG disalin ke slot SUMBER (permanen + backup). Jenis yang tidak ada di server aktif dicari di server lain yang tersambung. Tanggal TRNH = kotak TRNH SESUAI TANGGAL; kosong = hari ini.">🔍 CARI OTOMATIS</button><button class="cpBtn" id="sumberServerScanBtn" onclick="sumberSrvScanUI()" title="Pindai folder server: tampilkan HRGBELI, TRNH &amp; MASTER DC yang ditemukan (v1.48: semua folder &amp; subfolder, sampai 8 tingkat)">SALIN DARI SERVER</button></div>
-    <div class="cpRow hidden" id="sumberServerAddRow"><label style="min-width:210px">NAMA SERVER BARU:</label><input type="text" id="sumberServerName" class="dateInput" style="min-width:200px;max-width:280px" placeholder="mis. DC G034 / SERVER JKT" maxlength="60"><button class="cpBtn" onclick="sumberServerSave()">PILIH FOLDER &amp; SIMPAN</button><button class="cpBtn red" onclick="sumberServerCancel()">BATAL</button><span class="cpStat dim">Isi nama server, klik PILIH FOLDER &amp; SIMPAN, lalu pilih folder data di server pada dialog yang muncul. Bila hasilnya 0 file: klik sekali lagi — jendela PILIH FILE biasa terbuka (bisa masuk \\server\share); atau langsung klik PILIH FILE SERVER.</span></div>
+    <div class="cpRow"><label style="min-width:210px">SERVER:</label><select id="sumberServerSel" class="dateSelect" style="min-width:240px;max-width:340px" onchange="sumberServerSelChange(this.value)" title="Pilih server tempat file disalin"></select><button class="cpBtn" onclick="sumberServerAdd()" title="Daftarkan server baru">＋ TAMBAH SERVER</button><button class="cpBtn" id="sumberServerEditBtn" onclick="sumberServerEdit()" title="Pilih ulang folder data server">GANTI FOLDER</button><button class="cpBtn" onclick="sumberServerFilePick()" title="Pilih file langsung di folder server">PILIH FILE SERVER</button><button class="cpBtn red" id="sumberServerDelBtn" onclick="sumberServerDel()" title="Hapus server dari daftar">HAPUS</button><button class="cpBtn" id="sumberServerAutoBtn" onclick="sumberSrvAuto()" title="Cari otomatis file terbaru di semua folder server">🔍 CARI OTOMATIS</button><button class="cpBtn" id="sumberServerScanBtn" onclick="sumberSrvScanUI()" title="Pindai folder server">SALIN DARI SERVER</button></div>
+    <div class="cpRow hidden" id="sumberServerAddRow"><label style="min-width:210px">NAMA SERVER BARU:</label><input type="text" id="sumberServerName" class="dateInput" style="min-width:200px;max-width:280px" placeholder="mis. DC G034 / SERVER JKT" maxlength="60"><button class="cpBtn" onclick="sumberServerSave()">PILIH FOLDER &amp; SIMPAN</button><button class="cpBtn red" onclick="sumberServerCancel()">BATAL</button><span class="cpStat dim">Isi nama server, klik PILIH FOLDER &amp; SIMPAN.</span></div>
     <span class="pill" id="sumberSrvInfo">DATA SERVER: memuat...</span>
     <div id="sumberSrvScanPanel" class="hidden" style="margin-top:10px">
-     <div class="cpRow"><label style="min-width:210px">TRNH SESUAI TANGGAL:</label><input type="date" id="sumberSrvDate" class="dateInput" onchange="sumberSrvRenderList()" title="Filter file TRNH sesuai tanggal ini — dicocokkan ke angka tanggal di nama file (YYYYMMDD, DDMMYYYY, dll.) atau ke tanggal file"><button class="cpBtn" onclick="sumberSrvScanUI()" title="Pindai ulang folder server">PINDAI ULANG</button><span class="cpStat dim">Kosongkan tanggal untuk menampilkan semua file TRNH. CARI OTOMATIS memakai tanggal ini — kosong = hari ini; tanggal TRNH juga dicocokkan ke NAMA FOLDER (mis. \TRNH\20261115\).</span></div>
+     <div class="cpRow"><label style="min-width:210px">TRNH SESUAI TANGGAL:</label><input type="date" id="sumberSrvDate" class="dateInput" onchange="sumberSrvRenderList()" title="Filter TRNH sesuai tanggal"><button class="cpBtn" onclick="sumberSrvScanUI()" title="Pindai ulang folder server">PINDAI ULANG</button><span class="cpStat dim">Kosongkan tanggal untuk menampilkan semua file TRNH.</span></div>
      <div class="tablewrap" style="max-height:300px"><table><thead><tr><th style="width:36px">✓</th><th>Jenis</th><th>File (jalur di folder server)</th><th>Ukuran</th><th>Tgl File</th></tr></thead><tbody id="sumberSrvListBody"><tr><td colspan="5">Belum dipindai — klik SALIN DARI SERVER.</td></tr></tbody></table></div>
-     <div class="actions" style="margin:8px 0 4px"><button class="primary" onclick="sumberSrvToSlots()" title="Salin file tercentang ke slot SUMBER: HRGBELI, TRNH &amp; MASTER DC — permanen + backup otomatis">📥 SALIN KE SUMBER (PERMANEN + BACKUP)</button><button class="secondary" onclick="sumberSrvToFolder()" title="Salin file tercentang apa adanya ke folder komputer yang Anda pilih">📁 SALIN KE FOLDER PILIHAN...</button></div>
+     <div class="actions" style="margin:8px 0 4px"><button class="primary" onclick="sumberSrvToSlots()" title="Salin file tercentang ke slot SUMBER">📥 SALIN KE SUMBER (PERMANEN + BACKUP)</button><button class="secondary" onclick="sumberSrvToFolder()" title="Salin file tercentang ke folder pilihan">📁 SALIN KE FOLDER PILIHAN...</button></div>
     </div>
-    <div class="status" id="sumberSrvStatus">Belum ada server terdaftar. Klik ＋ TAMBAH SERVER: isi nama server, lalu pilih folder data di server.</div>
+    <div class="status" id="sumberSrvStatus">Belum ada server terdaftar.</div>
    </div>
    <div class="cpPanel" style="margin-top:14px">
     <div class="cpTitle">RIWAYAT BACKUP UPLOAD</div>
@@ -9944,18 +9953,18 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     { key: "minor",   no: 1, label: "MINOR",     folder: "MINOR",    hint: "Minor.csv",                         accept: ".csv",      use: ["LINE00", "FRAC"],          targets: [{ tab: "cline00", input: "cp00MinorInput" }, { tab: "pfrac", input: "cpFrMinorInput" }] },
     { key: "lpp",     no: 2, label: "LPP",       folder: "LPP",      hint: "Lpp.csv",                           accept: ".csv",      use: ["LINE00", "KKSO", "EXPDATE"], targets: [{ tab: "cline00", input: "cp00LppInput" }, { tab: "kkso", input: "kksoLppInput" }, { tab: "expdate", input: "expLppInput" }] },
     { key: "hrgbeli", no: 3, label: "HRGBELI",   folder: "HRGBELI",  hint: "hrgbeli.csv",                       accept: ".csv",      use: ["LINE00"],                 targets: [{ tab: "cline00", input: "cp00HrgbeliInput" }] },
-    { key: "mstxhg",  no: 4, label: "MSTXHG",    folder: "MSTXHG",   hint: "MSTXHG{bln}*.CSV (boleh > 1 file)", accept: ".csv", multi: true, use: ["KKSO"],     targets: [{ tab: "kkso", input: "kksoMstxInput" }] },
-    { key: "disp",    no: 5, label: "DISP",      folder: "DISP",     hint: "DISP.csv (display)",                accept: ".csv",      use: ["KKSO", "EXPDATE"],         targets: [{ tab: "kkso", input: "kksoDispInput" }, { tab: "expdate", input: "expDispInput" }] },
+    { key: "mstxhg",  no: 4, label: "MSTXHG",    folder: "MSTXHG",   hint: "MSTXHG*.CSV (boleh >1 file)", accept: ".csv", multi: true, use: ["KKSO"],     targets: [{ tab: "kkso", input: "kksoMstxInput" }] },
+    { key: "disp",    no: 5, label: "DISP",      folder: "DISP",     hint: "DISP.csv",                         accept: ".csv",      use: ["KKSO", "EXPDATE"],         targets: [{ tab: "kkso", input: "kksoDispInput" }, { tab: "expdate", input: "expDispInput" }] },
     { key: "mdc",     no: 6, label: "MASTER DC", folder: "MASTERDC", hint: "MASTERDC (.DBF/.CSV)",              accept: ".dbf,.csv", use: ["KKSO", "EXPDATE", "ITEM TIDAK BERGERAK"], targets: [{ tab: "kkso", input: "kksoMdcInput" }, { tab: "expdate", input: "expMdcInput" }, { tab: "itb", input: "itbMdcInput" }] },
-    { key: "stor",    no: 7, label: "STOR",      folder: "STOR",     hint: "STOR (.DBF/.CSV) — dipakai KKSO & EXPDATE", accept: ".dbf,.csv", use: ["KKSO", "EXPDATE"], targets: [{ tab: "kkso", input: "kksoStorInput" }, { tab: "expdate", input: "expStoInput" }] },
-    { key: "trnh",    no: 8, label: "TRNH1",     folder: "TRNH1",    hint: "TRNH HARIAN — trnh1.csv — stok H-1 s.d H-6; diambil otomatis dari folder sumber tiap hari (file TRNH lengkap juga bisa)", accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh1Input" }], alt: "TRNH" },
+    { key: "stor",    no: 7, label: "STOR",      folder: "STOR",     hint: "STOR .DBF/.CSV",                   accept: ".dbf,.csv", use: ["KKSO", "EXPDATE"], targets: [{ tab: "kkso", input: "kksoStorInput" }, { tab: "expdate", input: "expStoInput" }] },
+    { key: "trnh",    no: 8, label: "TRNH1",     folder: "TRNH1",    hint: "trnh1.csv (harian)",                accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh1Input" }], alt: "TRNH" },
     /* v1.90: slot TRNH2 — pasangan TRNH1 untuk fitur ITEM TIDAK BERGERAK.
        v1.93: TRNH2 = TRNH BULANAN — manual:true berarti TIDAK PERNAH
        diambil otomatis dari folder sumber (autoMatch) dan TIDAK diisi
        tombol AMBIL DARI SUMBER; file masuk slot hanya lewat UPLOAD
        MANUAL pengguna di layar ITEM TIDAK BERGERAK (tersimpan permanen
        + backup, dipulihkan otomatis saat layar itu dibuka kembali). */
-    { key: "trnh2",   no: 9, label: "TRNH2",     folder: "TRNH2",    hint: "TRNH BULAN — trnh2.csv — stok H-7 s.d H-31 — UPLOAD MANUAL (tidak diambil dari folder sumber; perbarui tiap akhir bulan)", accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh2Input" }], manual: true }
+    { key: "trnh2",   no: 9, label: "TRNH2",     folder: "TRNH2",    hint: "trnh2.csv (bulanan — upload manual)", accept: ".dbf,.csv", use: ["ITEM TIDAK BERGERAK"], targets: [{ tab: "itb", input: "itbTrnh2Input" }], manual: true }
   ];
   var BY_KEY = {}; SLOTS.forEach(function (s) { BY_KEY[s.key] = s; });
   var FEAT_TITLE = { cline00: "LINE00", pfrac: "FRAC", kkso: "KKSO", expdate: "EXPDATE", itb: "ITEM TIDAK BERGERAK" };
@@ -10314,7 +10323,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       } catch (eS) {}
     }
     sumberRender();
-    if (st) st.textContent = n ? ("✓ " + n + " slot (" + nama.join(", ") + " — " + fileN + " file) dipulihkan dari folder data\\SUMBER\\ — PERMANEN sampai Anda upload lagi. Semua fitur bisa langsung AMBIL DARI SUMBER.") : "Tidak ada file di folder data\\SUMBER\\<slot>\\. Upload dulu lewat layar SUMBER DATA.";
+    if (st) st.textContent = n ? ("✓ " + n + " slot (" + nama.join(", ") + " — " + fileN + " file) dipulihkan dari folder data.") : "Tidak ada file di folder data\\SUMBER\\.";
   };
 
   /* ---------- hapus slot (arsip folder tidak dihapus) ---------- */
@@ -10981,7 +10990,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
 
   /* ---------- render layar SUMBER ---------- */
   function slotRow(s, rec) {
-    var useTxt = (s.use && s.use.length) ? ("dipakai di: " + s.use.join(", ")) : "disimpan saja";
+    var useTxt = (s.use && s.use.length) ? ("\u2192 " + s.use.join(", ")) : "";
     var info = rec
       ? '<span class="cpStat" style="color:#7ee7a2">✓ ' + escS(rec.count > 1 ? (rec.count + " file — " + rec.name + " (+" + (rec.count - 1) + " lagi)") : rec.name) +
         " · " + escS(fmtSize(rec.size)) + " · upload " + escS(fmtWaktu(rec.uploaded)) +
@@ -10991,7 +11000,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       : '<span class="cpStat dim">kosong</span>';
     return '<div class="cpRow"><label style="min-width:210px">' + s.no + ". " + escS(s.label) + ' <span class="cpStat dim">(' + escS(s.hint) + ')</span>:</label>' + info +
       '<button class="cpBtn" onclick="sumberPick(\'' + s.key + '\')">' + (rec ? "GANTI FILE" : "PILIH FILE") + '</button>' +
-      (rec && s.use && s.use.length ? '<button class="cpBtn" onclick="sumberPakai(\'' + s.key + '\')" title="Kirim file ini ke semua layar fitur yang memakainya">PAKAI</button>' : "") +
+      (rec && s.use && s.use.length ? '<button class="cpBtn" onclick="sumberPakai(\'' + s.key + '\')" title="Kirim file ke semua layar fitur">PAKAI</button>' : "") +
       (rec ? '<button class="cpBtn red" onclick="sumberHapus(\'' + s.key + '\')">HAPUS</button>' : "") +
       '<span class="cpStat dim">' + useTxt + "</span></div>";
   }
@@ -11004,7 +11013,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     var root = folderRoot();
     var info = $("sumberInfo");
     if (info) info.textContent = "SUMBER: " + total + "/9 slot terisi · " +
-      (root ? ("folder data: " + (root.name || "?") + " — backup aktif (BACKUP\\<nama file>\\<tanggal>)") : "folder data belum dipilih — file permanen di penyimpanan aplikasi, backup folder jalan otomatis saat folder data aktif");
+      (root ? ("folder data: " + (root.name || "?")) : "folder data belum dipilih");
     var logs = await slogAll();
     var tb = $("sumberLogBody");
     if (tb) tb.innerHTML = logs.length ? logs.map(function (l) {
