@@ -1,7 +1,7 @@
 CARA PAKAI APLIKASI BLI
 =======================
 
-CATATAN (v1.97): keterangan CARA KERJA tiap fitur (yang dahulu
+CATATAN (v1.98): keterangan CARA KERJA tiap fitur (yang dahulu
 tampil sebagai teks kecil di layar aplikasi) kini dibukukan
 terpisah di file CARA-KERJA-FITUR.txt - satu file TXT berisi
 cara kerja semua fitur: SUMBER DATA, SALIN FILE, JADWAL, PBRO,
@@ -36,12 +36,20 @@ Bila kode aplikasi di-push ke repo GitHub (jalankan
 cargo run --bin push-ke-github sekali), GitHub Actions otomatis
 membangun dan menaruh paket pembaruan di dalam repo (folder dist/).
 
+CEK OTOMATIS (v1.98): setelah alamat repo diisi sekali (langkah 2
+di bawah), aplikasi MEMERIKSA PEMBARUAN SENDIRI setiap kali dibuka
+(diam-diam, paling sering tiap 12 jam). Bila ada versi baru, notif
+kecil "PEMBARUAN vX.X TERSEDIA" muncul di pojok kanan-bawah -
+klik notif itu untuk membuka jendela pembaruan. Tidak ada versi
+baru / internet gagal -> tidak muncul apa pun (tidak mengganggu).
+
 Di aplikasi, untuk mengambil pembaruan LANGSUNG dari repo GitHub:
   1. klik tombol NPB NYELL (pojok kanan atas)
   2. pada bagian "Pembaruan otomatis dari repo GitHub",
      isi alamat repo (mis. https://github.com/USER/Bli) - TERSIMPAN
   3. klik CEK PEMBARUAN GITHUB - aplikasi membaca versi repo
-     (dist/VERSION.txt) dan membandingkannya dengan versi aktif
+     (dist/VERSION.txt, dikunci commit SHA supaya selalu segar)
+     dan membandingkannya dengan versi aktif
   4. bila ada versi lebih baru, klik UNDUH & PASANG PEMBARUAN -
      HOST (bukan halaman web) yang mengunduh: ia mengunci commit
      SHA terbaru lewat api.github.com, mengambil VERSION.txt dan
@@ -58,7 +66,8 @@ dist/Bli-update.zip otomatis).
 
 Setelah itu, setiap kali Anda mengunggah kode baru (git push atau
 cargo run --bin push-ke-github), paket pembaruan baru dibuat otomatis -
-cukup klik CEK PEMBARUAN GITHUB di aplikasi untuk mengambilnya.
+aplikasi menemukannya sendiri saat dibuka (notif PEMBARUAN TERSEDIA),
+atau klik CEK PEMBARUAN GITHUB untuk memeriksa sekarang.
 
 PEMBARUAN MANUAL MENYELURUH (dari index.html sampai file host)
 ---------------------------------------------------------------

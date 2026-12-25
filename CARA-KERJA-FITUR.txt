@@ -1,6 +1,6 @@
 CARA KERJA SETIAP FITUR APLIKASI NPB NYELL (Bli)
 ================================================
-(v1.97 - kumpulan keterangan cara kerja fitur yang dahulu
+(v1.98 - kumpulan keterangan cara kerja fitur yang dahulu
 tampil sebagai teks kecil di dalam layar aplikasi; sejak
 v1.97 teks-teks itu dihapus dari layar dan dibukukan di
 file ini agar tampilan aplikasi lebih bersih.)
@@ -225,5 +225,9 @@ LAIN-LAIN (BUKAN FITUR PROSES)
 ------------------------------
 - PEMBARUAN APLIKASI (tombol NPB NYELL / versi): cek, unduh,
   pasang, dan rollback - lihat file CARA-PAKAI.txt.
+  Sejak v1.98 cek berjalan OTOMATIS saat aplikasi dibuka (senyap,
+  paling sering tiap 12 jam) bila alamat repo pernah disimpan;
+  ada versi baru -> notif kecil "PEMBARUAN vX.X TERSEDIA" di
+  pojok kanan-bawah (klik = buka jendela pembaruan).
 - PENGATURAN (khusus ADMIN): persetujuan Telegram untuk
   pembaruan + HAPUS CACHE - lihat file CARA-PAKAI.txt.

@@ -113,6 +113,9 @@ fn route(state: &Arc<AppState>, method: &str, raw_url: &str, token: &str, body: 
 }
 
 /// Jalur statis yang tidak boleh disajikan ke halaman (berkas sistem host).
+/// v1.98: ditambah berkas sumber/kunci repo & folder kode (berlaku bila exe
+/// dijalankan dari dalam checkout repo) serta kunci/sertifikat — tidak
+/// pernah menjadi aset pembaruan menyeluruh (index.html + js/css/gambar).
 fn blocked_static(rel: &str) -> bool {
     let first = rel.split('/').find(|s| !s.is_empty()).unwrap_or("");
     let lower = rel.to_ascii_lowercase();
@@ -120,6 +123,18 @@ fn blocked_static(rel: &str) -> bool {
     first_l == "update"
         || first_l == "backup"
         || first_l == ".git"
+        || first_l == "dist"
+        || first_l == ".cargo"
+        || first_l == ".github"
+        || first_l == "src"
+        || first_l == "tests"
+        || first_l == "target"
+        || first_l == "cargo.toml"
+        || first_l == "cargo.lock"
+        || first_l == "build.rs"
+        || first_l == ".gitattributes"
+        || first_l == ".gitignore"
+        || first_l == "push-log.txt"
         || first_l.starts_with(".webview")
         || lower == "error-log.txt"
         || lower == "installed-files.json"
@@ -130,6 +145,14 @@ fn blocked_static(rel: &str) -> bool {
         || lower.ends_with(".tmp")
         || lower.ends_with(".baru")
         || lower.ends_with(".npbtmp")
+        || lower.ends_with(".rs")
+        || lower.ends_with(".env")
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower.ends_with(".pfx")
+        || lower.ends_with(".p12")
+        || lower.ends_with(".crt")
+        || lower.ends_with(".csr")
 }
 
 /// Tipe isi (MIME) menurut ekstensi file.
@@ -234,6 +257,11 @@ fn build_response(reply: Reply) -> Response<std::io::Cursor<Vec<u8>>> {
     };
     let mut resp = Response::from_data(data).with_status_code(status);
     resp = resp.with_header(content_type(&ct));
+    // v1.98: header pengaman standar — WebView2 tidak boleh menafsirkan
+    // jawaban JSON/bytes sebagai halaman lain (MIME sniffing).
+    if let Ok(h) = Header::from_bytes(&b"X-Content-Type-Options"[..], &b"nosniff"[..]) {
+        resp = resp.with_header(h);
+    }
     for (k, v) in headers {
         if let Ok(h) = Header::from_bytes(k.as_bytes(), v.as_bytes()) {
             resp = resp.with_header(h);

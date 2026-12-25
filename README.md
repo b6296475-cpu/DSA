@@ -99,7 +99,20 @@ Keduanya ditulis CI **dalam satu komit yang sama**, sehingga nomor versi dan isi
 
 Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan otomatis dari repo GitHub** → isi alamat repo → **CEK PEMBARUAN GITHUB**. Aplikasi membaca `dist/VERSION.txt` dari repo, membandingkan dengan versi aktif, lalu **host** (bukan halaman web) yang mengunduh `dist/Bli-update.zip`: host mengunci commit SHA terbaru lewat `api.github.com` (tanpa cache CDN), mengambil `VERSION.txt` + `Bli-update.zip` **dari commit yang sama**, memvalidasi versi di dalam zip, baru menulisnya ke folder `update\`, lalu memasangnya lewat mekanisme pembaruan menyeluruh yang sudah ada (cadangan + rollback + pembatas cadangan tetap berjalan). Repo harus **PUBLIC**.
 
+Sejak **v1.98** pemeriksaan berjalan **OTOMATIS saat aplikasi dibuka** — bila alamat repo pernah disimpan, aplikasi memeriksa diam-diam (paling sering tiap 12 jam) lewat endpoint host `update/check` (SHA-pinned, tanpa mengunduh paket); ada versi baru → notif kecil **"PEMBARUAN v… TERSEDIA"** muncul di pojok kanan-bawah, klik untuk membuka jendela pembaruan. Tidak ada versi baru / jaringan gagal → tidak ada yang tampil.
+
 Alur SHA-pinned inilah yang memperbaiki bug v1.95: dulu halaman web mengunduh `raw/HEAD/dist/Bli-update.zip` sendiri, sehingga saat `VERSION.txt` sudah baru tetapi zip masih lama (CI belum selesai / cache CDN), zip basi ditolak host dengan pesan "versi sama dengan yang sedang aktif".
+
+### v1.98 — CEK PEMBARUAN OTOMATIS saat aplikasi dibuka + pengerasan server + CI ber-cache
+
+Permintaan pemilik: *"jelajahi semua isi repo dan langsung upgrade apa yang menurutmu kurang/perlu diupgrade"*. Dari penjelajahan menyeluruh, kekurangan terbesar adalah deteksi versi baru yang selama ini **manual** (harus buka jendela versi → tekan CEK PEMBARUAN GITHUB) — padahal "aplikasi tidak mendeteksi versi terbaru" adalah keluhan berulang (v1.91, v1.96).
+
+- **Cek pembaruan otomatis (senyap)** — ~6 detik setelah aplikasi dibuka, bila alamat repo GitHub pernah disimpan, halaman memanggil endpoint host baru `POST /api/update/check`; versi repo lebih baru → notif kecil pojok kanan-bawah **"⬆ PEMBARUAN vX.X TERSEDIA"** (klik = buka jendela pembaruan; X / 60 detik = tutup). Bukan lebih baru / host gagal / repo belum disimpan → tidak ada yang tampil, tidak pernah mengganggu pemakaian. **Jeda 12 jam** antar-cek menjaga jatah `api.github.com` (60 permintaan/jam per IP).
+- **Endpoint `POST /api/update/check` (host)** — `update::cek_pembaruan`: jalur **UTAMA SHA-pinned** sama seperti unduhan v1.96 (`api.github.com` → SHA commit → `raw/{SHA}/dist/VERSION.txt` — URL per-SHA unik, mustahil kena cache CDN lama), **CADANGAN raw/HEAD** tanpa api.github.com (bebas batas laju) bila jalur utama ditolak. Hanya `VERSION.txt` (puluhan byte) yang diambil — tanpa menyentuh zip/`update\`. Balasan `{ok, current, repoVersion, newer, via, catatan}`; repo tidak sah/tidak terjangkau → 400 `{ok:false, error}`.
+- **Tombol CEK PEMBARUAN GITHUB ikut menyegarkan** — kini memakai `ghFetchVer` (host `update/check` dulu; fallback `raw/HEAD` frontend bila host exe masih versi lama) sehingga versi yang TAMPIL pun SHA-pinned segar, bukan salinan CDN.
+- **Pengerasan server** — semua jawaban kini membawa header `X-Content-Type-Options: nosniff` (WebView2 tidak boleh menafsirkan jawaban JSON/bytes sebagai halaman lain); daftar blacklist penyaji statis diperluas (folder `dist/`, `src/`, `tests/`, `target/`, `.cargo/`, `.github/`, `Cargo.toml/lock`, `build.rs`, `push-log.txt`, serta ekstensi `.rs .env .pem .key .pfx .p12 .crt .csr`) — berlaku bila exe dijalankan dari dalam checkout repo, tidak memengaruhi aset pembaruan menyeluruh (index.html + js/css/gambar).
+- **CI lebih cepat** — `Swatinem/rust-cache@v2` dipasang di job Linux (uji) dan Windows (build): dependensi + target build tidak dikompilasi ulang dari nol setiap push (kunci otomatis mengikuti Cargo.lock).
+- **Uji baru** — integrasi `tests/cek_flow.rs` (5 uji, server GitHub tiruan dengan konfigurasi yang bisa diubah saat uji berjalan): versi lebih baru → `newer:true` via `@SHA`; versi **sama dengan aktif** (diambil dinamis dari `/api/versions`, tidak bergantung nomor keras) dan versi lebih lama → `newer:false`; alamat jahil → 400 tanpa menyentuh jaringan; api.github.com 403 → jalur cadangan `@HEAD` + catatan; repo 404 → pesan syarat PUBLIC. Uji fungsional Node untuk logika frontend baru (`ghFetchVer`/`ghAutoCheck`/`ghToastTampil` — fungsi ASLI diekstrak dari `src/frontend.rs`): 16 pemeriksaan (host dipakai bila ada, fallback raw/HEAD, senyap tanpa repo/dalam jeda/bukan lebih baru/host gagal, notif tampil + stempel cek tercatat, klik isi buka jendela versi, X menutup tanpa membuka). Total **142 uji lulus** — 112 unit + seluruh uji integrasi (+5 alur cek); golden-vector tetap konsisten; 17/17 blok script frontend valid sintaks.
 
 ### v1.96 — PEMBARUAN GITHUB: unduhan zip basi ditolak host ("versi sama dengan yang sedang aktif")
 
@@ -398,13 +411,19 @@ Bli/
 │                            (pengganti .bat, perilaku & pesan sama)
 ├── tests/
 │   ├── common/            klien HTTP std + spawner server uji (bersama)
-│   ├── api.rs             99 uji integrasi API (pengganti test-api.sh)
-│   ├── update_flow.rs     31 uji alur pembaruan menyeluruh
+│   ├── api.rs             uji integrasi API (pengganti test-api.sh)
+│   ├── update_flow.rs     uji alur pembaruan menyeluruh
 │   │                      (pengganti test-update.sh)
-│   ├── bridge_host.rs     12 uji kontrak jembatan host vs golden
-│   │                      (pengganti tests/js/test-bridge.js)
+│   ├── unduh_flow.rs      9 uji alur unduh GitHub sisi host (v1.96)
+│   ├── cek_flow.rs        5 uji alur cek pembaruan tanpa unduh (v1.98)
+│   ├── cache_flow.rs      2 uji alur HAPUS CACHE (v1.93/v1.94)
+│   ├── otp_flow.rs        2 uji alur persetujuan Telegram
+│   ├── deteksi_flow.rs    3 uji alur deteksi pendukung (v1.86-v1.88)
+│   ├── perubahan_flow.rs  uji alur PERUBAHAN folder sumber custom (v1.89)
 │   ├── itb_flow.rs        4 uji alur ITEM TIDAK BERGERAK (v1.90; 124
 │   │                      pemeriksaan — port 4 skrip uji Python referensi)
+│   ├── bridge_host.rs     12 uji kontrak jembatan host vs golden
+│   │                      (pengganti tests/js/test-bridge.js)
 │   └── fixtures/          golden-vector mesin (line00, kkso, dpddup,
 │                          expdate, perubahan) — referensi beku
 └── .github/workflows/     build otomatis Bli.exe + uji Linux di Actions
@@ -428,6 +447,7 @@ Bli/
 | `PUT /api/fs/write?root=&path=` | tulis file (isi mentah) |
 | `POST /api/fs/mkdir`, `/api/fs/touch`, `/api/fs/remove` | buat folder/file, hapus |
 | `POST /api/update/download` | v1.96 — unduh paket pembaruan GitHub DI SISI HOST: kunci commit SHA (api.github.com), ambil VERSION.txt + Bli-update.zip dari commit yang sama, validasi versi zip sebelum menulis ke `update\Bli-update.zip` (memperbaiki zip basi dari CDN) |
+| `POST /api/update/check` | v1.98 — cek versi repo DI SISI HOST tanpa mengunduh paket: SHA-pinned + cadangan raw/HEAD; `{ok, current, repoVersion, newer, via}` — dipakai cek otomatis saat aplikasi dibuka & tombol CEK PEMBARUAN GITHUB |
 | `POST /api/versions`, `/api/update/apply`, `/api/rollback` | sistem versi & pembaruan menyeluruh (apply operator wajib persetujuan tombol bila aktif, v1.83–v1.87) |
 | `POST /api/otp/status`, `/api/otp/config`, `/api/otp/request`, `/api/otp/test` | persetujuan Telegram ber-tombol APPROVE/REJECT untuk pembaruan (v1.83; tombol tanpa kode v1.87) |
 | `POST /api/deteksi/status` | deteksi aplikasi pendukung (WebView2, Visual C++ Redistributable, Rust, Git — sesuai kebutuhan repo) — sekali jalan, hasil tersimpan di komputer; `{"paksa":true}` = cek ulang; memuat `memasang` + `pasangOtomatis` (v1.86–v1.88) |
@@ -452,6 +472,7 @@ Lima lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (c
 - **99 uji integrasi API** (`cargo test --test api`) — seluruh kontrak endpoint terhadap perilaku yang diharapkan index.html (termasuk mesin native v1.77–v1.80: line00, perubahan, kkso, dpddup, expdate).
 - **31 uji pembaruan menyeluruh** (`cargo test --test update_flow`) — paket ZIP multi-file, penyajian statis, penggantian host exe, penolakan exe palsu, rollback penuh (host exe kembali identik), pembersihan versi bawaan.
 - **9 uji alur unduh GitHub sisi host** (`cargo test --test unduh_flow`, v1.96) — server GitHub TIRUAN (tiny_http di 127.0.0.1, lewat `BLI_GH_API_BASE`/`BLI_GH_RAW_BASE`): unduh sukses (kunci SHA → VERSION.txt + zip dari commit sama → validasi → `update\Bli-update.zip` → apply terpasang → versi aktif berubah), zip BASI (VERSION.txt ≠ isi zip) ditolak 400 "belum konsisten" SEBELUM menyentuh `update\`, versi tidak naik (sama/lebih lama) ditolak 400, paket lama DIGANTI + sisa `.npbtmp` dibersihkan, alamat repo jahil ditolak tanpa menyentuh jaringan, repo 404 → pesan syarat PUBLIC, zip hilang → pesan paket tidak ditemukan, JALUR CADANGAN raw/HEAD saat api.github.com menjawab 403 batas laju (paket lebih baru diterima via `@HEAD`; paket sama-dengan-aktif tetap ditolak).
+- **5 uji alur cek pembaruan tanpa unduh** (`cargo test --test cek_flow`, v1.98) — server GitHub tiruan dengan konfigurasi TERUBAH-SAAT-UJI (Arc<Mutex>): versi repo lebih baru → `newer:true` via `@SHA`, versi SAMA dengan aktif (nomornya diambil dinamis dari `/api/versions`) dan versi lebih lama → `newer:false`, alamat repo jahil → 400 tanpa menyentuh jaringan, api.github.com 403 → jalur cadangan `@HEAD` + catatan, repo 404 → pesan syarat PUBLIC. Ditambah uji fungsional Node untuk logika frontend `ghFetchVer`/`ghAutoCheck`/`ghToastTampil` (fungsi asli diekstrak dari `src/frontend.rs`; 16 pemeriksaan: host dipakai bila ada, fallback raw/HEAD, senyap tanpa repo/dalam jeda 12 jam/bukan lebih baru/host gagal, notif tampil + stempel cek tercatat, klik isi membuka jendela versi, X menutup tanpa membuka).
 - **12 uji jembatan host** (`cargo test --test bridge_host`) — kontrak jembatan native vs golden (hasil identik, log, replay progress, fallback 404 host-lama, penerusan error mesin).
 - **4 uji alur ITEM TIDAK BERGERAK** (`cargo test --test itb_flow`, v1.90; 124 pemeriksaan) — port lengkap 4 skrip uji Python referensi: layout 12 kolom & sumber field (masterdc/ketplu/trnh), koreksi lt-masterdc + depo Y/N + filter ptag R/r + gross acost kosong, cell stok KOSONG NaN-safe + URUTAN_STUCK kronologis (stock31 memutus run), TGLUPD dinamis (3 format + kosong) + file TRNH tunggal lengkap, MASTERDC versi DBF.
 - **2 uji alur HAPUS CACHE** (`cargo test --test cache_flow`, v1.93+v1.94; 48 pemeriksaan) — v1.93: gerbang peran (operator 403 AdminOnly tanpa menghapus apa pun), laporan 6 kategori, file sampah terhapus, cadangan TERBARU selamat (rollback tetap bisa), file inti (Bli.exe/index.html/installed-files.json) selamat, log dikosongkan, idempoten. v1.94: pratinjau folder data utama (entri + ukuran + folder dulu), gerbang admin di preview/clean/progress, nama keep jahil (`../`, `a/b`) ditolak 400, keep-list dipertahankan TANPA peduli huruf besar/kecil, sisanya dihapus bersih, folder data itu sendiri tetap ada, sampah aplikasi ikut dibersihkan (cadangan terbaru selamat), laporan 7 kategori + daftar dipertahankan, progres berakhir fase selesai/100%, panggilan gaya lama tetap sinkron.

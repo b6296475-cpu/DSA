@@ -21,6 +21,12 @@ jobs:
       - name: Pasang Rust (stable)
         uses: dtolnay/rust-toolchain@stable
 
+      # v1.98: cache dependensi + target build Rust — CI jalan jauh lebih
+      # cepat (job Linux & Windows tidak mengompilasi ulang ~250 crate
+      # dari nol setiap kali; kunci otomatis mengikuti Cargo.lock).
+      - name: Cache build Rust
+        uses: Swatinem/rust-cache@v2
+
       - name: Verifikasi golden-vector dari mesin Rust
         run: cargo run --bin gen-golden
 
@@ -35,6 +41,13 @@ jobs:
 
       - name: Pasang Rust (stable)
         uses: dtolnay/rust-toolchain@stable
+
+      # v1.98: cache build Windows (tao/wry/rfd terasa berat — hemat
+      # beberapa menit per build); prefix berbeda dari job Linux.
+      - name: Cache build Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "windows"
 
       # v1.81: jembatan native v1.78 diterapkan oleh port Rust
       # (src/bin/apply-bridges.rs — idempoten, jangkar terverifikasi).

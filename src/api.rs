@@ -111,6 +111,11 @@ pub fn handle_api(
         // Memperbaiki bug v1.95: zip basi dari CDN ditolak host dengan
         // "versi sama dengan yang sedang aktif".
         ("POST", "/api/update/download") => api_update_download(state, body),
+        // v1.98: cek versi repo DI SISI HOST tanpa mengunduh paket —
+        // dipakai pemeriksaan OTOMATIS saat aplikasi dibuka (ghAutoCheck)
+        // dan tombol CEK PEMBARUAN GITHUB. Jalur SHA-pinned yang sama
+        // dengan unduhan sehingga versi tampil selalu segar.
+        ("POST", "/api/update/check") => api_update_check(state, body),
         ("POST", "/api/otp/status") => api_otp_status(state),
         ("POST", "/api/otp/config") => api_otp_config(state, body),
         ("POST", "/api/otp/request") => api_otp_request(state, body),
@@ -556,6 +561,28 @@ fn api_update_download(state: &AppState, body: &[u8]) -> Reply {
         Err(e) => {
             state.log_line("warn", &format!("Unduhan paket pembaruan gagal: {}", e));
             err_reply(&ApiError::bad_request(e))
+        }
+    }
+}
+
+/// POST /api/update/check — cek versi repo GitHub DI SISI HOST tanpa
+/// mengunduh paket (v1.98). Jalur SHA-pinned (api.github.com -> raw/{SHA})
+/// dengan cadangan raw/HEAD, sama seperti unduhan, sehingga versi yang
+/// terbaca selalu segar. Berhasil: {ok:true, current, repoVersion, newer,
+/// via}; repo tidak sah / tidak terjangkau: 400 {ok:false, error} —
+/// pemeriksa otomatis frontend mengabaikan galat ini secara senyap.
+fn api_update_check(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct CheckBody {
+        #[serde(default)]
+        repo: String,
+    }
+    let b: CheckBody = parse_body(body).unwrap_or_default();
+    match update::cek_pembaruan(state, b.repo.trim()) {
+        Ok(c) => Reply::ok_json(serde_json::to_value(c).unwrap_or(json!({}))),
+        Err(e) => {
+            state.log_line("info", &format!("Cek pembaruan repo gagal: {}", e));
+            Reply::Json(400, json!({ "ok": false, "error": e, "code": "InvalidParametersError" }))
         }
     }
 }

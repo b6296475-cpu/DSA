@@ -1265,6 +1265,111 @@ fn unduh_raw_head(state: &AppState, repo: &str, raw: &str) -> Result<InfoUnduhan
     validasi_dan_pasang(state, repo, &bytes, &via, None, "")
 }
 
+// ================= v1.98: CEK PEMBARUAN TANPA UNDUH =================
+//
+// Permintaan turunan (pemilik berkali-kali kena masalah "aplikasi tidak
+// mendeteksi versi terbaru"): pengguna tidak harus membuka jendela versi
+// dan menekan tombol CEK PEMBARUAN GITHUB hanya untuk TAHU ada versi
+// baru. Sejak v1.98 halaman memeriksa OTOMATIS saat aplikasi dibuka
+// (senyap, paling sering tiap 12 jam) lewat endpoint
+// POST /api/update/check -> fungsi ini. Jalur sama persis dengan unduhan
+// (SHA-pinned + cadangan raw/HEAD) sehingga versi yang terbaca SELALU
+// segar — bukan salinan lama dari cache CDN; hanya VERSION.txt (puluhan
+// byte) yang diambil, tanpa menyentuh zip/`update\`.
+
+/// Hasil cek versi repo untuk endpoint /api/update/check (v1.98).
+#[derive(Serialize)]
+pub struct CekPembaruan {
+    pub ok: bool,
+    /// Versi aktif saat ini (mis. "v1.98").
+    pub current: String,
+    /// Versi di repo (tanpa awalan "v", mis. "1.99").
+    #[serde(rename = "repoVersion")]
+    pub repo_version: String,
+    /// true = repo LEBIH BARU dari versi aktif.
+    pub newer: bool,
+    /// Jalur asal versi ("dist/VERSION.txt@<SHA>" atau "...@HEAD").
+    pub via: String,
+    /// Kosong pada jalur utama; terisi bila memakai jalur cadangan.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub catatan: String,
+}
+
+/// Cek versi terbaru di repo TANPA mengunduh paket (v1.98) — dipakai
+/// pemeriksaan otomatis saat aplikasi dibuka dan tombol CEK PEMBARUAN
+/// GITHUB. Jalur UTAMA mengunci commit SHA lewat api.github.com (jawaban
+/// tanpa cache CDN — versi pasti segar); jalur CADANGAN raw/HEAD dipakai
+/// bila api.github.com menolak (mis. batas laju 60 permintaan/jam per IP).
+/// Galat -> Err (repo tidak sah / tidak terjangkau); sukses -> CekPembaruan.
+pub fn cek_pembaruan(state: &AppState, repo_in: &str) -> Result<CekPembaruan, String> {
+    let repo = normalize_repo(repo_in).ok_or_else(|| {
+        "alamat repo tidak dikenali — isi seperti https://github.com/USER/REPO atau USER/REPO"
+            .to_string()
+    })?;
+    let raw = gh_raw_base();
+    let aktif = state.active_version();
+    let v_aktif = aktif
+        .trim()
+        .trim_start_matches(|c| c == 'v' || c == 'V')
+        .to_string();
+
+    // UTAMA: SHA-pinned — VERSION.txt dari commit terbaru (URL per-SHA
+    // unik sehingga tidak mungkin tersaji salinan lama dari cache CDN)
+    let hasil_sha = repo_cabang_dan_sha(&repo).and_then(|(_cabang, sha)| {
+        for p in GH_VERSI {
+            if let Ok(b) = http_get(&format!("{}/{}/{}/{}", raw, repo, sha, p), 64 * 1024) {
+                if let Some(v) = versi_teks_sah(&String::from_utf8_lossy(&b)) {
+                    return Ok((v, format!("{}@{}", p, &sha[..7.min(sha.len())])));
+                }
+            }
+        }
+        Err(format!(
+            "dist/VERSION.txt tidak ditemukan / tidak sah di commit terbaru ({}): pastikan dist sudah di-push",
+            &sha[..7.min(sha.len())]
+        ))
+    });
+
+    let (v_repo, via, catatan) = match hasil_sha {
+        Ok((v, via)) => (v, via, String::new()),
+        Err(e_utama) => {
+            // CADANGAN: raw/HEAD tanpa api.github.com (bebas batas laju)
+            let mut ketemu: Option<(String, String)> = None;
+            for p in GH_VERSI {
+                if let Ok(b) = http_get(&format!("{}/{}/HEAD/{}", raw, repo, p), 64 * 1024) {
+                    if let Some(v) = versi_teks_sah(&String::from_utf8_lossy(&b)) {
+                        ketemu = Some((v, format!("{}@HEAD", p)));
+                        break;
+                    }
+                }
+            }
+            match ketemu {
+                Some((v, via)) => {
+                    let catatan = format!(
+                        "jalur utama gagal ({}); versi dibaca dari jalur cadangan raw/HEAD",
+                        e_utama
+                    );
+                    (v, via, catatan)
+                }
+                None => {
+                    return Err(format!(
+                        "{} | jalur cadangan raw/HEAD juga gagal — pastikan repo PUBLIC dan dist/VERSION.txt sudah di-push",
+                        e_utama
+                    ));
+                }
+            }
+        }
+    };
+
+    Ok(CekPembaruan {
+        ok: true,
+        current: aktif,
+        newer: bandingkan_versi(&v_repo, &v_aktif) == std::cmp::Ordering::Greater,
+        repo_version: v_repo,
+        via,
+        catatan,
+    })
+}
+
 /// Coba unduh paket zip dari daftar nama fallback (dist/, update/, akar);
 /// kembalikan (isi, nama path di repo). Galat bila tidak ada yang berhasil.
 fn ambil_paket(raw: &str, prefiks: &str) -> Result<(Vec<u8>, String), String> {
