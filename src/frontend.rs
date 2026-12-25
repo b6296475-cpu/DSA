@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.5">
+<meta name="npb-version" content="v2.6">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3305,7 +3305,9 @@ h1.npbHero .npbHeroT{font-size:36px;font-weight:900;letter-spacing:3.5px;backgro
     <div class="cpRow"><label>MASTERDC (.DBF/.CSV):</label><span class="cpPath" id="itbMdcName">belum dipilih</span>
       <button class="cpBtn" id="itbMdcBtn">Upload</button><input type="file" id="itbMdcInput" accept=".dbf,.csv" hidden>
       <span class="cpStat" id="itbMdcStat"></span></div>
-    <div class="cpRow"><label>ketplu.csv (depo):</label><span class="cpStat" id="itbKetStat">memuat...</span></div>
+    <div class="cpRow"><label>KETPLU (plu,ket) &mdash; kolom depo:</label><span class="cpPath" id="itbKetName">belum dipilih</span>
+      <button class="cpBtn" id="itbKetBtn">Upload</button><input type="file" id="itbKetInput" accept=".csv" hidden>
+      <span class="cpStat" id="itbKetStat"></span></div>
    </div>
    <div class="cpPanel">
     <div class="cpTitle">PROSES</div>
@@ -9715,9 +9717,10 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
    dari SUMBER setiap hari), TRNH BULANAN (TRNH2: STOCK07-31 = H-31..H-7
    — UPLOAD MANUAL, tidak diambil dari sumber; ingatkan update tiap akhir
    bulan), MASTERDC .DBF/.CSV (desc=DESC2/frac/acost/ptag/jtd/lt —
-   lt masterdc MENANG, fallback LT TRNH1 bila kosong), ketplu (depo Y/N —
-   file ketplu.csv LINE00,
-   tersimpan permanen, api.ketplu / api.ketpluText). TGLUPD di TRNH1 ->
+   lt masterdc MENANG, fallback LT TRNH1 bila kosong), ketplu (v2.6 —
+   struktur plu,ket: kolom depo berisi NILAI KET, ket kosong -> Y, PLU
+   tidak ada -> N; upload LANGSUNG di fitur ini, fallback penyimpanan
+   permanen LINE00 api.ketplu/api.ketpluText). TGLUPD di TRNH1 ->
    tanggal proses; H-1 = TGLUPD-1 (kolom STOCK06), H-3 = TGLUPD-3 (STOCK04).
    Port modul Python item_tidak_bergerak.py (aplikasi lama). SESUAI PERMINTAAN
    PEMILIK ("memakai bahasa program rust") mesin fitur ini MURNI RUST native
@@ -9793,12 +9796,76 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   }
   ["Trnh1", "Trnh2", "Mdc"].forEach(bind);
 
-  /* ---------- ketplu: penyimpanan permanen LINE00 (data\ketplu.csv) ---------- */
+  /* ---------- ketplu (v2.6): upload LANGSUNG di fitur ini — struktur plu,ket.
+     Kolom depo berisi NILAI KET dari ketplu (bukan lagi hanya Y/N); ket
+     KOSONG -> "Y" (penanda keanggotaan); PLU tidak ada -> "N". Fallback
+     bila belum ada upload sesi ini: penyimpanan permanen LINE00
+     (api.ketplu / data\ketplu.csv). ---------- */
   function ketCount() { var n = 0; try { if (CP && CP.ketplu) for (var k in CP.ketplu) n++; } catch (e) {} return n; }
+  var KETPLU = null; /* {text,count} teks ketplu upload sesi ini */
   function ketRefresh() {
-    setTxt("itbKetStat", ketCount() ? (ketCount() + " PLU depo tersimpan") : "belum ada PLU depo (depo semua N)");
+    if (KETPLU) setTxt("itbKetStat", "upload: " + KETPLU.count + " PLU (plu,ket) — depo = nilai KET");
+    else if (ketCount()) setTxt("itbKetStat", ketCount() + " PLU permanen LINE00 — depo = nilai KET");
+    else setTxt("itbKetStat", "belum ada (depo semua N)");
   }
   ketRefresh();
+  function ketPersist() {
+    try { localStorage.setItem("js10_ketplu", CP.ketpluText()); } catch (e) {}
+    try {
+      if (CP && CP.mode === "folder" && CP.fs && CP.dataDir) {
+        CP.fs.mkdirAll(CP.dataDir()).then(function () {
+          CP.fs.writeText(CP.dataDir() + "\\ketplu.csv", CP.ketpluText()).catch(function () {});
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  }
+  async function ketUpload(file) {
+    var buf = await readBuf(file), text = decodeBuf(buf);
+    var parsed = (CP && CP.parseCsvDict) ? CP.parseCsvDict(text, CP.detectDelim(String(text).slice(0, 8192))) : null;
+    if (!parsed) { modal("File ketplu tidak punya header", "File ketplu harus CSV berheader, struktur: <b>plu,ket</b>."); return; }
+    var pluCol = CP.findCol(parsed.headers, ["PLU", "PRDCD"]);
+    var ketCol = CP.findCol(parsed.headers, ["KET", "KETERANGAN"]);
+    if (!pluCol) { modal("Kolom PLU tidak ada", "Header ketplu harus punya kolom <b>PLU</b> (struktur: plu,ket)."); return; }
+    if (!ketCol) { modal("Kolom KET tidak ada", "Header ketplu harus punya kolom <b>KET</b> (struktur: plu,ket)."); return; }
+    var dict = {}, n = 0;
+    for (var i = 0; i < parsed.rows.length; i++) {
+      var raw = CP.NStr(parsed.rows[i][pluCol]).trim();
+      if (!raw) continue;
+      var k = CP.normPlu(raw);
+      var ket = CP.NStr(parsed.rows[i][ketCol]).trim();
+      if (k && !(k in dict)) { dict[k] = ket; n++; }
+    }
+    if (!n) { modal("Tidak ada PLU", "Tidak ada baris PLU yang terbaca dari file ketplu."); return; }
+    KETPLU = { text: text, count: n };
+    setTxt("itbKetName", file.name);
+    ketRefresh();
+    log("ketplu upload: " + n + " PLU (struktur plu,ket) — kolom depo akan berisi nilai KET.");
+    /* tawarkan simpan permanen ke data\ketplu.csv (LINE00) */
+    try {
+      if (CP && CP.ketplu) {
+        var ans = await CP.showModal("Simpan ketplu permanen?",
+          "Upload ketplu: " + n + " PLU.<br>Daftar lama (LINE00): " + ketCount() + " PLU.<br><br>TIMPA = ganti daftar permanen<br>GABUNG = tambah/perbarui<br>JANGAN = hanya dipakai proses sesi ini",
+          [{ label: "Jangan", value: null, cls: "secondary" }, { label: "Gabung", value: "gabung", cls: "secondary" }, { label: "Timpa", value: "timpa", cls: "primary" }]);
+        if (ans === "timpa" || ans === "gabung") {
+          if (ans === "timpa") CP.ketplu = {};
+          for (var a in dict) CP.ketplu[a] = dict[a];
+          ketPersist();
+          ketRefresh();
+          log("ketplu tersimpan permanen (data\\ketplu.csv — " + ketCount() + " PLU).");
+        }
+      }
+    } catch (e) {}
+  }
+  (function () {
+    var btn = $("itbKetBtn"), inp = $("itbKetInput");
+    if (!btn || !inp) return;
+    btn.addEventListener("click", function () { inp.click(); });
+    inp.addEventListener("change", function () {
+      var f = inp.files && inp.files[0]; if (!f) return;
+      Promise.resolve(ketUpload(f)).catch(function (e) { modal("Gagal baca ketplu.csv", esc(e.message || e)); });
+      inp.value = "";
+    });
+  })();
 
   /* ---------- proses: mesin native Rust /api/itb/process ---------- */
   async function srcTab(k) {
@@ -9827,11 +9894,12 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     log("ITEM TIDAK BERGERAK mulai — mesin native Rust (host).");
     var t0 = Date.now();
     try {
+      log("ketplu: " + (KETPLU ? ("file upload sesi ini (" + KETPLU.count + " PLU, struktur plu,ket)") : (ketCount() ? ("penyimpanan permanen (" + ketCount() + " PLU)") : "belum ada — kolom depo semua N")));
       var body = {
         trnh1: await srcTab("Trnh1"),
         trnh2: await srcTab("Trnh2"),
         masterdc: await srcTab("Mdc"),
-        ketplu: (CP && CP.ketpluText) ? CP.ketpluText() : null
+        ketplu: KETPLU ? KETPLU.text : (ketCount() ? CP.ketpluText() : null)
       };
       var pp = q.split(":"), BASE = "http://127.0.0.1:" + pp[0], TOKEN = pp[1];
       var r = await fetch(BASE + "/api/itb/process", { method: "POST", headers: { "X-NPB-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) });

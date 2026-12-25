@@ -1384,9 +1384,11 @@ fn api_expdate_process(_state: &AppState, body: &[u8]) -> Reply {
     }
 }
 
-/// POST /api/itb/process — mesin native ITEM TIDAK BERGERAK (v1.90).
+/// POST /api/itb/process — mesin native ITEM TIDAK BERGERAK (v1.90/v2.6).
 /// Input: trnh1/trnh2/masterdc ({kind:"csv",text} | {kind:"dbf",b64}) +
-/// ketplu (teks CSV). Keluaran: log + result {mainCsv, historyCsv, nStuck,
+/// ketplu (teks CSV struktur plu,ket — v2.6: kolom depo berisi NILAI KET
+/// dari ketplu, ket kosong -> "Y", PLU tidak ada -> "N"). Keluaran: log +
+/// result {mainCsv, historyCsv, nStuck,
 /// infoTgl, stats}. Mesin HANYA ada di host (Rust) — sesuai permintaan
 /// pengguna fitur ini ditulis murni Rust, halaman tidak memakai mesin JS.
 fn api_itb_process(_state: &AppState, body: &[u8]) -> Reply {

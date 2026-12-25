@@ -8,7 +8,10 @@
 //   - TRNH2  : stock07-31 = stok H-31 s.d H-7.
 //   - MASTERDC (CSV/DBF): desc (DESC2), frac, acost, ptag, jtd, lt
 //     (lt masterdc MENANG; fallback lt TRNH1 bila kosong — koreksi user).
-//   - ketplu.csv (PLU, KETERANGAN): depo = "Y" bila PLU ada di ketplu.
+//   - ketplu.csv (struktur plu,ket — v2.6): kolom depo berisi NILAI KET
+//     dari ketplu (bukan lagi hanya "Y"/"N" — koreksi pemilik: "program
+//     aslinya ada [nilainya] di kolom depo"); PLU tidak ada di ketplu ->
+//     "N"; ket kosong -> "Y" (penanda keanggotaan).
 //   - TGLUPD (kolom trnh1, format YYYYMMDD / YYYY-MM-DD / DD/MM/YYYY) ->
 //     tanggal proses; H-1 = tgl-1, H-3 = tgl-3 (dinamis, mapping kolom tetap).
 //
@@ -37,6 +40,14 @@
 //     kolom depo dulu BEDA dengan program Python (yang membaca ketplu.csv
 //     mentah). PLU yang sama (apapun bentuk nol depannya) kini cocok seperti
 //     program Python.
+//
+// v2.6 (koreksi pemilik "hanya tertulis y dan n di kolom depo sedangkan
+// program aslinya ada [nilainya]"): ketplu dibaca sebagai PETA plu->ket
+// (struktur plu,ket) dan kolom depo kini berisi NILAI KET dari ketplu —
+// persis keluaran program aslinya. PLU tidak ada di ketplu -> "N"; ket
+// kosong -> "Y" (penanda keanggotaan). Upload ketplu kini bisa LANGSUNG
+// dari fitur ITB (frontend v2.6) ataupun lewat penyimpanan permanen
+// LINE00 (data\ketplu.csv / api.ketpluText) — keduanya struktur plu,ket.
 
 use crate::convert::{csv_join, csv_line, find_col, read_csv_auto};
 use crate::jsutil::{civil_from_days, days_from_civil, js_num_string, parse_dbf, DbfTable};
@@ -518,21 +529,44 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         mdc.len()
     ));
 
-    // ketplu
-    let mut ketplu_set: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // ketplu (v2.6 — struktur plu,ket): PETA norm_plu -> keterangan (nilai
+    // KET), bukan lagi sekadar himpunan keanggotaan. Kolom depo keluaran
+    // berisi NILAI KET (koreksi pemilik: "program aslinya ada [nilainya]
+    // di kolom depo, bukan hanya y dan n"); ket KOSONG -> "Y" (penanda
+    // keanggotaan, perilaku lama); PLU tidak ada di ketplu -> "N".
+    // Sumber teks ketplu: upload langsung di fitur ITB (frontend v2.6)
+    // atau penyimpanan permanen LINE00 — keduanya struktur plu,ket.
+    let mut ketplu_map: HashMap<String, String> = HashMap::new();
     if let Some(text) = &inp.ketplu {
         if !text.trim().is_empty() {
             match csv_rows(text, "ketplu") {
                 Ok(t) => {
                     let c_plu = find_col(&t.cols, &["PLU", "PRDCD"]);
-                    if let Some(c) = c_plu {
-                        for r in &t.rows {
-                            if let Some(v) = r.get(&c) {
-                                let s = v.trim();
-                                if !s.is_empty() && !s.eq_ignore_ascii_case("nan") {
-                                    ketplu_set.insert(norm_plu(s));
+                    let c_ket = find_col(&t.cols, &["KET", "KETERANGAN"]);
+                    match c_plu {
+                        Some(c) => {
+                            for r in &t.rows {
+                                if let Some(v) = r.get(&c) {
+                                    let s = v.trim();
+                                    if s.is_empty() || s.eq_ignore_ascii_case("nan") {
+                                        continue;
+                                    }
+                                    let ket = match &c_ket {
+                                        Some(kc) => r
+                                            .get(kc)
+                                            .map(|x| x.trim().to_string())
+                                            .unwrap_or_default(),
+                                        None => String::new(),
+                                    };
+                                    ketplu_map.insert(norm_plu(s), ket);
                                 }
                             }
+                        }
+                        None => {
+                            return err(
+                                &mut log,
+                                "ketplu.csv tidak punya kolom PLU — struktur file harus plu,ket (header kolom PLU + KET/KETERANGAN).".into(),
+                            )
                         }
                     }
                 }
@@ -541,8 +575,8 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         }
     }
     log.push(format!(
-        "   ketplu: {} PLU (depo = Y bila PRDCD ada di ketplu; pencocokan lewat normalisasi PLU — nol depan/huruf besar-kecil diabaikan, v2.5)",
-        ketplu_set.len()
+        "   ketplu: {} PLU (struktur plu,ket — v2.6: kolom depo berisi nilai KET; PLU tidak ada di ketplu -> N)",
+        ketplu_map.len()
     ));
 
     // TGLUPD dinamis
@@ -600,7 +634,11 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         let stock06 = stocks[6];
         let gross = acost_num * stock06;
         let ptag = m.map(|x| x.ptag.clone()).unwrap_or_default();
-        let depo = if ketplu_set.contains(&norm_plu(prdcd)) { "Y" } else { "N" };
+        let depo = match ketplu_map.get(&norm_plu(prdcd)) {
+            Some(ket) if !ket.is_empty() => ket.clone(),
+            Some(_) => "Y".to_string(), // di ketplu tapi ket kosong -> penanda keanggotaan
+            None => "N".to_string(),
+        };
         hist.push(OutRow {
             prdcd: prdcd.clone(),
             desc: m.map(|x| x.desc2.clone()).unwrap_or_default(),
@@ -612,7 +650,7 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
             kriteria,
             jtd: m.map(|x| x.jtd.clone()).unwrap_or_default(),
             lt,
-            depo: depo.to_string(),
+            depo,
         });
     }
 
@@ -734,7 +772,7 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
     stats.insert("trnh1Rows".into(), json!(rows1_b.len()));
     stats.insert("trnh2Rows".into(), json!(rows2_b.len()));
     stats.insert("masterdcRows".into(), json!(mdc.len()));
-    stats.insert("ketpluRows".into(), json!(ketplu_set.len()));
+    stats.insert("ketpluRows".into(), json!(ketplu_map.len()));
 
     Ok(ItbOutput {
         log,
@@ -891,5 +929,68 @@ mod tests {
         assert_eq!(to_num("nan"), 0.0);
         assert_eq!(to_num("5"), 5.0);
         assert_eq!(to_num(" 8 "), 8.0);
+    }
+
+    #[test]
+    fn uji_itb_run_depo_ket_nilai() {
+        // v2.6: kolom depo berisi NILAI KET dari ketplu (struktur plu,ket),
+        // bukan hanya Y/N. Ket terisi -> nilai; ket KOSONG -> "Y"; PLU tidak
+        // ada di ketplu -> "N".
+        let trnh = "PRDCD,LT,STOCK01,STOCK02,STOCK03,STOCK04,STOCK05,STOCK06,TGLUPD\r\n\
+                    1001,LT01,5,5,5,5,5,5,20261107\r\n\
+                    1002,LT02,5,5,5,5,5,5,20261107\r\n\
+                    1003,LT03,5,5,5,5,5,5,20261107\r\n";
+        let mdc = "PRDCD,DESC2,LT,ACOST,PTAG,FRAC,JTD\r\n\
+                   1001,PRODUK 1,A01,1000,P1,1,5\r\n\
+                   1002,PRODUK 2,A02,500,P2,1,3\r\n\
+                   1003,PRODUK 3,A03,200,P3,1,7\r\n";
+        let inp = ItbInput {
+            trnh1: Some(TabSrc::Csv(trnh.to_string())),
+            trnh2: None,
+            masterdc: Some(TabSrc::Csv(mdc.to_string())),
+            ketplu: Some("PLU,KET\r\n1001,DEPO JAKARTA\r\n1003,\r\n".to_string()),
+        };
+        let out = match itb_run(&inp) {
+            Ok(o) => o,
+            Err(e) => panic!("itb_run gagal: {}", e.message),
+        };
+        let depo_kolom = |csv: &str, p: &str| -> String {
+            for line in csv.split('\n').skip(1) {
+                let l = line.trim_end_matches('\r');
+                if l.starts_with(&format!("{},", p)) {
+                    if let Some(pos) = l.rfind(',') {
+                        return l[pos + 1..].trim_matches('"').to_string();
+                    }
+                }
+            }
+            String::new()
+        };
+        // 3 PLU Stuck 3 Hari (stok 01-06 = 5; kolom STOCK07-31 tidak ada
+        // di file -> 0 memutus run setelah 6 hari) -> semua masuk laporan.
+        assert_eq!(depo_kolom(&out.main_csv, "1001"), "DEPO JAKARTA");
+        assert_eq!(depo_kolom(&out.main_csv, "1002"), "N");
+        assert_eq!(depo_kolom(&out.main_csv, "1003"), "Y");
+        // history (semua PLU) memakai nilai depo yang sama
+        assert_eq!(depo_kolom(&out.history_csv, "1001"), "DEPO JAKARTA");
+        assert_eq!(depo_kolom(&out.history_csv, "1002"), "N");
+        assert_eq!(depo_kolom(&out.history_csv, "1003"), "Y");
+        assert_eq!(
+            out.stats.get("ketpluRows").and_then(|v| v.as_u64()),
+            Some(2)
+        );
+        assert!(out.log.iter().any(|l| l.contains("struktur plu,ket")));
+
+        // ketplu TANPA kolom PLU -> error jelas (struktur plu,ket diwajibkan)
+        let bad = ItbInput {
+            trnh1: Some(TabSrc::Csv(trnh.to_string())),
+            trnh2: None,
+            masterdc: None,
+            ketplu: Some("XXX,YYY\r\n1001,A\r\n".to_string()),
+        };
+        let msg = match itb_run(&bad) {
+            Ok(_) => String::new(),
+            Err(e) => e.message,
+        };
+        assert!(msg.contains("kolom PLU"));
     }
 }

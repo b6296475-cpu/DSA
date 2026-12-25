@@ -260,12 +260,17 @@ Cara pakai:
        - MASTERDC (.DBF/.CSV): sumber desc, frac, acost, ptag,
                   jtd, dan lt (lt MASTERDC menang; bila kosong
                   dipakai LT dari TRNH1)
-       - ketplu.csv : daftar PLU depo (upload di layar LINE00,
-                  tersimpan permanen) -> depo = Y bila PLU ada
-                  (pencocokan v2.5: nol di depan / huruf besar-
-                  kecil diabaikan - PLU "0021234" di TRNH cocok
-                  dengan ketplu "0021234" maupun "1234", persis
-                  hasil program Python)
+       - ketplu (struktur plu,ket - v2.6): daftar PLU depo +
+                  keterangannya. Upload LANGSUNG di layar ITEM TIDAK
+                  BERGERAK (modal Timpa/Gabung menawarkan simpan
+                  permanen ke data\ketplu.csv; bila belum diupload
+                  dipakai penyimpanan permanen LINE00). Kolom depo
+                  berisi NILAI KET dari file (bukan lagi hanya Y/N);
+                  PLU tidak ada di ketplu -> N; ket kosong -> Y.
+                  Pencocokan tetap lewat normalisasi PLU (v2.5: nol
+                  di depan / huruf besar-kecil diabaikan - PLU
+                  "0021234" di TRNH cocok dengan ketplu "0021234"
+                  maupun "1234", persis hasil program Python)
   2. Tekan PROSES ITEM TIDAK BERGERAK.
   3. Hasilnya dua laporan, otomatis tersimpan (v2.5) dan bisa
      diunduh CSV:

@@ -14,6 +14,11 @@
 //       dibuang & huruf besar/kecil diabaikan (ketplu penyimpanan permanen
 //       aplikasi sudah ternormalisasi, PRDCD TRNH mentah; sebelumnya PLU
 //       ber-nol depan tidak pernah cocok).
+//   6. v2.6 (koreksi pemilik "hanya tertulis y dan n di kolom depo
+//       sedangkan program aslinya ada [nilainya]") — ketplu dibaca
+//       sebagai PETA plu->ket (struktur plu,ket); kolom depo berisi NILAI
+//       KET; ket kosong -> "Y"; PLU tidak ada di ketplu -> "N"; upload
+//       ketplu kini bisa langsung dari fitur ITB (frontend).
 //
 // Semua skenario mengirim file lewat POST /api/itb/process (pola kkso/
 // expdate: {kind:"csv",text}) lalu memeriksa log, mainCsv (12 kolom),
@@ -114,6 +119,15 @@ fn tulis_ketplu(plu: &[&str]) -> String {
     let mut out = String::from("PLU,KETERANGAN\r\n");
     for p in plu {
         out.push_str(&format!("{},DEPO-{}\r\n", p, p));
+    }
+    out
+}
+
+/// Tulis ketplu dgn nilai KET bebas (struktur plu,ket — v2.6).
+fn tulis_ketplu_val(pairs: &[(&str, &str)]) -> String {
+    let mut out = String::from("PLU,KET\r\n");
+    for (p, k) in pairs {
+        out.push_str(&format!("{},{}\r\n", p, k));
     }
     out
 }
@@ -339,7 +353,7 @@ fn uji_itb_layout_dan_sumber_field() {
         "lt dari masterdc (A01, bukan LT01 trnh1)",
         &kolom(&r1, "lt", header),
     );
-    pf.cek(kolom(&r1, "depo", header) == "Y", "depo=Y (ada di ketplu)", &kolom(&r1, "depo", header));
+    pf.cek(kolom(&r1, "depo", header) == "DEPO-0001", "depo=DEPO-0001 (nilai KET ketplu — v2.6, bukan lagi hanya Y)", &kolom(&r1, "depo", header));
     pf.cek(kolom(&r1, "stock06", header) == "5", "stock06=5 (H-1, dari trnh1)", &kolom(&r1, "stock06", header));
     pf.cek(kolom(&r1, "stock04", header) == "5", "stock04=5 (H-3)", &kolom(&r1, "stock04", header));
     pf.cek(kolom(&r1, "gross", header) == "5000", "gross = acost*stock06 = 5000", &kolom(&r1, "gross", header));
@@ -470,10 +484,10 @@ fn uji_itb_layout_dan_sumber_field() {
     pf.cek(kolom(&r3, "lt", header) == "LT03", "1003 LT=LT03 (fallback trnh1 saat masterdc kosong)", &kolom(&r3, "lt", header));
     pf.cek(kolom(&r4, "lt", header) == "A04", "1004 LT=A04 (masterdc)", &kolom(&r4, "lt", header));
 
-    // depo Y/N
-    pf.cek(kolom(&r1, "depo", header) == "Y", "1001 depo=Y (ketplu)", &kolom(&r1, "depo", header));
+    // depo = nilai KET dari ketplu (v2.6); PLU tidak di ketplu -> N
+    pf.cek(kolom(&r1, "depo", header) == "DEPO-1001", "1001 depo=DEPO-1001 (nilai KET ketplu)", &kolom(&r1, "depo", header));
     pf.cek(kolom(&r3, "depo", header) == "N", "1003 depo=N", &kolom(&r3, "depo", header));
-    pf.cek(kolom(&r4, "depo", header) == "Y", "1004 depo=Y", &kolom(&r4, "depo", header));
+    pf.cek(kolom(&r4, "depo", header) == "DEPO-1004", "1004 depo=DEPO-1004", &kolom(&r4, "depo", header));
 
     // stock06 (H-1) & stock04 (H-3)
     pf.cek(kolom(&r1, "stock06", header) == "5", "1001 stock06=5", &kolom(&r1, "stock06", header));
@@ -759,7 +773,7 @@ fn uji_itb_masterdc_dbf() {
     pf.cek(kolom(r, "ptag", h) == "P9", "ptag dari DBF", &kolom(r, "ptag", h));
     pf.cek(kolom(r, "gross", h) == "12500", "gross = 2500*5", &kolom(r, "gross", h));
     pf.cek(kolom(r, "kriteria", h) == "Stuck 28 Hari", "kriteria Stuck 28", &kolom(r, "kriteria", h));
-    pf.cek(kolom(r, "depo", h) == "Y", "depo Y (ketplu)", &kolom(r, "depo", h));
+    pf.cek(kolom(r, "depo", h) == "DEPO-2001", "depo DEPO-2001 (nilai KET ketplu)", &kolom(r, "depo", h));
 
     assert!(pf.ringkas(), "itb flow: masterdc dbf");
 }
@@ -813,9 +827,9 @@ fn uji_itb_depo_normalisasi_ketplu() {
     let rb = baris_prdcd(main_csv, "005678").unwrap();
     let rc = baris_prdcd(main_csv, "AB01").unwrap();
     let rd = baris_prdcd(main_csv, "AB02").unwrap();
-    pf.cek(kolom(&ra, "depo", h) == "Y", "A: 001234 depo=Y (ketplu raw 001234 — persis program Python)", &kolom(&ra, "depo", h));
+    pf.cek(kolom(&ra, "depo", h) == "DEPO-001234", "A: 001234 depo=DEPO-001234 (nilai KET, ketplu raw 001234 — persis program Python)", &kolom(&ra, "depo", h));
     pf.cek(kolom(&rb, "depo", h) == "N", "A: 005678 depo=N (tidak di ketplu)", &kolom(&rb, "depo", h));
-    pf.cek(kolom(&rc, "depo", h) == "Y", "A: AB01 depo=Y (ketplu AB01)", &kolom(&rc, "depo", h));
+    pf.cek(kolom(&rc, "depo", h) == "DEPO-AB01", "A: AB01 depo=DEPO-AB01 (ketplu AB01)", &kolom(&rc, "depo", h));
     pf.cek(kolom(&rd, "depo", h) == "N", "A: AB02 depo=N", &kolom(&rd, "depo", h));
 
     // --- B: ketplu BENTUK NORMAL (penyimpanan permanen aplikasi: nol depan
@@ -831,16 +845,16 @@ fn uji_itb_depo_normalisasi_ketplu() {
     let nb = baris_prdcd(main2, "005678").unwrap();
     let nc = baris_prdcd(main2, "AB01").unwrap();
     let nd = baris_prdcd(main2, "AB02").unwrap();
-    pf.cek(kolom(&na, "depo", h2) == "Y", "B: 001234 depo=Y (ketplu \"1234\" tanpa nol depan — v2.5 fix)", &kolom(&na, "depo", h2));
+    pf.cek(kolom(&na, "depo", h2) == "DEPO-1234", "B: 001234 depo=DEPO-1234 (nilai KET, ketplu \"1234\" tanpa nol depan — v2.5 fix)", &kolom(&na, "depo", h2));
     pf.cek(kolom(&nb, "depo", h2) == "N", "B: 005678 depo=N", &kolom(&nb, "depo", h2));
-    pf.cek(kolom(&nc, "depo", h2) == "Y", "B: AB01 depo=Y (ketplu \"ab01\" huruf kecil — v2.5 fix)", &kolom(&nc, "depo", h2));
+    pf.cek(kolom(&nc, "depo", h2) == "DEPO-ab01", "B: AB01 depo=DEPO-ab01 (nilai KET, ketplu \"ab01\" huruf kecil — v2.5 fix)", &kolom(&nc, "depo", h2));
     pf.cek(kolom(&nd, "depo", h2) == "N", "B: AB02 depo=N", &kolom(&nd, "depo", h2));
 
     // --- C: history juga memakai pencocokan normal (baris 001234).
     let hist2 = res2["historyCsv"].as_str().unwrap_or("");
     let ha = baris_prdcd(hist2, "001234").unwrap();
     let hh = &baris_csv(hist2)[0];
-    pf.cek(kolom(&ha, "depo", hh) == "Y", "C: history 001234 depo=Y (normal)", &kolom(&ha, "depo", hh));
+    pf.cek(kolom(&ha, "depo", hh) == "DEPO-1234", "C: history 001234 depo=DEPO-1234 (nilai KET, normal)", &kolom(&ha, "depo", hh));
 
     // --- D: PLU murni "0" (semua nol) tetap distabilkan ke "0".
     let ketplu_nol = tulis_ketplu(&["0"]);
@@ -850,4 +864,96 @@ fn uji_itb_depo_normalisasi_ketplu() {
     pf.cek(log3.map(|a| a.len()).unwrap_or(0) > 0, "D: log terisi", "log kosong");
 
     assert!(pf.ringkas(), "itb flow: depo normalisasi ketplu v2.5");
+}
+
+// ================= skenario 6 (v2.6): depo = NILAI KET (struktur plu,ket) =================
+// Koreksi pemilik: "hanya tertulis y dan n di kolom depo sedangkan program
+// aslinya ada [nilainya]" — ketplu dibaca sebagai PETA plu->ket; kolom depo
+// berisi nilai KET persis program aslinya. Uji: (1) ket terisi -> nilai;
+// (2) ket KOSONG -> "Y" (penanda keanggotaan); (3) PLU tidak di ketplu ->
+// "N"; (4) normalisasi PLU tetap berlaku bersama nilai; (5) history juga
+// bernilai; (6) ketplu tanpa kolom PLU -> 400 error jelas.
+#[test]
+fn uji_itb_depo_ket_nilai_v26() {
+    let mut pf = PassFail::new();
+    let srv = Server::spawn("itb-ket", &[]);
+
+    let stok = |_p: &str| -> [Option<i64>; 31] { [Some(5i64); 31] }; // semua 5 -> Stuck 28
+    let prdcd_lt: Vec<(String, String)> = ["D1", "D2", "D3", "0009", "AB10"]
+        .iter()
+        .map(|p| (p.to_string(), format!("LT{}", p)))
+        .collect();
+    let trnh1 = tulis_trnh(&prdcd_lt, &stok, (1, 6), "20261107");
+    let trnh2 = tulis_trnh(&prdcd_lt, &stok, (7, 31), "20261107");
+    let mdc = tulis_mdc(&[
+        McVals { prdcd: "D1", desc2: "PRODUK D1", lt: "A01", acost: "100", ptag: "P1", frac: "1", jtd: "5" },
+        McVals { prdcd: "D2", desc2: "PRODUK D2", lt: "A02", acost: "200", ptag: "P2", frac: "1", jtd: "5" },
+        McVals { prdcd: "D3", desc2: "PRODUK D3", lt: "A03", acost: "300", ptag: "P3", frac: "1", jtd: "5" },
+        McVals { prdcd: "0009", desc2: "PRODUK 9", lt: "A04", acost: "400", ptag: "P4", frac: "1", jtd: "5" },
+        McVals { prdcd: "AB10", desc2: "PRODUK AB10", lt: "A05", acost: "500", ptag: "P5", frac: "1", jtd: "5" },
+    ]);
+    // D1 -> nilai KET terisi; D2 -> ket KOSONG (-> "Y"); D3 tidak di
+    // ketplu (-> "N"); 0009 vs "9" (nol depan — normalisasi dgn nilai);
+    // AB10 vs "ab10" (huruf besar-kecil — normalisasi dgn nilai).
+    let ketplu = tulis_ketplu_val(&[
+        ("D1", "GUDANG JAKARTA"),
+        ("D2", ""),
+        ("9", "DEPO SEMARANG"),
+        ("ab10", "DEPO BANDUNG"),
+    ]);
+
+    let (code, j) = proses(&srv, &trnh1, &trnh2, &mdc, &ketplu);
+    pf.cek(code == 200, "v2.6 status 200", &format!("status = {}", code));
+    let res = &j["result"];
+    let main_csv = res["mainCsv"].as_str().unwrap_or("");
+    let hist_csv = res["historyCsv"].as_str().unwrap_or("");
+    let b = baris_csv(main_csv);
+    let h = &b[0];
+    pf.cek(b.len() == 6, "5 baris output (semua Stuck 28)", &format!("got {}", b.len() - 1));
+
+    let r1 = baris_prdcd(main_csv, "D1").unwrap();
+    let r2 = baris_prdcd(main_csv, "D2").unwrap();
+    let r3 = baris_prdcd(main_csv, "D3").unwrap();
+    let r9 = baris_prdcd(main_csv, "0009").unwrap();
+    let ra = baris_prdcd(main_csv, "AB10").unwrap();
+    pf.cek(kolom(&r1, "depo", h) == "GUDANG JAKARTA", "D1 depo=GUDANG JAKARTA (nilai KET — v2.6)", &kolom(&r1, "depo", h));
+    pf.cek(kolom(&r2, "depo", h) == "Y", "D2 depo=Y (di ketplu, ket kosong -> penanda keanggotaan)", &kolom(&r2, "depo", h));
+    pf.cek(kolom(&r3, "depo", h) == "N", "D3 depo=N (tidak di ketplu)", &kolom(&r3, "depo", h));
+    pf.cek(kolom(&r9, "depo", h) == "DEPO SEMARANG", "0009 depo=DEPO SEMARANG (nol depan diabaikan, nilai KET)", &kolom(&r9, "depo", h));
+    pf.cek(kolom(&ra, "depo", h) == "DEPO BANDUNG", "AB10 depo=DEPO BANDUNG (huruf besar-kecil diabaikan, nilai KET)", &kolom(&ra, "depo", h));
+    pf.cek(
+        res["stats"]["ketpluRows"].as_u64() == Some(4),
+        "stats ketpluRows=4",
+        &res["stats"]["ketpluRows"].to_string(),
+    );
+    pf.cek(
+        j["log"].as_array().map(|a| a.iter().any(|l| l.as_str().unwrap_or("").contains("struktur plu,ket"))).unwrap_or(false),
+        "log menyebut struktur plu,ket",
+        "log tidak menyebut",
+    );
+
+    // history (semua PLU) memakai nilai depo yang sama
+    let hh = &baris_csv(hist_csv)[0];
+    let h1 = baris_prdcd(hist_csv, "D1").unwrap();
+    let h2 = baris_prdcd(hist_csv, "D2").unwrap();
+    let h3 = baris_prdcd(hist_csv, "D3").unwrap();
+    let h9 = baris_prdcd(hist_csv, "0009").unwrap();
+    let ha = baris_prdcd(hist_csv, "AB10").unwrap();
+    pf.cek(kolom(&h1, "depo", hh) == "GUDANG JAKARTA", "history D1 depo=GUDANG JAKARTA", &kolom(&h1, "depo", hh));
+    pf.cek(kolom(&h2, "depo", hh) == "Y", "history D2 depo=Y", &kolom(&h2, "depo", hh));
+    pf.cek(kolom(&h3, "depo", hh) == "N", "history D3 depo=N", &kolom(&h3, "depo", hh));
+    pf.cek(kolom(&h9, "depo", hh) == "DEPO SEMARANG", "history 0009 depo=DEPO SEMARANG", &kolom(&h9, "depo", hh));
+    pf.cek(kolom(&ha, "depo", hh) == "DEPO BANDUNG", "history AB10 depo=DEPO BANDUNG", &kolom(&ha, "depo", hh));
+
+    // ketplu TANPA kolom PLU -> 400 dengan pesan jelas (struktur plu,ket)
+    let bad = format!("XXX,YYY\r\nD1,A\r\n");
+    let (code_bad, j_bad) = proses(&srv, &trnh1, &trnh2, &mdc, &bad);
+    pf.cek(code_bad == 400, "ketplu tanpa kolom PLU -> 400", &format!("status = {}", code_bad));
+    pf.cek(
+        j_bad["error"].as_str().unwrap_or("").contains("kolom PLU"),
+        "pesan error menyebut kolom PLU",
+        &j_bad["error"].as_str().unwrap_or("").to_string(),
+    );
+
+    assert!(pf.ringkas(), "itb flow: depo ket nilai v2.6");
 }
