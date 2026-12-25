@@ -11,6 +11,11 @@ CATATAN UMUM
   dipilih sekali saat login (tersimpan permanen).
 - Hasil laporan fitur KKSO, EXPDATE, PERUBAHAN (FRAC / KDSB /
   MINOR) otomatis disimpan ke satu folder:  FOLDER DATA\laporan\
+- Laporan CETAK (v2.3): EXPDISPLAY.csv & EXPSTORAGE.csv dari
+  fitur EXPDATE serta LINEVIRTUAL.csv dari fitur KKSO otomatis
+  JUGA disalin ke folder sendiri:  FOLDER DATA\cetak\  (dibuat
+  otomatis saat fitur diproses; 3 laporan siap-cetak itu
+  selalu versi terbaru di situ).
 - File HISTORY tetap di folder semula:
   FOLDER DATA\output\History_Frac.xlsx, History_kdsb.xlsx,
   History_minor.xlsx
@@ -170,7 +175,8 @@ MASTERDC. SO2 aktif = LT 00/99/blank dihapus; baris bernilai
 besar diberi penanda TYPE >5 JT. Tanggal proses: default hari
 ini - harus sama dengan tanggal file MSTXHG (ala IF XTG#DATE()
 QUIT pada program asli). Hasil: LINEVIRTUAL.csv dan
-RESUME_VIR.csv, tersimpan ke FOLDER DATA\laporan\.
+RESUME_VIR.csv, tersimpan ke FOLDER DATA\laporan\ (LINEVIRTUAL
+juga ke FOLDER DATA\cetak\).
 
 12. EXPDATE - UMUR EXP STORAGE & DISPLAY (port expdate.prg)
 -----------------------------------------------------------
@@ -182,7 +188,9 @@ tabel LT ke ZONA), RM.csv, FOKUS.csv. Tanggal (DATE()) =
 acuan umur exp, default hari ini. Hasil laporan (ke folder
 laporan\): EXPSTORAGE.csv, EXPDISPLAY.csv, REXPDATE.csv,
 RDISEXPDATE.csv, RM.csv, EXPRM.csv, FIFO.csv,
-FOKUS_TDKFIFO.csv. Ada panel BANDING DENGAN HASIL FOXPRO
+FOKUS_TDKFIFO.csv. Laporan cetak EXPDISPLAY.csv &
+EXPSTORAGE.csv otomatis JUGA disalin ke folder sendiri
+FOLDER DATA\cetak\ (v2.3). Ada panel BANDING DENGAN HASIL FOXPRO
 (pilih HASIL\*.DBF) dan preview laporan.
 
 13. ITEM TIDAK BERGERAK - DETEKSI STOK STAGNAN

@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.2">
+<meta name="npb-version" content="v2.3">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -1324,6 +1324,20 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
      SENDIRI cadangan terlama sampai tersisa 10 terbaru — tanpa konfirmasi
      tambahan. Juga otomatis ditawarkan saat aplikasi dibuka bila cadangan
      masih lebih dari 10 (pita di halaman login). Tombol manual tetap ada.
+
+   v2.3 — LAPORAN CETAK: EXPDISPLAY, EXPSTORAGE & LINEVIRTUAL punya folder sendiri
+   (permintaan: "untuk hasil exp display, exp storage, line virtual dibuatkan
+   folder sendiri ketika fitur di proses yang dimana nanti akan membuat folder
+   sendiri bernama cetak"):
+   - Saat fitur EXPDATE diproses: EXPDISPLAY.csv + EXPSTORAGE.csv kini JUGA
+     ditulis ke FOLDER DATA\cetak\ (folder sendiri). Saat fitur KKSO diproses:
+     LINEVIRTUAL.csv juga ditulis ke folder itu. Folder cetak dibuat OTOMATIS
+     oleh aplikasi saat menyimpan — sebelumnya laporan hanya turun ke folder
+     laporan\ (perilaku v1.92 itu tetap berjalan; semua laporan tetap lengkap
+     di laporan\).
+   - Folder cetak\ selalu berisi persis 3 laporan yang biasa dicetak:
+     EXPDISPLAY, EXPSTORAGE (dari EXPDATE) + LINEVIRTUAL (dari KKSO).
+   - Berlaku juga ketika tombol SIMPAN HASIL KE FOLDER DATA ditekan manual.
 
    v2.2 — PERUBAHAN MINOR/FRAC/KDSB: aplikasi TIDAK LAGI close sendiri saat proses
    (permintaan: "periksa pada fitur minor saat proses aplikasi tiba-tiba close
@@ -8862,19 +8876,32 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
 
   /* ---------- (v1.38) arsip SL/RVS per jam lapor dihapus dari fitur KKSO ---------- */
 
+  /* v2.3: folder CETAK — hasil LINEVIRTUAL dari fitur ini juga disalin ke
+     folder sendiri "cetak" (dibuat otomatis saat proses), satu folder bersama
+     EXPDISPLAY & EXPSTORAGE dari EXPDATE. */
+  function cetakDir() {
+    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "cetak"); } catch (e) {}
+    return null;
+  }
+
   /* ---------- tulis laporan HASIL ke folder ---------- */
   async function writeHasilFolder(out) {
     var kd = kksoDir();
     if (!CP || !CP.saveOutputs || !kd) { log("Folder data tidak aktif — laporan hanya bisa diunduh (CSV)."); return false; }
+    var cd = cetakDir(), cetak = [];
     var files = [];
     HASIL_ORDER.forEach(function (nm) {
       var rep = out.reports[nm];
       if (!rep) return;
-      files.push({ name: nm + ".csv", path: J(kd, nm + ".csv"), data: CORE.csvJoin(rep.header, rep.rows) });
+      var csv = CORE.csvJoin(rep.header, rep.rows);
+      files.push({ name: nm + ".csv", path: J(kd, nm + ".csv"), data: csv });
+      /* v2.3: LINEVIRTUAL juga ke folder sendiri "cetak" */
+      if (nm === "LINEVIRTUAL" && cd) cetak.push({ name: nm + ".csv", path: J(cd, nm + ".csv"), data: csv });
     });
     if (!files.length) { log("Tidak ada laporan HASIL untuk disimpan."); return false; }
-    var r = await CP.saveOutputs(files, log);
-    log("✓ " + r.written.length + " laporan tersimpan ke " + kd);
+    var r = await CP.saveOutputs(files.concat(cetak), log);
+    log("✓ " + files.length + " laporan tersimpan ke " + kd);
+    if (cetak.length) log("✓ " + cetak.length + " laporan CETAK tersimpan ke " + cd + " (folder sendiri \"cetak\", dibuat otomatis saat proses)");
     return true;
   }
 
@@ -8932,7 +8959,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     setTxt("kksoS8", out.reports.LINEVIRTUAL ? out.reports.LINEVIRTUAL.count : 0);
     setTxt("kksoS9", out.reports.RESUME_VIR ? out.reports.RESUME_VIR.count : 0);
     setTxt("kksoS10", s.virtualLok || 0);
-    setTxt("kksoPillInfo", "Tanggal " + s.tanggal + " · 2 laporan HASIL (LINEVIRTUAL, RESUME_VIR) — tersimpan otomatis ke FOLDER DATA\\laporan\\");
+    setTxt("kksoPillInfo", "Tanggal " + s.tanggal + " · 2 laporan HASIL (LINEVIRTUAL, RESUME_VIR) — tersimpan otomatis ke FOLDER DATA\\laporan\\ · LINEVIRTUAL juga ke FOLDER DATA\\cetak\\");
     /* tombol unduh */
     var dl = $("kksoDl"); dl.innerHTML = "";
     repNames().forEach(function (nm) {
@@ -9007,7 +9034,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       sumLines.push("<b>KKSO selesai dalam " + secs + " detik.</b> SO awal " + out.stats.soRows + " PLU → SO2 aktif " + out.stats.so2RowsAktif + " → setelah DELETE LPP=0 &amp; PLANO=0: " + (out.stats.so2RowsAktif - (out.stats.so2DelLppPlano || 0)) + " baris.");
       sumLines.push("Mutasi G034: " + out.stats.mutRows + " baris dari " + out.stats.mstxFiles + " file MSTXHG → NKL " + out.stats.nklPlu + " PLU. Penanda &gt;5 JT: " + out.stats.typeRow + ". Lokasi virtual: " + (out.stats.virtualLok || 0) + ".");
       var repList = repNames().map(function (n) { return n + " (" + out.reports[n].count + ")"; });
-      sumLines.push("Laporan HASIL (tersimpan otomatis ke FOLDER DATA\\laporan\\): " + esc(repList.join(", ")) + ".");
+      sumLines.push("Laporan HASIL (otomatis ke FOLDER DATA\\laporan\\ · LINEVIRTUAL juga ke FOLDER DATA\\cetak\\): " + esc(repList.join(", ")) + ".");
       if (out.notes.length) sumLines.push("Catatan: " + out.notes.map(function (n) { return esc(n); }).join(" "));
       showSummary(sumLines);
       try { await writeHasilFolder(out); } catch (eF) { log("Catatan: laporan tidak ditulis ke folder — " + (eF.message || eF) + ". Gunakan tombol SIMPAN HASIL KE FOLDER DATA / unduh CSV."); }
@@ -9516,12 +9543,27 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "laporan"); } catch (e) {}
     return null;
   }
+  /* v2.3: folder CETAK — hasil EXPDISPLAY & EXPSTORAGE dari fitur ini juga
+     disalin ke folder sendiri "cetak" (dibuat otomatis saat proses), satu
+     folder bersama LINEVIRTUAL dari KKSO. */
+  function cetakDir() {
+    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "cetak"); } catch (e) {}
+    return null;
+  }
   async function writeHasil(out) {
     var ed = expDir();
     if (!CP || !CP.saveOutputs || !ed) { log("Folder data tidak aktif — laporan hanya bisa diunduh (CSV)."); return false; }
+    var cd = cetakDir(), cetak = [];
     var files = names().map(function (nm) { return { name: nm + ".csv", path: J(ed, nm + ".csv"), data: csvOf(nm) }; });
-    var r = await CP.saveOutputs(files, log);
-    log("✓ " + r.written.length + " laporan tersimpan ke " + ed);
+    /* v2.3: EXPDISPLAY & EXPSTORAGE juga ke folder sendiri "cetak" */
+    if (cd) ["EXPDISPLAY", "EXPSTORAGE"].forEach(function (nm) {
+      var rep = out.reports[nm];
+      if (!rep) return;
+      cetak.push({ name: nm + ".csv", path: J(cd, nm + ".csv"), data: CORE.csvJoin(rep.header, rep.rows) });
+    });
+    var r = await CP.saveOutputs(files.concat(cetak), log);
+    log("✓ " + files.length + " laporan tersimpan ke " + ed);
+    if (cetak.length) log("✓ " + cetak.length + " laporan CETAK tersimpan ke " + cd + " (folder sendiri \"cetak\", dibuat otomatis saat proses)");
     return true;
   }
   window.expSaveFolder = async function () {
@@ -9541,7 +9583,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   function renderResults(out) {
     var s = out.stats;
     [s.so, s.expe, s.stora, s.disp, s.stLpp, s.stMdc, s.st, s.tdkFifo].forEach(function (v, i) { setTxt("expS" + (i + 1), v); });
-    setTxt("expPillInfo", "Tanggal acuan " + s.tanggal + " · 8 laporan HASIL — tersimpan otomatis ke FOLDER DATA\\laporan\\");
+    setTxt("expPillInfo", "Tanggal acuan " + s.tanggal + " · 8 laporan HASIL — tersimpan otomatis ke FOLDER DATA\\laporan\\ · EXPDISPLAY & EXPSTORAGE juga ke FOLDER DATA\\cetak\\");
     var dl = $("expDl"), sel = $("expPrevSel"); dl.innerHTML = ""; sel.innerHTML = "";
     names().forEach(function (nm) {
       var rep = out.reports[nm], b = document.createElement("button"), o = document.createElement("option");
@@ -9590,6 +9632,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       var s = out.stats, el = $("expSummary"), lines = [];
       lines.push("<b>EXPDATE selesai dalam " + ((Date.now() - t0) / 1000).toFixed(1) + " detik.</b> Gabungan DISPLAY+STORAGE " + s.stRaw + " baris → LPP&gt;0: " + s.stLpp + " → FRAC&gt;0: " + s.stMdc + " → akhir " + s.st + ".");
       lines.push("Laporan: " + names().map(function (n) { return esc(n) + " (" + out.reports[n].count + ")"; }).join(", ") + ".");
+      lines.push("Laporan CETAK: EXPDISPLAY & EXPSTORAGE otomatis juga disalin ke FOLDER DATA\\cetak\\.");
       if (out.notes.length) lines.push("Catatan: " + out.notes.map(esc).join(" "));
       el.style.display = "block"; el.innerHTML = lines.map(function (l) { return "<div>" + l + "</div>"; }).join("");
       try { await writeHasil(out); } catch (eF) { log("Catatan: laporan tidak ditulis ke folder — " + (eF.message || eF) + ". Gunakan SIMPAN HASIL KE FOLDER DATA / unduh CSV."); }

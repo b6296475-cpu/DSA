@@ -103,6 +103,17 @@ Sejak **v1.98** pemeriksaan berjalan **OTOMATIS saat aplikasi dibuka** — bila 
 
 Alur SHA-pinned inilah yang memperbaiki bug v1.95: dulu halaman web mengunduh `raw/HEAD/dist/Bli-update.zip` sendiri, sehingga saat `VERSION.txt` sudah baru tetapi zip masih lama (CI belum selesai / cache CDN), zip basi ditolak host dengan pesan "versi sama dengan yang sedang aktif".
 
+### v2.3 — LAPORAN CETAK: hasil EXPDISPLAY, EXPSTORAGE & LINEVIRTUAL kini punya folder sendiri `cetak\`
+
+Laporan pemilik: *"tolong untuk hasil exp display, exp storage, line virtual dibuatkan folder sendiri ketika fitur di proses yang dimana nanti akan membuat folder sendiri bernama cetak"* — tiga laporan yang biasa dicetak kini otomatis terkumpul di satu folder siap-cetak tersendiri.
+
+- **Folder baru `FOLDER DATA\cetak\`** — dibuat otomatis oleh aplikasi saat fitur diproses (juga saat tombol SIMPAN HASIL KE FOLDER DATA ditekan):
+  - fitur **EXPDATE** diproses → `cetak\EXPDISPLAY.csv` + `cetak\EXPSTORAGE.csv`
+  - fitur **KKSO** diproses → `cetak\LINEVIRTUAL.csv`
+- **Folder `laporan\` (v1.92) tetap berjalan tidak berubah** — semua laporan tetap lengkap turun ke `laporan\`; folder `cetak\` hanya berisi persis 3 laporan siap-cetak itu dan selalu memuat versi terbaru setiap kali fitur diproses.
+- Log proses tiap fitur kini mencatat baris tersendiri `✓ N laporan CETAK tersimpan ke …\cetak`; pita info dan ringkasan KKSO/EXPDATE ikut menyebut folder cetak.
+- **Uji**: seluruh suite `cargo test` lokal lulus; blok-blok script frontend yang disunting tervalidasi sintaks (node --check); golden-vector tetap konsisten — perubahan hanya di lapis penyimpanan frontend, isi laporan tidak berubah.
+
 ### v2.1 — SUMBER DATA: FOLDER SUMBER OTOMATIS kini memasuki SUBFOLDER (file MASTERDC di server jaringan diambil otomatis)
 
 Laporan pemilik: *"perbaiki pada fitur sumber data ia tidak mengambil otomatis file masterdc"* — file `MASTERDC.DBF` ditaruh di subfolder server jaringan (contoh nyata: `T:\NPB TITIP\SUMBER_MASUK\MASTERDC.DBF`, share `\\192.168.44.44\report`) dan TIDAK PERNAH diambil otomatis oleh FOLDER SUMBER OTOMATIS walau namanya cocok slot MASTER DC.
