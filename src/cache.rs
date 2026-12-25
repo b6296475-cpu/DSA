@@ -213,24 +213,18 @@ impl Progres<'_> {
     }
 }
 
-/// v1.94: matikan atribut baca-saja (Windows) supaya file hasil salin
-/// dari jaringan/CD juga bisa dihapus — "hapus bersih" tidak boleh
-/// mentok karena atribut. Di sistem lain tidak berbuat apa-apa.
+/// v1.94: matikan atribut baca-saja supaya file hasil salin dari
+/// jaringan/CD juga bisa dihapus — "hapus bersih" tidak boleh mentok
+/// karena atribut. `Permissions::set_readonly` stabil di semua platform
+/// (jangan pakai `os::windows::fs::PermissionsExt` — di Windows masih
+/// fitur tidak stabil, E0658 di CI).
 fn matikan_readonly(p: &Path) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::PermissionsExt;
-        if let Ok(md) = std::fs::symlink_metadata(p) {
-            if md.permissions().readonly() {
-                let mut perm = md.permissions();
-                perm.set_readonly(false);
-                let _ = std::fs::set_permissions(p, perm);
-            }
+    if let Ok(md) = std::fs::symlink_metadata(p) {
+        if md.permissions().readonly() {
+            let mut perm = md.permissions();
+            perm.set_readonly(false);
+            let _ = std::fs::set_permissions(p, perm);
         }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = p;
     }
 }
 
@@ -811,16 +805,24 @@ fn jalankan_pekerjaan(state: &Arc<AppState>, keep: Vec<String>, sampah_aplikasi:
 mod tests {
     use super::*;
 
+    /// v1.94: SELURUH fixture uji hidup di SATU folder akar per-uji
+    /// (app + maindata + webview-uji + temp-uji). Dulu (v1.93) maindata /
+    /// webview-uji / temp-uji dibuat LANGSUNG di /tmp bersama dan
+    /// pembersihan akhir uji `remove_dir_all(app.parent())` =
+    /// remove_dir_all(/tmp) — MENGHAPUS SEMUA ISI /tmp, termasuk folder
+    /// uji test lain yang berjalan paralel (kegagalan flaky di CI:
+    /// folder "penting" uji pekerjaan ikut terhapus di tengah jalan).
     fn app_dir_uji() -> (PathBuf, std::sync::Arc<AppState>) {
-        let dir = std::env::temp_dir().join(format!("bli-cache-{}-{}", std::process::id(), uji_n()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::env::temp_dir().join(format!("bli-cache-{}-{}", std::process::id(), uji_n()));
+        let _ = std::fs::remove_dir_all(&root);
+        let app = root.join("app");
+        std::fs::create_dir_all(&app).unwrap();
         let state = std::sync::Arc::new(AppState::new(
             "t".into(),
-            dir.clone(),
-            dir.join("config.json"),
+            app.clone(),
+            root.join("config.json"),
         ));
-        (dir, state)
+        (app, state)
     }
 
     fn uji_n() -> u64 {
@@ -932,6 +934,7 @@ mod tests {
         assert!(app.join("index.html").exists());
         assert!(app.join("installed-files.json").exists());
         // data pengguna selamat (pembersih sampah aplikasi tidak menyentuhnya)
+        // — main = <root>/maindata, TIDAK lagi langsung di /tmp bersama
         assert!(main.join("output").join("history.csv").exists());
         assert!(main.join("laporan").join("hasil.csv").exists());
         // cache webview kosong, Local Storage & IndexedDB selamat
@@ -963,7 +966,7 @@ mod tests {
         assert_eq!(kats.len(), 6);
         assert_eq!(laporan["totalByte"].as_u64().unwrap(), 0);
         assert_eq!(laporan["totalFile"].as_u64().unwrap(), 0);
-        let _ = std::fs::remove_dir_all(&app);
+        let _ = std::fs::remove_dir_all(app.parent().unwrap());
     }
 
     #[test]
@@ -975,7 +978,7 @@ mod tests {
         let (f, b) = ukuran_path(&app);
         assert_eq!(f, 2);
         assert_eq!(b, 150);
-        let _ = std::fs::remove_dir_all(&app);
+        let _ = std::fs::remove_dir_all(app.parent().unwrap());
     }
 
     // ==================== v1.94: pekerjaan latar + pratinjau ====================
@@ -1140,7 +1143,7 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("belum ada folder data"));
-        let _ = std::fs::remove_dir_all(&app);
+        let _ = std::fs::remove_dir_all(app.parent().unwrap());
     }
 
     #[test]
@@ -1162,6 +1165,6 @@ mod tests {
             let mut j = state.cache_job.lock().unwrap();
             j.jalan = false;
         }
-        let _ = std::fs::remove_dir_all(&app);
+        let _ = std::fs::remove_dir_all(app.parent().unwrap());
     }
 }

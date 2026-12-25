@@ -131,6 +131,7 @@ fn uji_hapus_cache() {
     );
 
     srv.henti();
+    let _ = std::fs::remove_dir_all(&srv.test_dir); // v1.94: bersihkan folder uji
     assert!(pf.ringkas(), "ada pemeriksaan HAPUS CACHE yang gagal");
 }
 
@@ -248,7 +249,7 @@ fn uji_hapus_cache_v194() {
 
     // pantau progres sampai selesai (maks 30 detik)
     let mulai = std::time::Instant::now();
-    let mut selesai = serde_json::Value::Null;
+    let selesai;
     loop {
         let r = srv.jpost("cache/progress", r#"{ "role": "admin" }"#);
         let j = r.json();
