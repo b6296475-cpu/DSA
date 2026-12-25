@@ -240,6 +240,12 @@ Catatan: tanggal proses dibaca dari kolom TGLUPD di TRNH1
 (H-1 = TGLUPD-1 -> stock06, H-3 = TGLUPD-3 -> stock04); bila
 kolom itu tidak ada, mapping kolom tetap berjalan.
 
+(Perbaikan v1.95: setelah membuka layar ITEM TIDAK BERGERAK
+lalu menekan tombol MENU UTAMA, layar fitur kini TERTUTUP
+RAPAT. Sebelumnya panel ITEM TIDAK BERGERAK tertinggal tampil
+menempel di beranda / stuck, harus buka fitur lain supaya
+hilang. Berlaku juga untuk semua fitur lain.)
+
 SUMBER DATA sekarang 9 slot: slot TRNH lama menjadi TRNH1
 (TRNH HARIAN - file yang sudah tersimpan di slot itu tetap
 terpasang) dan ada slot TRNH2 (TRNH BULANAN - manual: slot
