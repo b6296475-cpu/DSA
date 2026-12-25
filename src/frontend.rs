@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.93">
+<meta name="npb-version" content="v1.94">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -151,7 +151,18 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     var st=document.createElement("style");
     st.textContent="#npbVer{position:fixed;top:6px;right:8px;z-index:99998;font:600 12px system-ui,sans-serif;background:#1f3b63;color:#fff;border:0;border-radius:14px;padding:5px 12px;cursor:pointer;opacity:.9}#npbVer:hover{opacity:1}"+
     "#npbBox,#npbSBox{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center}#npbBox .c,#npbSBox .c{background:#fff;color:#111;border-radius:10px;padding:18px 20px;width:min(560px,92vw);max-height:86vh;overflow:auto;font:14px system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.4)}"+
-    "#npbBox h3,#npbSBox h3{margin:0 0 8px}#npbBox button,#npbSBox button{font:600 13px system-ui;padding:6px 12px;border-radius:6px;border:1px solid #1f3b63;background:#1f3b63;color:#fff;cursor:pointer;margin:2px 4px 2px 0}#npbBox button.s,#npbSBox button.s{background:#fff;color:#1f3b63}#npbBox table,#npbSBox table{width:100%;border-collapse:collapse;margin:8px 0}#npbBox td,#npbSBox td{padding:4px 6px;border-bottom:1px solid #ddd;font-size:13px}#npbBox .m,#npbSBox .m{background:#eef4ff;border-radius:6px;padding:8px;margin:8px 0;white-space:pre-wrap}";
+    "#npbBox h3,#npbSBox h3{margin:0 0 8px}#npbBox button,#npbSBox button{font:600 13px system-ui;padding:6px 12px;border-radius:6px;border:1px solid #1f3b63;background:#1f3b63;color:#fff;cursor:pointer;margin:2px 4px 2px 0}#npbBox button.s,#npbSBox button.s{background:#fff;color:#1f3b63}#npbBox table,#npbSBox table{width:100%;border-collapse:collapse;margin:8px 0}#npbBox td,#npbSBox td{padding:4px 6px;border-bottom:1px solid #ddd;font-size:13px}#npbBox .m,#npbSBox .m{background:#eef4ff;border-radius:6px;padding:8px;margin:8px 0;white-space:pre-wrap}"+
+    /* v1.94: dialog HAPUS CACHE (pilih folder yang TIDAK boleh dihapus)
+       + notif progres persentase (kiri-bawah, di atas segalanya). */
+    "#npbCacheDlg{position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center}"+
+    "#npbCacheDlg .c{background:#fff;color:#111;border-radius:10px;padding:18px 20px;width:min(640px,94vw);max-height:88vh;overflow:auto;font:14px system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.4)}"+
+    "#npbCacheDlg h3{margin:0 0 8px}#npbCacheDlg button{font:600 13px system-ui;padding:6px 12px;border-radius:6px;border:1px solid #1f3b63;background:#1f3b63;color:#fff;cursor:pointer;margin:2px 4px 2px 0}#npbCacheDlg button.s{background:#fff;color:#1f3b63}#npbCacheDlg button.bahaya{background:#a33;border-color:#a33}#npbCacheDlg .m{background:#eef4ff;border-radius:6px;padding:8px;margin:8px 0;white-space:pre-wrap}"+
+    "#npbCacheDlg ul.daftar{list-style:none;margin:6px 0;padding:0;max-height:40vh;overflow:auto;border:1px solid #ddd;border-radius:6px}"+
+    "#npbCacheDlg ul.daftar li{display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid #eee;font-size:13px}"+
+    "#npbCacheDlg ul.daftar li:last-child{border-bottom:0}"+
+    "#npbCacheDlg .meta{color:#777;font-size:12px}"+
+    "#npbCacheToast{position:fixed;bottom:14px;left:14px;z-index:1000002;background:#fff;color:#111;border-radius:12px;padding:12px 16px;width:min(440px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.45);font:13px system-ui,sans-serif}"+
+    "#npbCacheBar{height:8px;background:#e3e8f0;border-radius:4px;overflow:hidden;margin:6px 0 4px}#npbCacheBarIn{height:100%;background:#1f3b63;width:0%;transition:width .2s}";
     document.head.appendChild(st);
     var b=document.createElement("button");b.id="npbVer";b.textContent="NPB NYELL";b.title="Versi & pembaruan";document.body.appendChild(b);
     var box=document.createElement("div");box.id="npbBox";box.innerHTML='<div class="c"></div>';document.body.appendChild(box);
@@ -518,8 +529,8 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       "<h3>PENGATURAN \u2014 Persetujuan Telegram (tombol APPROVE/REJECT)</h3>"+
       "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Operator tidak melihat pengaturan ini; saat memasang pembaruan versi, operator menunggu Anda menekan tombol APPROVE pada pesan di Telegram (tanpa kode apa pun), sedangkan ADMIN langsung memasang tanpa persetujuan.</div>"+
       "<div id='npbOtpBox'></div>"+
-      "<h3 style='margin-top:16px'>HAPUS CACHE \u2014 bersihkan file sampah aplikasi</h3>"+
-      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Menghapus file yang TIDAK dibutuhkan aplikasi: paket pembaruan lama, file pembaruan yang ditolak, cadangan versi lama (yang TERBARU dipertahankan agar ROLLBACK tetap bisa), log kesalahan, cache tampilan (WebView2), dan sisa file penginstal. Program memilih sendiri folder yang aman dihapus \u2014 <b>folder data Anda (output, laporan, history, slot SUMBER, hasil fitur apa pun) TIDAK disentuh</b>, jadi program tidak akan error/korup.</div>"+
+      "<h3 style='margin-top:16px'>HAPUS CACHE \u2014 pilih sendiri folder yang TIDAK boleh dihapus</h3>"+
+      "<div style='font-size:12px;color:#555;margin:2px 0 6px'>Khusus ADMIN. Membuka <b>folder data yang sebelumnya Anda pilih</b>, lalu Anda mencentang folder/file yang <b>TIDAK BOLEH DIHAPUS</b> \u2014 sisanya dihapus bersih beserta isinya. Bisa sekalian membersihkan sampah aplikasi (paket pembaruan lama, cadangan versi lama, log, cache tampilan, sisa penginstal). Selama proses berjalan muncul <b>notif berapa % proses menghapus sampah</b>.</div>"+
       "<div style='text-align:left;margin:6px 0'><button id='npbCacheCleanBtn'>HAPUS CACHE SEKARANG</button></div>"+
       "<div id='npbCacheOut' style='font-size:12px;color:#333;margin-top:6px;white-space:pre-wrap'></div>"+
       "<div style='text-align:right;margin-top:10px'><button class='s' id='npbSBoxX'>Tutup</button></div></div>";
@@ -527,32 +538,161 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     function tutupS(){sBox.style.display="none";}
     sBox.addEventListener("click",function(e){if(e.target===sBox)tutupS();});
     try{document.getElementById("npbSBoxX").onclick=tutupS;}catch(eS){}
-    /* v1.93: HAPUS CACHE (khusus admin) — panggil /api/cache/clean; host
-       memilih folder sampah yang aman (src/cache.rs) dan menolak permintaan
-       non-admin (403 AdminOnly). */
-    var cacheBtn=document.getElementById("npbCacheCleanBtn");
-    if(cacheBtn)cacheBtn.onclick=async function(){
-      var out=document.getElementById("npbCacheOut");
-      if(out)out.textContent="";
-      if(!confirm("Hapus cache sekarang?\n\nFile sampah yang tidak dibutuhkan aplikasi akan dihapus (paket pembaruan lama, cadangan versi lama, log, cache tampilan, sisa penginstal). Folder data & hasil laporan Anda TIDAK disentuh."))return;
-      cacheBtn.disabled=true;cacheBtn.textContent="MEMBERSIHKAN...";
-      try{
-        var j=await pj("cache/clean",{role:"admin"});
-        var baris=[];
-        (j.kategori||[]).forEach(function(k){
-          baris.push("\u2022 "+k.nama+": "+k.file+" file"+(k.folder?(", "+k.folder+" folder"):"")+" dibebaskan ("+Math.round((k.byte||0)/1024)+" KB)"+(k.dilewati?(" — "+k.dilewati+" terkunci dilewati"):"")+(k.catatan?("\n    "+k.catatan):""));
-        });
-        var teks="SELESAI \u2014 "+(j.totalFile||0)+" file, "+(j.totalFolder||0)+" folder, "+((j.totalByte||0)/1048576).toFixed(2)+" MB dibebaskan.";
-        if(j.totalDilewati)teks+=" ("+j.totalDilewati+" file/folder terkunci dilewati \u2014 normal bila aplikasi sedang berjalan.)";
-        if(out)out.textContent=teks+"\n"+baris.join("\n");
-        try{pj("log",{level:"info",msg:"HAPUS CACHE oleh admin: "+(j.totalFile||0)+" file / "+((j.totalByte||0)/1048576).toFixed(2)+" MB dibebaskan"});}catch(eL){}
-      }catch(e){
-        alert("Gagal menghapus cache: "+((e&&e.message)||e));
-        if(out)out.textContent="GAGAL: "+((e&&e.message)||e);
-      }finally{
-        cacheBtn.disabled=false;cacheBtn.textContent="HAPUS CACHE SEKARANG";
+    /* ============ v1.94: HAPUS CACHE — buka folder data, pilih yang
+       TIDAK boleh dihapus, sisanya dihapus bersih + NOTIF % ============
+       Permintaan pemilik: "fitur hapus cache tidak berjalan seperti yang
+       saya bayangkan \u2014 buat fitur tersebut membuka folder data yang
+       sebelumnya dipilih lalu memilih folder manakah yang tidak boleh
+       dihapus, untuk sisanya langsung hapus bersih saja; berikan notif
+       nya juga jika program masih berjalan menghapus sampah berapa %
+       proses berjalan".
+       - Tombol membuka FOLDER DATA UTAMA yang sebelumnya dipilih
+         (root "main" di config host) dan menampilkan isi foldernya
+         sebagai daftar centang: YANG DICENTANG = TIDAK BOLEH DIHAPUS,
+         yang tidak dicentang dihapus bersih beserta isinya.
+       - Pembersihan berjalan di LATAR (thread host); NOTIF kiri-bawah
+         menampilkan PERSENTASE yang maju per file (poll 300 ms ke
+         /api/cache/progress) sampai SELESAI + ringkasan. */
+    var cacheDlg=null,cacheToast=null,cacheTimer=null,cacheGagal=0;
+    function cacheFmtByte(n){
+      n=Number(n)||0;
+      if(n>=1073741824)return (n/1073741824).toFixed(2)+" GB";
+      if(n>=1048576)return (n/1048576).toFixed(1)+" MB";
+      if(n>=1024)return Math.round(n/1024)+" KB";
+      return n+" B";
+    }
+    function cacheTutupDlg(){if(cacheDlg)cacheDlg.style.display="none";}
+    function cacheDlgKlikLuar(e){if(e.target===cacheDlg)cacheTutupDlg();}
+    async function cacheBuka(){
+      var s=npbSess();
+      if(!s||s.r!=="admin"){alert("Hapus cache hanya dapat dibuka oleh ADMIN.");return;}
+      if(!cacheDlg){cacheDlg=document.createElement("div");cacheDlg.id="npbCacheDlg";document.body.appendChild(cacheDlg);}
+      cacheDlg.removeEventListener("click",cacheDlgKlikLuar);
+      cacheDlg.addEventListener("click",cacheDlgKlikLuar);
+      cacheDlg.style.display="flex";
+      cacheDlg.innerHTML="<div class='c'><h3>HAPUS CACHE</h3><div class='m'>Membuka folder data yang sebelumnya dipilih\u2026</div></div>";
+      var pv;
+      try{pv=await pj("cache/preview",{role:"admin"});}
+      catch(e){
+        cacheDlg.innerHTML="<div class='c'><h3>HAPUS CACHE</h3><div class='m'>Gagal membaca folder data: "+esc((e&&e.message)||e)+"</div><div style='text-align:right'><button class='s' id='npbCacheX1'>Tutup</button></div></div>";
+        try{cacheDlg.querySelector("#npbCacheX1").onclick=cacheTutupDlg;}catch(eX){}
+        return;
       }
-    };
+      var h="<div class='c'><h3>HAPUS CACHE \u2014 pilih yang TIDAK boleh dihapus</h3>";
+      if(pv.ada){
+        h+="<div style='font-size:12px;color:#555;margin:2px 0 6px'>Folder data Anda: <b>"+esc(pv.folder)+"</b><br>Centang folder/file yang <b>TIDAK BOLEH DIHAPUS</b> \u2014 yang TIDAK dicentang akan <b>DIHAPUS BERSIH</b> beserta seluruh isinya. (Ingat: file history laporan tersimpan di folder <b>output</b>.)</div>"+
+          "<div style='margin:4px 0'><a href='#' id='npbCacheAll' style='font-size:12px'>centang semua</a> \u00b7 <a href='#' id='npbCacheNone' style='font-size:12px'>kosongkan semua</a> \u00b7 <span id='npbCacheSum' style='font-size:12px;color:#333'></span></div>"+
+          "<ul class='daftar' id='npbCacheList'>";
+        (pv.entri||[]).forEach(function(it){
+          h+="<li><input type='checkbox' checked><span style='flex:1'>"+esc(it.nama)+"</span><span class='meta'>"+(it.jenis==="folder"?((it.file||0)+" file, "):"")+cacheFmtByte(it.byte)+"</span></li>";
+        });
+        h+="</ul>";
+      }else{
+        h+="<div class='m'>Belum ada folder data yang dipilih di aplikasi ini \u2014 pilih folder data dulu (layar login), lalu kembali ke sini. Untuk sekarang Anda tetap bisa membersihkan sampah aplikasi lewat pilihan di bawah.</div>";
+      }
+      h+="<label style='display:block;margin:10px 0 4px;font-size:13px'><input type='checkbox' id='npbCacheJunk' checked> Bersihkan juga sampah aplikasi (paket pembaruan lama, cadangan versi lama, log, cache tampilan, sisa penginstal) \u2014 cadangan TERBARU dipertahankan agar ROLLBACK tetap bisa</label>"+
+        "<div class='m' style='background:#fff4f4'>Peringatan: folder/file yang TIDAK dicentang dihapus PERMANEN dan tidak bisa dikembalikan. Pastikan hanya sampah yang tidak Anda centang.</div>"+
+        "<div id='npbCacheOutD' style='font-size:12px;color:#333;margin-top:6px;white-space:pre-wrap'></div>"+
+        "<div style='text-align:right;margin-top:10px'><button class='s' id='npbCacheBatal'>Batal</button> <button class='bahaya' id='npbCacheGo'>HAPUS</button></div></div>";
+      cacheDlg.innerHTML=h;
+      try{cacheDlg.querySelector("#npbCacheBatal").onclick=cacheTutupDlg;}catch(eB){}
+      var sumEl=cacheDlg.querySelector("#npbCacheSum");
+      function perbaruiSum(){
+        var boxes=cacheDlg.querySelectorAll("#npbCacheList input[type=checkbox]");
+        var lindung=0,hapus=0,byteH=0;
+        (pv.entri||[]).forEach(function(it,i){
+          var bx=boxes[i];
+          if(bx&&bx.checked)lindung++;else{hapus++;byteH+=(it.byte||0);}
+        });
+        if(sumEl)sumEl.textContent="dilindungi "+lindung+" \u00b7 akan dihapus "+hapus+" ("+cacheFmtByte(byteH)+")";
+        var go=cacheDlg.querySelector("#npbCacheGo");
+        if(go)go.textContent=hapus?("HAPUS "+hapus+" ITEM YANG TIDAK DICENTANG"):"HAPUS SAMPAH APLIKASI";
+      }
+      var listEl=cacheDlg.querySelector("#npbCacheList");
+      if(listEl)listEl.addEventListener("change",perbaruiSum);
+      var allB=cacheDlg.querySelector("#npbCacheAll"),noneB=cacheDlg.querySelector("#npbCacheNone");
+      if(allB)allB.onclick=function(e){e.preventDefault();cacheDlg.querySelectorAll("#npbCacheList input[type=checkbox]").forEach(function(bx){bx.checked=true;});perbaruiSum();};
+      if(noneB)noneB.onclick=function(e){e.preventDefault();cacheDlg.querySelectorAll("#npbCacheList input[type=checkbox]").forEach(function(bx){bx.checked=false;});perbaruiSum();};
+      perbaruiSum();
+      var go=cacheDlg.querySelector("#npbCacheGo");
+      if(go)go.onclick=async function(){
+        var keep=[],hapusNama=[];
+        var boxes=cacheDlg.querySelectorAll("#npbCacheList input[type=checkbox]");
+        (pv.entri||[]).forEach(function(it,i){
+          var bx=boxes[i];
+          if(bx&&bx.checked)keep.push(it.nama);else hapusNama.push(it.nama);
+        });
+        var junkEl=cacheDlg.querySelector("#npbCacheJunk");
+        var junk=!!(junkEl&&junkEl.checked);
+        if(!hapusNama.length&&!junk){alert("Tidak ada yang perlu dihapus: semua item dicentang (dilindungi) dan sampah aplikasi tidak dipilih.");return;}
+        var konfirm="Hapus sampah sekarang?\n\n";
+        if(hapusNama.length)konfirm+="DIHAPUS dari folder data ("+hapusNama.length+" item):\n  - "+hapusNama.join("\n  - ")+"\n";
+        else konfirm+="Semua isi folder data DILINDUNGI (tidak ada yang dihapus dari folder data).\n";
+        konfirm+=junk?"\nSampah aplikasi juga dibersihkan (paket pembaruan lama, cadangan lama, log, cache tampilan, sisa penginstal).":"\nSampah aplikasi TIDAK dibersihkan (centangnya dilepas).";
+        konfirm+="\n\nFolder/file yang dihapus tidak bisa dikembalikan.";
+        if(!confirm(konfirm))return;
+        go.disabled=true;go.textContent="MEMULAI\u2026";
+        try{
+          await pj("cache/clean",{role:"admin",keep:keep,sampahAplikasi:junk});
+          cacheTutupDlg();
+          cacheNotifMulai();
+        }catch(e){
+          alert("Gagal memulai pembersihan: "+((e&&e.message)||e));
+          go.disabled=false;perbaruiSum();
+        }
+      };
+    }
+    /* NOTIF progres \u2014 "jika program masih berjalan menghapus sampah,
+       berapa % proses berjalan" (poll /api/cache/progress tiap 300 ms). */
+    function cacheNotifMulai(){
+      if(!cacheToast){cacheToast=document.createElement("div");cacheToast.id="npbCacheToast";document.body.appendChild(cacheToast);}
+      cacheToast.style.display="block";
+      cacheToast.innerHTML="<div style='font-weight:700;color:#1f3b63'>\u2699 MENGHAPUS SAMPAH\u2026</div>"+
+        "<div id='npbCacheBar'><div id='npbCacheBarIn'></div></div>"+
+        "<div id='npbCacheTeks' style='font-size:12px;color:#444'>0% \u2014 menyiapkan\u2026</div>";
+      if(cacheTimer){clearInterval(cacheTimer);cacheTimer=null;}
+      cacheGagal=0;
+      cacheTimer=setInterval(cachePoll,300);
+      cachePoll();
+    }
+    async function cachePoll(){
+      if(!cacheToast)return;
+      var j;
+      try{j=await pj("cache/progress",{role:"admin"});cacheGagal=0;}
+      catch(e){
+        cacheGagal++;
+        if(cacheGagal>30&&cacheTimer){clearInterval(cacheTimer);cacheTimer=null;}
+        return;
+      }
+      var bar=cacheToast.querySelector("#npbCacheBarIn"),teks=cacheToast.querySelector("#npbCacheTeks");
+      if(j&&j.jalan){
+        var p=Math.max(0,Math.min(100,Number(j.persen)||0));
+        if(bar)bar.style.width=p+"%";
+        if(teks)teks.textContent=p+"% \u2014 "+(j.fase==="data"?"folder data":"sampah aplikasi")+(j.item?(" \u2014 "+j.item):"")+" \u00b7 "+(j.hapusFile||0)+" file, "+cacheFmtByte(j.bebasByte||0)+" dibebaskan"+(j.dilewati?(" \u00b7 "+j.dilewati+" dilewati"):"");
+        return;
+      }
+      /* selesai \u2014 ringkasan + auto-tutup */
+      if(cacheTimer){clearInterval(cacheTimer);cacheTimer=null;}
+      var hasil=(j&&j.hasil)||{};
+      var baris=[];
+      (hasil.kategori||[]).forEach(function(k){
+        if(!k.file&&!k.folder&&!k.dilewati)return;
+        baris.push(k.nama+": "+(k.file||0)+" file"+(k.folder?(", "+k.folder+" folder"):"")+" ("+cacheFmtByte(k.byte||0)+")"+(k.dilewati?(" \u2014 "+k.dilewati+" terkunci dilewati"):""));
+      });
+      var ringkas="SELESAI \u2014 "+(hasil.totalFile||0)+" file, "+(hasil.totalFolder||0)+" folder, "+cacheFmtByte(hasil.totalByte||0)+" dibebaskan.";
+      if(hasil.totalDilewati)ringkas+=" ("+hasil.totalDilewati+" file/folder terkunci dilewati \u2014 normal bila aplikasi sedang berjalan.)";
+      cacheToast.innerHTML="<div style='font-weight:700;color:#2a8'>\u2713 SELESAI MENGHAPUS SAMPAH</div>"+
+        "<div style='font-size:12px;color:#333;margin:4px 0'>"+esc(ringkas)+"</div>"+
+        (baris.length?("<div style='font-size:11px;color:#777;white-space:pre-wrap'>"+esc(baris.join("\n"))+"</div>"):"")+
+        "<div style='text-align:right;margin-top:6px'><button id='npbCacheTutup' style='font:600 12px system-ui;border:1px solid #bbb;background:#fff;color:#333;border-radius:7px;padding:5px 12px;cursor:pointer'>TUTUP</button></div>";
+      var bt=cacheToast.querySelector("#npbCacheTutup");
+      if(bt)bt.onclick=function(){cacheToast.style.display="none";};
+      setTimeout(function(){if(cacheToast)cacheToast.style.display="none";},15000);
+      var out=document.getElementById("npbCacheOut");
+      if(out)out.textContent=ringkas+(baris.length?("\n"+baris.join("\n")):"");
+    }
+    var cacheBtn=document.getElementById("npbCacheCleanBtn");
+    if(cacheBtn)cacheBtn.onclick=cacheBuka;
     window.npbOpenOtpSettings=function(){
       var s=npbSess();
       if(!s||s.r!=="admin"){alert("Pengaturan hanya dapat dibuka oleh ADMIN.");return;}

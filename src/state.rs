@@ -124,6 +124,9 @@ pub struct AppState {
     pub pasang: Mutex<HashMap<String, crate::deteksi::InfoPasang>>,
     /// Cache index.html kustom (v1.76) — lihat `read_custom`.
     custom_cache: Mutex<Option<CustomCache>>,
+    /// v1.94: status pekerjaan HAPUS CACHE (thread latar) — dipantau
+    /// frontend lewat /api/cache/progress untuk notif persentase.
+    pub cache_job: Mutex<crate::cache::CacheJob>,
     #[cfg(windows)]
     pub proxy: Mutex<Option<LoopProxy>>,
 }
@@ -151,6 +154,7 @@ impl AppState {
             otp: Arc::new(Mutex::new(crate::otp::OtpStore::new())),
             pasang: Mutex::new(HashMap::new()),
             custom_cache: Mutex::new(None),
+            cache_job: Mutex::new(crate::cache::CacheJob::idle()),
             #[cfg(windows)]
             proxy: Mutex::new(None),
         }
