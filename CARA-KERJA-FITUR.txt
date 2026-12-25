@@ -1,0 +1,229 @@
+CARA KERJA SETIAP FITUR APLIKASI NPB NYELL (Bli)
+================================================
+(v1.97 - kumpulan keterangan cara kerja fitur yang dahulu
+tampil sebagai teks kecil di dalam layar aplikasi; sejak
+v1.97 teks-teks itu dihapus dari layar dan dibukukan di
+file ini agar tampilan aplikasi lebih bersih.)
+
+CATATAN UMUM
+------------
+- Semua fitur mengambil/menyimpan file ke FOLDER DATA yang
+  dipilih sekali saat login (tersimpan permanen).
+- Hasil laporan fitur KKSO, EXPDATE, PERUBAHAN (FRAC / KDSB /
+  MINOR) otomatis disimpan ke satu folder:  FOLDER DATA\laporan\
+- File HISTORY tetap di folder semula:
+  FOLDER DATA\output\History_Frac.xlsx, History_kdsb.xlsx,
+  History_minor.xlsx
+- Fitur LINE00 tetap menulis ke output\ dan data\; fitur ITEM
+  TIDAK BERGERAK menulis ke FOLDER DATA\ITEM TIDAK BERGERAK\.
+
+1. SUMBER DATA - 9 SLOT FILE (PERMANEN)
+---------------------------------------
+Upload satu kali; file tetap dipakai oleh fitur sampai Anda
+upload ulang. Slot: MINOR, LPP, HRGBELI, MSTXHG, DISP,
+MASTER DC, STOR, TRNH1 (TRNH HARIAN), TRNH2 (TRNH BULANAN).
+
+- PULIHKAN DARI FOLDER: mengisi ulang slot SUMBER dari folder
+  data (misal setelah ganti komputer atau bersih-bersih
+  browser).
+- FOLDER SUMBER OTOMATIS: pilih folder sekali; file di folder
+  itu diambil sesuai nama/inisial slot (MINOR, LPP, HRGBELI,
+  MSTXHG, DISP, MASTERDC, STOR, TRNH1). TRNH BULANAN (TRNH2)
+  TIDAK diambil dari folder sumber - upload manual di layar
+  ITEM TIDAK BERGERAK. Opsi "otomatis saat dibuka" mengambil
+  file setiap aplikasi dibuka; "pindahkan file asli ke BACKUP"
+  memindahkan aslinya agar tidak dobel.
+- Riwayat upload tersimpan di layar (RIWAYAT BACKUP UPLOAD)
+  dan lengkapnya di folder data: BACKUP\riwayat_backup.csv
+  (bila folder data aktif dan bisa ditulis).
+- DATA SERVER (panel tersembunyi sejak v1.58; kode dipakai
+  daftar lokasi SALIN FILE): daftarkan folder data di server
+  dengan NAMA SERVER (contoh: DC G034, SERVER JKT; folder
+  jaringan \\server\share boleh). SALIN DARI SERVER memindai
+  folder server lalu menampilkan HRGBELI, TRNH (difilter sesuai
+  tanggal bila diisi) dan MASTER DC - centang yang diinginkan,
+  lalu SALIN KE SUMBER (masuk slot, permanen + backup otomatis)
+  atau SALIN KE FOLDER PILIHAN (disalin apa adanya ke folder
+  komputer yang dipilih saat itu). CARI OTOMATIS: tanpa centang
+  manual - semua folder dan subfolder di server (sampai 8
+  tingkat) diperiksa otomatis, file terbaik tiap jenis langsung
+  masuk slot SUMBER.
+
+2. SALIN FILE - CARI NAMA FILE LALU SALIN
+-----------------------------------------
+Cari nama file, urut dari yang terbaru (Hari-H dan H-1), lalu
+salin. Tiga langkah:
+
+1) LOKASI PENCARIAN - tambahkan lokasi (mis. T:\16. DATA
+   HARIAN\2026 atau Z:\) SEKALI SAJA lewat tombol TAMBAH
+   LOKASI; tersimpan permanen, selanjutnya cukup dicentang.
+   Makin sempit folder yang dipilih, makin cepat pencarian.
+2) PENCARIAN - cukup NAMA DEPAN file, tidak harus nama
+   lengkap: "lpp" menemukan "LPP TITIP 2612.CSV", "hrgb"
+   menemukan "HRGBELI2612.CSV", "md" menemukan "MASTER
+   DC.CSV". Boleh lebih dari 1 nama sekaligus, dipisah koma,
+   spasi, atau titik koma. TANGGAL HARI-H (format 25-12-2026):
+   otomatis hari ini - hanya file dengan Date Modified Hari-H
+   atau H-1 yang diterima; kosongkan untuk menampilkan semua
+   tanggal. KEDALAMAN MAKS. = tingkat subfolder yang dibuka
+   (pengaman agar lokasi raksasa tidak menggantung). Folder
+   sistem/program otomatis dilewati, begitu juga folder yang
+   namanya mengandung 'NPB', 'G251', 'G288', 'Depo', 'IGR'.
+3) HASIL PENCARIAN - centang file, lalu SIMPAN FILE YANG
+   DIPILIH ke FOLDER TUJUAN (dipilih sekali saja; diingat dan
+   dipakai terus untuk salinan berikutnya di komputer itu).
+
+3. JADWAL - UPLOAD DATA JADWAL
+------------------------------
+Upload dua file: 01. PLAN PICK dan 02. JADWAL PENGIRIMAN
+(Excel/CSV), lalu PROSES JADWAL. Aturan nilai PLAN: PLAN 1 =
+ALL, PLAN kosong = TDKPB, PLAN T = TDKPB. Hasil: ringkasan
+(toko cocok, jadwal diperbaiki, toko tidak ditemukan, PLAN
+tidak dikenali, persentase kecocokan), daftar toko tidak
+sesuai, detail perbedaan jadwal, toko tidak ditemukan di PLAN,
+dan nilai PLAN tidak dikenali. Hasil tersimpan per tanggal
+(riwayat) dan bisa diunduh Excel.
+
+4. PBRO - UPLOAD DATA PBRO
+--------------------------
+Upload satu file PBRO (Excel/CSV) lalu PROSES PBRO. Hasil 1 -
+PBRO: total QTY, toko unik, rata-rata QTY/toko, baris
+dihitung, PRDCD unik. Hasil 2 - FT PROMOSI: pivot PLU/PRDCD
+(QTY average FT promosi depan saja, item/count, total FT,
+PLU dengan FT=0 dihapus). Tabel pencarian hasil + unduhan
+Excel (2 hasil) dan CSV.
+
+5. MONITORING - MONITORING KECOCOKAN DATA
+-----------------------------------------
+Upload 01. DATA CANVAS (CSV) dan 02. DATA PEMBANDING
+(Excel/CSV) lalu PROSES MONITORING. Setiap kombinasi
+NOPICK/PRDCD/TOKO dibandingkan QTY dan CTN kedua file:
+COCOK / QTY-CTN BERBEDA / hanya ada di satu file. Hasil bisa
+difilter (NOPICK, PRDCD, TOKO, status, seluruh kolom),
+diunduh Excel, dan tersimpan per tanggal (riwayat).
+
+6. LINE00 - PEMETAAN & ANALISA LINE 00
+--------------------------------------
+Proses Minor.csv + Lpp.csv + hrgbeli.csv menjadi prodmast.csv,
+prdDD.csv (9 kolom), dan line00.csv (8 kolom + keterangan).
+Hasil tersimpan otomatis ke FOLDER DATA yang dipilih (subfolder
+update\, output\, data\). Daftar pluline00 dan ketplu tersimpan
+permanen. Tanggal proses format DD/MM/YYYY. Input MINOR, LPP,
+HRGBELI bisa diisi otomatis dari 3 slot file SUMBER (tombol
+AMBIL DARI SUMBER).
+
+7. PERUBAHAN FRAC
+-----------------
+Membaca folder output\YYBLN (mis. 2611) berisi prdDD.csv hasil
+LINE00, membandingkan frac(H-1) vs frac(H), lalu menyimpan
+Perubahan Frac.csv ke folder laporan\ + History_Frac.xlsx di
+output\. Folder sumber: tombol Auto (YYBLN) memakai folder
+output\YYBLN bulan berjalan, atau PILIH FOLDER sendiri (mis.
+output\2611 atau folder prdDD.csv mana pun). Fallback deskripsi
+(opsional): bila deskripsi di prdDD.csv kosong, upload Minor.csv
+untuk mengisi deskripsi otomatis (bisa diambil dari slot SUMBER).
+Tanggal proses format DD/MM/YYYY, default hari ini.
+
+8. PERUBAHAN KDSB
+-----------------
+Sama seperti PERUBAHAN FRAC, tetapi membandingkan kdsb(H-1) vs
+kdsb(H). Hasil: Perubahan Kdsb.csv ke folder laporan\ +
+History_kdsb.xlsx di output\. Tanggal proses format DD/MM/YYYY,
+default hari ini.
+
+9. PERUBAHAN MINOR
+------------------
+Sama seperti PERUBAHAN FRAC, tetapi membandingkan minor(H-1) vs
+minor(H) dengan keterangan klasifikasi (Normal / Pindah Bulky
+Karton / Pindah Frac). Hasil: Perubahan Minor.csv ke folder
+laporan\ + History_minor.xlsx di output\. Tanggal proses format
+DD/MM/YYYY, default hari ini.
+
+10. ID DPD DOUBLE - MONITORING PER LINE
+---------------------------------------
+Upload file ListingPlanogram_*.csv lalu PROSES MONITORING.
+Baris LINE 00 dilewati. Setiap LINE diperiksa: ID_DPD DOUBLE
+(terpakai lebih dari satu), TIDAK URUT (ID melompat/mundur),
+GESER ID (ID tidak sama dengan seharusnya menurut urutan fisik
+RAK - SHELF - CELL - SUBCELL), ID KOSONG, dan OK. Ringkasan per
+LINE memuat ID terkecil/terbesar, jumlah double, tidak urut,
+ID tidak sama dengan seharusnya, saran roling, dan status.
+Unduhan CSV: BERMASALAH (semua LINE / LINE terpilih), SEMUA
+BARIS, dan ID KOSONG (tanpa LINE 90, 91, 92, 93, 95, 96, 99,
+00). Tabel hasil bisa difilter LINE, status, dan pencarian.
+
+11. KKSO - LINEVIRTUAL & RESUME_VIR (port kkso.prg)
+---------------------------------------------------
+Input wajib: MSTXHG{bln}*.CSV (boleh lebih dari 1 file; baris
+mutasi RTYPE="Y" dan TOKO="G034" diagregasi per PRDCD menjadi
+NKL), LPP.csv (SO awal), DISP.csv, MASTERDC (.DBF/.CSV).
+Opsional: STOR (.DBF/.CSV, qty storage; file stor dari SUMBER
+dipakai juga EXPDATE) dan VIRTUAL.csv (daftar lokasi virtual
+untuk LINEVIRTUAL dan RESUME_VIR; tersimpan sampai di-upload
+ulang). MSTXHG, LPP, DISP, MASTERDC dan STOR bisa diisi dari
+slot SUMBER (tombol AMBIL DARI SUMBER); VIRTUAL tetap upload
+manual. Ada juga tombol PILIH FOLDER SERVER & SALIN MSTXHG +
+MASTERDC. SO2 aktif = LT 00/99/blank dihapus; baris bernilai
+besar diberi penanda TYPE >5 JT. Tanggal proses: default hari
+ini - harus sama dengan tanggal file MSTXHG (ala IF XTG#DATE()
+QUIT pada program asli). Hasil: LINEVIRTUAL.csv dan
+RESUME_VIR.csv, tersimpan ke FOLDER DATA\laporan\.
+
+12. EXPDATE - UMUR EXP STORAGE & DISPLAY (port expdate.prg)
+-----------------------------------------------------------
+Input: LPP.csv (SO), DISP.csv (display), STORAGE.csv (qty
+storage; dari SUMBER = file STOR yang sama dengan KKSO),
+MASTERDC (.DBF/.CSV). File tetap (upload sekali, tersimpan
+sampai diganti): UMUR.csv (EXPE), PSPQ (.DBF/.CSV; bawaan:
+tabel LT ke ZONA), RM.csv, FOKUS.csv. Tanggal (DATE()) =
+acuan umur exp, default hari ini. Hasil laporan (ke folder
+laporan\): EXPSTORAGE.csv, EXPDISPLAY.csv, REXPDATE.csv,
+RDISEXPDATE.csv, RM.csv, EXPRM.csv, FIFO.csv,
+FOKUS_TDKFIFO.csv. Ada panel BANDING DENGAN HASIL FOXPRO
+(pilih HASIL\*.DBF) dan preview laporan.
+
+13. ITEM TIDAK BERGERAK - DETEKSI STOK STAGNAN
+----------------------------------------------
+(Stuck 28 / 14 / 7 / 3 Hari; mesin fitur MURNI RUST di host.)
+
+Input:
+- TRNH HARIAN (TRNH1): file stok H-1 s.d H-6 (kolom
+  STOCK01-06), .CSV/.DBF. DIAMBIL OTOMATIS dari folder SUMBER
+  setiap hari (file TRNH tunggal lengkap 31 hari juga bisa
+  dipakai sendirian).
+- TRNH BULANAN (TRNH2): file stok H-7 s.d H-31 (kolom
+  STOCK07-31). UPLOAD MANUAL di layar ini - TIDAK diambil
+  otomatis dari folder sumber. Perbarui tiap AKHIR BULAN:
+  saat program dibuka menjelang akhir bulan (3 hari terakhir
+  bulan) muncul notif "SILAKAN UPDATE TRNH BULANAN" di menu
+  utama. File yang sudah di-upload tersimpan permanen +
+  backup dan otomatis dipulihkan saat layar dibuka lagi.
+- MASTERDC (.DBF/.CSV): sumber desc, frac, acost, ptag, jtd,
+  dan lt (lt MASTERDC menang; bila kosong dipakai LT dari
+  TRNH1).
+- ketplu.csv: daftar PLU depo (upload di layar LINE00,
+  tersimpan permanen) - depo = Y bila PLU ada di daftar.
+
+Cara kerja: stok dibaca mundur dari H-1 (kolom STOCK06 di
+TRNH1). Bila stok SAMA berhari-hari, PLU diklasifikasi
+Stuck 28 / 14 / 7 / 3 Hari; stok H-1 = 0 atau berubah dalam
+kurang dari 3 hari tidak masuk laporan. Laporan utama hanya
+memuat PLU stuck dengan ptag bukan R; gross = acost x
+stock06. History memuat SEMUA PLU lengkap stok 31 hari.
+Tanggal proses dibaca dari kolom TGLUPD (H-1 = TGLUPD-1 ->
+stock06, H-3 = TGLUPD-3 -> stock04); bila kolom itu tidak
+ada, mapping kolom tetap berjalan.
+
+Hasil (tersimpan otomatis ke FOLDER DATA\ITEM TIDAK
+BERGERAK\ dan bisa diunduh CSV):
+- Item Tidak Bergerak.csv - laporan utama 12 kolom: prdcd,
+  desc, frac, acost, ptag, stock06, stock04, gross, kriteria,
+  jtd, lt, depo (hanya PLU stuck dan ptag bukan R).
+- history_stock.csv - SEMUA PLU, stok 31 hari lengkap.
+
+LAIN-LAIN (BUKAN FITUR PROSES)
+------------------------------
+- PEMBARUAN APLIKASI (tombol NPB NYELL / versi): cek, unduh,
+  pasang, dan rollback - lihat file CARA-PAKAI.txt.
+- PENGATURAN (khusus ADMIN): persetujuan Telegram untuk
+  pembaruan + HAPUS CACHE - lihat file CARA-PAKAI.txt.

@@ -1,6 +1,13 @@
 CARA PAKAI APLIKASI BLI
 =======================
 
+CATATAN (v1.97): keterangan CARA KERJA tiap fitur (yang dahulu
+tampil sebagai teks kecil di layar aplikasi) kini dibukukan
+terpisah di file CARA-KERJA-FITUR.txt - satu file TXT berisi
+cara kerja semua fitur: SUMBER DATA, SALIN FILE, JADWAL, PBRO,
+MONITORING, LINE00, PERUBAHAN FRAC/KDSB/MINOR, ID DPD DOUBLE,
+KKSO, EXPDATE, dan ITEM TIDAK BERGERAK.
+
 1. EKSTRAK SEMUA FILE ke satu folder yang sama, minimal:
    - Bli.exe
    (v1.88: CUKUP Bli.exe SAJA - exe MANDIRI: WebView2Loader sudah

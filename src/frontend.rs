@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.96">
+<meta name="npb-version" content="v1.97">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -2596,7 +2596,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <body>
 <div class="container">
  <div class="header"><img class="logo" alt="NPB" src="data:image/webp;base64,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"><div><b style="font-size:21px">NPB <span style="color:var(--cyan)">NYELL</span></b></div></div>
- <h1>G034 <span class="pill" style="vertical-align:middle">VERSI v1.95</span></h1>
+ <h1>G034 <span class="pill" style="vertical-align:middle">VERSI v1.97</span></h1>
  <div id="npbNavBar" class="hidden"><button class="secondary" id="npbBackMenu" onclick="npbShowMenu()">&#8962; MENU UTAMA</button><span class="npbCrumb" id="npbCrumb"></span></div>
  <!-- v1.14: panel PILIH FOLDER DATA pindah ke HALAMAN LOGIN (npbGFolder) — layar utama bebas pemilih folder -->
  <input id="folderDirInput" type="file" webkitdirectory class="hidden" aria-hidden="true" tabindex="-1" title="Mode kompatibel: pilih folder data">
@@ -2629,7 +2629,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
  <section id="sumberModule" class="hidden">
   <div class="card">
    <h2>📥 SUMBER DATA &mdash; 9 Slot File (Permanen)</h2>
-   <p class="cpHint">Upload satu kali &rarr; file tetap dipakai oleh fitur sampai Anda upload ulang.</p>
    <div class="actions" style="margin:10px 0 8px">
     <button class="secondary" onclick="sumberRestoreFromFolder()" title="Isi ulang slot SUMBER dari folder data (misal setelah ganti komputer atau bersih-bersih browser)">PULIHKAN DARI FOLDER</button>
     <button class="secondary" onclick="sumberRender()" title="Muat ulang tampilan slot &amp; riwayat">SEGARKAN TAMPILAN</button>
@@ -2647,8 +2646,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <input type="file" id="sumberSrvFileInput" multiple class="hidden" aria-hidden="true" tabindex="-1" title="Cadangan v1.47: pilih file di folder server lewat jendela file biasa (bisa masuk \\server\share)">
    <!-- v1.58: panel DATA SERVER & CARI OTOMATIS disembunyikan (penyederhanaan SUMBER DATA). Elemen dipertahankan karena daftar lokasi SALIN FILE memakai kode yang sama. -->
    <div class="cpPanel hidden" id="sumberServerPanel" style="margin-top:14px">
-    <div class="cpTitle">DATA SERVER &mdash; SALIN HRGBELI &middot; TRNH (SESUAI TANGGAL) &middot; MASTER DC DARI SERVER <span class="cpStat dim">(baru v1.45 · dialog diperbaiki v1.46 &middot; jalan pasti PILIH FILE v1.47 · cari otomatis semua folder v1.48)</span></div>
-    <p class="cpHint">Daftarkan <b>folder data di server</b> dengan <b>NAMA SERVER</b> (contoh: DC G034, SERVER JKT) &mdash; folder jaringan (\\server\share) boleh. Klik <b>SALIN DARI SERVER</b>: folder server dipindai, lalu file <b>HRGBELI</b>, <b>TRNH</b> (difilter sesuai tanggal bila diisi) dan <b>MASTER DC</b> ditampilkan &mdash; centang yang diinginkan, lalu <b>SALIN KE SUMBER</b> (masuk slot, PERMANEN sampai di-upload lagi + backup otomatis) atau <b>SALIN KE FOLDER PILIHAN</b> (disalin apa adanya ke folder komputer yang Anda pilih saat itu). <b>CARI OTOMATIS (v1.48)</b>: tanpa centang manual — semua folder &amp; subfolder di server diperiksa otomatis, file terbaik tiap jenis langsung masuk slot SUMBER.</p>
+    <div class="cpTitle">DATA SERVER &mdash; SALIN HRGBELI &middot; TRNH (SESUAI TANGGAL) &middot; MASTER DC DARI SERVER</div>
     <div class="cpRow"><label style="min-width:210px">SERVER:</label><select id="sumberServerSel" class="dateSelect" style="min-width:240px;max-width:340px" onchange="sumberServerSelChange(this.value)" title="Pilih server tempat file disalin"></select><button class="cpBtn" onclick="sumberServerAdd()" title="Daftarkan server baru: nama server + folder data di server">＋ TAMBAH SERVER</button><button class="cpBtn" id="sumberServerEditBtn" onclick="sumberServerEdit()" title="Pilih ulang folder data server yang aktif (mis. setelah pindah alamat jaringan)">GANTI FOLDER</button><button class="cpBtn" onclick="sumberServerFilePick()" title="Cara pasti v1.47: pilih file HRGBELI / TRNH / MASTER DC langsung di folder server lewat jendela file biasa — bisa masuk \\server\share, Ctrl+A untuk memilih semua">PILIH FILE SERVER</button><button class="cpBtn red" id="sumberServerDelBtn" onclick="sumberServerDel()" title="Hapus server dari daftar (file di server tidak ikut terhapus)">HAPUS</button><button class="cpBtn" id="sumberServerAutoBtn" onclick="sumberSrvAuto()" title="CARI OTOMATIS v1.48: SEMUA folder &amp; subfolder di server (folder yang berbeda-beda, sampai 8 tingkat) diperiksa otomatis — HRGBELI &amp; MASTER DC terbaru + TRNH sesuai tanggal LANGSUNG disalin ke slot SUMBER (permanen + backup). Jenis yang tidak ada di server aktif dicari di server lain yang tersambung. Tanggal TRNH = kotak TRNH SESUAI TANGGAL; kosong = hari ini.">🔍 CARI OTOMATIS</button><button class="cpBtn" id="sumberServerScanBtn" onclick="sumberSrvScanUI()" title="Pindai folder server: tampilkan HRGBELI, TRNH &amp; MASTER DC yang ditemukan (v1.48: semua folder &amp; subfolder, sampai 8 tingkat)">SALIN DARI SERVER</button></div>
     <div class="cpRow hidden" id="sumberServerAddRow"><label style="min-width:210px">NAMA SERVER BARU:</label><input type="text" id="sumberServerName" class="dateInput" style="min-width:200px;max-width:280px" placeholder="mis. DC G034 / SERVER JKT" maxlength="60"><button class="cpBtn" onclick="sumberServerSave()">PILIH FOLDER &amp; SIMPAN</button><button class="cpBtn red" onclick="sumberServerCancel()">BATAL</button><span class="cpStat dim">Isi nama server, klik PILIH FOLDER &amp; SIMPAN, lalu pilih folder data di server pada dialog yang muncul. Bila hasilnya 0 file: klik sekali lagi — jendela PILIH FILE biasa terbuka (bisa masuk \\server\share); atau langsung klik PILIH FILE SERVER.</span></div>
     <span class="pill" id="sumberSrvInfo">DATA SERVER: memuat...</span>
@@ -2662,7 +2660,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel" style="margin-top:14px">
     <div class="cpTitle">RIWAYAT BACKUP UPLOAD</div>
     <div class="tablewrap" style="max-height:300px"><table><thead><tr><th>Waktu</th><th>Fitur</th><th>Slot</th><th>Nama File</th><th>Ukuran</th><th>Backup</th></tr></thead><tbody id="sumberLogBody"><tr><td colspan="6">Belum ada upload.</td></tr></tbody></table></div>
-    <div class="cpStat dim">Riwayat lengkap juga tersimpan di folder data: <b>BACKUP\riwayat_backup.csv</b> (bila folder data aktif &amp; bisa ditulis).</div>
    </div>
   </div>
  </section>
@@ -2671,19 +2668,18 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
   <div class="card">
    <h2>📋 SALIN FILE &mdash; cari nama file, urut dari yang terbaru (Hari-H &amp; H-1), lalu salin</h2>
    <div class="cpPanel">
-    <div class="cpTitle">1. LOKASI PENCARIAN <span class="cpStat dim">(satu kali saja &mdash; tersimpan; dipakai bersama daftar SERVER di SUMBER DATA)</span></div>
+    <div class="cpTitle">1. LOKASI PENCARIAN</div>
     <div id="sfRoots" style="margin:6px 0"></div>
     <div class="cpRow"><label style="min-width:150px">NAMA LOKASI BARU:</label><input type="text" id="sfRootName" class="dateInput" style="min-width:220px;max-width:300px" placeholder="mis. T DATA HARIAN 2026 / Z" maxlength="60"><button class="cpBtn" onclick="sfAddRoot()" title="Pilih folder (mis. T:\16. DATA HARIAN\2026 atau Z:\) lalu simpan sebagai lokasi pencarian">＋ TAMBAH LOKASI (PILIH FOLDER)</button></div>
-    <div class="cpStat dim">Tambahkan <b>T:\16. DATA HARIAN\2026</b> dan <b>Z:\</b> sekali saja lewat tombol di atas; selanjutnya cukup dicentang. Makin sempit folder yang dipilih, makin cepat pencarian.</div>
    </div>
    <div class="cpPanel" style="margin-top:10px">
-    <div class="cpTitle">2. PENCARIAN <span class="cpStat dim">(cukup <b>NAMA DEPAN</b> file — tidak harus nama lengkap: "lpp" menemukan "LPP TITIP 2612.CSV", "hrgb" menemukan "HRGBELI2612.CSV", "md" menemukan "MASTER DC.CSV" · boleh &gt;1 nama sekaligus, dipisah koma, spasi, atau ;)</span></div>
+    <div class="cpTitle">2. PENCARIAN</div>
     <div class="cpRow"><label style="min-width:150px">NAMA FILE YANG DICARI:</label><input type="text" id="sfQuery" class="dateInput" style="min-width:300px;max-width:460px" placeholder="mis. lpp, hrgbeli, minor — cukup nama depan, boleh beberapa dipisah koma/spasi" onkeydown="if(event.key==='Enter')sfSearch()"><button class="cpBtn" id="sfBtnSearch" onclick="sfSearch()">CARI FILE</button><button class="cpBtn red" id="sfBtnStop" onclick="sfStop()" disabled>BERHENTI</button></div>
-    <div class="cpRow"><label style="min-width:150px">TANGGAL HARI-H:</label><input type="text" id="sfHariH" class="dateInput" style="width:130px" maxlength="10" placeholder="dd-mm-yyyy" title="Format 25-12-2026. Kosongkan untuk tidak membatasi tanggal."><span class="cpStat dim">Otomatis hari ini. Hanya file dengan Date Modified Hari-H atau H-1 yang diterima; kosongkan kotak ini untuk menampilkan semua tanggal.</span></div>
+    <div class="cpRow"><label style="min-width:150px">TANGGAL HARI-H:</label><input type="text" id="sfHariH" class="dateInput" style="width:130px" maxlength="10" placeholder="dd-mm-yyyy" title="Format 25-12-2026. Kosongkan untuk tidak membatasi tanggal."></div>
     <div class="cpRow"><label><input type="checkbox" id="sfSkipSys" checked> Lewati folder sistem &amp; program (Windows, Program Files, AppData, Recycle Bin, folder tersembunyi)</label></div>
     <div class="cpRow"><label><input type="checkbox" id="sfSkipLbl" checked> Lewati folder yang namanya mengandung 'NPB', 'G251', 'G288', 'Depo', atau 'IGR' (tidak dibuka)</label></div>
     <div class="cpRow"><label><input type="checkbox" id="sfLatest" checked> Tampilkan hanya file TERBARU per nama (versi lama dengan nama sama disembunyikan)</label></div>
-    <div class="cpRow"><label style="min-width:150px">KEDALAMAN MAKS.:</label><input type="number" id="sfDepth" class="dateInput" style="width:80px" min="1" max="40" value="12"><span class="cpStat dim">tingkat subfolder yang dibuka (pengaman agar lokasi raksasa tidak menggantung).</span></div>
+    <div class="cpRow"><label style="min-width:150px">KEDALAMAN MAKS.:</label><input type="number" id="sfDepth" class="dateInput" style="width:80px" min="1" max="40" value="12"></div>
     <div class="status" id="sfStatus">Siap. Centang lokasi pencarian, ketik nama file, lalu klik CARI FILE.</div>
    </div>
    <div class="cpPanel" style="margin-top:10px">
@@ -2762,10 +2758,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <section id="cline00Module" class="hidden">
   <div class="card">
    <h2>📐 LINE00 — Pemetaan &amp; Analisa Line 00</h2>
-   <p class="cpHint">Proses Minor.csv + Lpp.csv + hrgbeli.csv menjadi prodmast.csv, prdDD.csv (9 kolom),
-   dan line00.csv (8 kolom + keterangan). Hasil tersimpan otomatis ke
-   FOLDER DATA yang dipilih lewat tombol PILIH FOLDER DATA (subfolder update\, output\, data\).
-   Daftar pluline00 &amp; ketplu tersimpan permanen.</p>
    <div class="cpPanel">
     <div class="cpTitle">FILE INPUT</div>
     <div class="cpRow"><label>Minor.csv:</label><span class="cpPath" id="cp00MinorName">belum dipilih</span>
@@ -2784,11 +2776,11 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       <button class="cpBtn" onclick="cp00KetUpload()">Upload</button><input type="file" id="cp00KetInput" accept=".csv" hidden>
       <button class="cpBtn red" onclick="cp00KetClear()">Hapus semua</button></div>
     <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('cline00')" title="v1.44: ambil MINOR, LPP &amp; HRGBELI dari slot file SUMBER">📥 AMBIL DARI SUMBER</button>
-      <span class="cpStat dim" id="sumberHintCline00">isi Minor/Lpp/hrgbeli otomatis dari 3 slot file SUMBER (MINOR, LPP, HRGBELI)</span></div>
+      <span class="cpStat dim" id="sumberHintCline00"></span></div>
    </div>
    <div class="cpPanel">
     <div class="cpRow"><label>Tanggal Proses:</label><input type="text" id="cp00Tgl" size="10" placeholder="DD/MM/YYYY">
-      <span class="cpStat dim">(format: DD/MM/YYYY)</span></div>
+    </div>
     <button class="primary cpBigBtn" id="cp00Btn" onclick="cp00Start()">PROSES LINE00</button>
     <div class="cpProgWrap"><span>Progress:</span><div class="cpProg"><div id="cp00Bar"></div></div></div>
     <div class="cpStepLbl" id="cp00Step"></div>
@@ -2803,8 +2795,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <section id="pfracModule" class="hidden">
   <div class="card">
    <h2>🔢 PERUBAHAN FRAC — Tren &amp; Deteksi Perubahan Frac</h2>
-   <p class="cpHint">Membaca folder <b>output\YYBLN</b> (mis. 2611) berisi prdDD.csv hasil LINE00,
-   membandingkan frac(H-1) vs frac(H), lalu menyimpan Perubahan Frac.csv ke folder <b>laporan\</b> + History_Frac.xlsx di <b>output\</b>.</p>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpFrFolder"></span>
@@ -2818,13 +2808,12 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     <div class="cpRow"><label>Minor.csv:</label><span class="cpPath" id="cpFrMinorName">belum dipilih</span>
       <button class="cpBtn" id="cpFrMinorBtn">Upload</button><input type="file" id="cpFrMinorInput" accept=".csv" hidden>
       <span class="cpStat" id="cpFrMinorStat"></span></div>
-    <div class="cpRow"><span class="cpStat dim">Tips: bila deskripsi di prdDD.csv kosong, upload Minor.csv untuk mengisi deskripsi otomatis</span></div>
     <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('pfrac')" title="v1.44: ambil MINOR dari slot file SUMBER">📥 AMBIL DARI SUMBER</button>
-      <span class="cpStat dim" id="sumberHintPfrac">isi Minor.csv fallback otomatis dari slot file SUMBER (MINOR)</span></div>
+      <span class="cpStat dim" id="sumberHintPfrac"></span></div>
    </div>
    <div class="cpPanel">
     <div class="cpRow"><label>Tanggal Proses:</label><input type="text" id="cpFrTgl" size="10" placeholder="DD/MM/YYYY">
-      <span class="cpStat dim">(format: DD/MM/YYYY, default: hari ini)</span></div>
+    </div>
     <button class="primary cpBigBtn" id="cpFrBtn" onclick="cpFrStart()">PROSES PERUBAHAN FRAC</button>
     <div class="cpProgWrap"><span>Progress:</span><div class="cpProg"><div id="cpFrBar"></div></div></div>
     <div class="cpStepLbl" id="cpFrStep"></div>
@@ -2839,8 +2828,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <section id="pkdsbModule" class="hidden">
   <div class="card">
    <h2>📝 PERUBAHAN KDSB — Tren KDSB Harian &amp; Analisa Perubahan</h2>
-   <p class="cpHint">Membaca folder <b>output\YYBLN</b> (mis. 2611) berisi prdDD.csv hasil LINE00,
-   membandingkan kdsb(H-1) vs kdsb(H), lalu menyimpan Perubahan Kdsb.csv ke folder <b>laporan\</b> + History_kdsb.xlsx di <b>output\</b>.</p>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpKdFolder"></span>
@@ -2851,7 +2838,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    </div>
    <div class="cpPanel">
     <div class="cpRow"><label>Tanggal Proses:</label><input type="text" id="cpKdTgl" size="10" placeholder="DD/MM/YYYY">
-      <span class="cpStat dim">(format: DD/MM/YYYY, default: hari ini)</span></div>
+    </div>
     <button class="primary cpBigBtn" id="cpKdBtn" onclick="cpKdStart()">PROSES PERUBAHAN KDSB</button>
     <div class="cpProgWrap"><span>Progress:</span><div class="cpProg"><div id="cpKdBar"></div></div></div>
     <div class="cpStepLbl" id="cpKdStep"></div>
@@ -2866,9 +2853,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <section id="pminorModule" class="hidden">
   <div class="card">
    <h2>📊 PERUBAHAN MINOR — Tren Minor Toko Harian &amp; Analisa Perubahan</h2>
-   <p class="cpHint">Membaca folder <b>output\YYBLN</b> (mis. 2611) berisi prdDD.csv hasil LINE00,
-   membandingkan minor(H-1) vs minor(H) dengan keterangan klasifikasi
-   (Normal / Pindah Bulky Karton / Pindah Frac), lalu menyimpan Perubahan Minor.csv ke folder <b>laporan\</b> + History_minor.xlsx di <b>output\</b>.</p>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpMnFolder"></span>
@@ -2879,7 +2863,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    </div>
    <div class="cpPanel">
     <div class="cpRow"><label>Tanggal Proses:</label><input type="text" id="cpMnTgl" size="10" placeholder="DD/MM/YYYY">
-      <span class="cpStat dim">(format: DD/MM/YYYY, default: hari ini)</span></div>
+    </div>
     <button class="primary cpBigBtn" id="cpMnBtn" onclick="cpMnStart()">PROSES PERUBAHAN MINOR</button>
     <div class="cpProgWrap"><span>Progress:</span><div class="cpProg"><div id="cpMnBar"></div></div></div>
     <div class="cpStepLbl" id="cpMnStep"></div>
@@ -2923,7 +2907,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <section id="dpddupModule" class="hidden">
   <div class="card">
    <h2>🔁 MONITORING ID DPD DOUBLE &mdash; per LINE</h2>
-   <p class="cpHint">Upload file <b>ListingPlanogram_*.csv</b>.</p>
    <div class="uploads">
     <div><p>📄 FILE PLANOGRAM (CSV)</p><label class="drop">🔁<br><b>Pilih ListingPlanogram.csv</b><input id="dpddupCsvFile" type="file" accept=".csv,.tsv,.txt"><div class="filename" id="dpddupCsvName">Belum dipilih</div></label></div>
    </div>
@@ -2970,7 +2953,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel">
     <div class="cpTitle">FILE INPUT WAJIB</div>
     <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('kkso')" title="v1.44: ambil MSTXHG, LPP, DISP, MASTER DC &amp; STOR dari slot file SUMBER">📥 AMBIL DARI SUMBER</button>
-      <span class="cpStat dim" id="sumberHintKkso">isi MSTXHG, LPP, DISP, MASTERDC &amp; STOR otomatis dari slot file SUMBER (VIRTUAL upload manual — tersimpan sampai diganti)</span></div>
+      <span class="cpStat dim" id="sumberHintKkso"></span></div>
     <div class="cpRow"><label>MSTXHG{bln}*.CSV:</label><span class="cpPath" id="kksoMstxName">belum dipilih</span>
       <button class="cpBtn" id="kksoMstxBtn">Upload</button><input type="file" id="kksoMstxInput" accept=".csv" multiple hidden>
       <span class="cpStat" id="kksoMstxStat"></span></div>
@@ -2985,16 +2968,16 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       <span class="cpStat" id="kksoMdcStat"></span></div>
     <div class="cpRow"><label>VIRTUAL.csv:</label><span class="cpPath" id="kksoVirName">belum dipilih</span>
       <button class="cpBtn" id="kksoVirBtn">Upload</button><input type="file" id="kksoVirInput" accept=".csv" hidden>
-      <span class="cpStat" id="kksoVirStat"></span><span class="cpStat dim">daftar lokasi virtual (LINEVIRTUAL, RESUME_VIR) — tersimpan sampai di-upload ulang</span></div>
+      <span class="cpStat" id="kksoVirStat"></span></div>
    </div>
    <div class="cpPanel">
     <div class="cpTitle">FILE OPSIONAL</div>
     <div class="cpRow"><label>STOR (.DBF/.CSV):</label><span class="cpPath" id="kksoStorName">belum dipilih</span>
       <button class="cpBtn" id="kksoStorBtn">Upload</button><input type="file" id="kksoStorInput" accept=".dbf,.csv" hidden>
-      <span class="cpStat" id="kksoStorStat"></span><span class="cpStat dim">qty storage — file stor dari SUMBER dipakai juga EXPDATE (STORAGE)</span></div>
+      <span class="cpStat" id="kksoStorStat"></span></div>
    </div>
    <div class="cpPanel">
-    <div class="cpTitle">SALIN MSTXHG &amp; MASTERDC DARI SERVER <span class="cpStat dim">(revisi v1.42)</span></div>
+    <div class="cpTitle">SALIN MSTXHG &amp; MASTERDC DARI SERVER</div>
     <div class="cpRow"><button class="cpBtn" id="kksoSalinBtn">PILIH FOLDER SERVER &amp; SALIN MSTXHG + MASTERDC</button><button class="cpBtn hidden" id="kksoSalinGanti" title="Pilih folder server lain">GANTI FOLDER</button>
       <input id="kksoSalinDirInput" type="file" webkitdirectory class="hidden" aria-hidden="true" tabindex="-1" title="Mode kompatibel: pilih folder sumber file KKSO">
       <span class="cpStat" id="kksoSalinSrc">folder: &mdash;</span></div>
@@ -3003,7 +2986,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel">
     <div class="cpTitle">PARAMETER PROSES</div>
     <div class="cpRow"><label>Tanggal Proses:</label><input type="text" id="kksoTgl" size="10" placeholder="DD/MM/YYYY">
-      <span class="cpStat dim">(default hari ini — harus sama dengan tanggal file MSTXHG, ala IF XTG#DATE() QUIT)</span></div>
+    </div>
     <button class="primary cpBigBtn" id="kksoBtn" onclick="kksoStart()">PROSES KKSO</button>
     <div class="cpProgWrap"><span>Progress:</span><div class="cpProg"><div id="kksoBar"></div></div></div>
     <div class="cpStepLbl" id="kksoStep"></div>
@@ -3046,7 +3029,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel">
     <div class="cpTitle">FILE INPUT</div>
     <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('expdate')" title="ambil LPP, DISP, MASTER DC &amp; STORAGE dari slot file SUMBER (STORAGE = file STOR yang sama dgn KKSO)">📥 AMBIL DARI SUMBER</button>
-      <span class="cpStat dim" id="sumberHintExp">LPP, DISP, MASTERDC &amp; STORAGE dari slot SUMBER (STORAGE = file STOR yang sama dgn KKSO)</span></div>
+      <span class="cpStat dim" id="sumberHintExp"></span></div>
     <div class="cpRow"><label>LPP.csv:</label><span class="cpPath" id="expLppName">belum dipilih</span>
       <button class="cpBtn" id="expLppBtn">Upload</button><input type="file" id="expLppInput" accept=".csv" hidden>
       <span class="cpStat" id="expLppStat"></span></div>
@@ -3078,7 +3061,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel">
     <div class="cpTitle">PARAMETER PROSES</div>
     <div class="cpRow"><label>Tanggal (DATE()):</label><input type="text" id="expTgl" size="10" placeholder="DD/MM/YYYY">
-      <span class="cpStat dim">acuan umur exp (default hari ini)</span></div>
+    </div>
     <button class="primary cpBigBtn" id="expBtn" onclick="expStart()">PROSES EXPDATE</button>
     <div class="cpProgWrap"><span>Progress:</span><div class="cpProg"><div id="expBar"></div></div></div>
     <div class="cpStepLbl" id="expStep"></div>
@@ -3129,22 +3112,17 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <div class="cpPanel">
     <div class="cpTitle">FILE INPUT</div>
     <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('itb')" title="v1.93: hanya ambil TRNH HARIAN (TRNH1) &amp; MASTER DC dari slot file SUMBER — TRNH BULANAN (TRNH2) TIDAK diambil dari sumber (upload manual)">&#128229; AMBIL DARI SUMBER</button>
-      <span class="cpStat dim" id="sumberHintItb">TRNH HARIAN (TRNH1) &amp; MASTERDC dari slot SUMBER; TRNH BULANAN (TRNH2) UPLOAD MANUAL — tidak diambil dari sumber; ketplu dari penyimpanan LINE00</span></div>
+      <span class="cpStat dim" id="sumberHintItb"></span></div>
     <div class="cpRow"><label>TRNH HARIAN (TRNH1) &mdash; stok H-1 s.d H-6:</label><span class="cpPath" id="itbTrnh1Name">belum dipilih</span>
       <button class="cpBtn" id="itbTrnh1Btn">Upload</button><input type="file" id="itbTrnh1Input" accept=".csv,.dbf" hidden>
-      <span class="cpStat" id="itbTrnh1Stat"></span><span class="cpStat dim">diambil otomatis dari SUMBER setiap hari</span></div>
+      <span class="cpStat" id="itbTrnh1Stat"></span></div>
     <div class="cpRow"><label>TRNH BULANAN (TRNH2) &mdash; stok H-7 s.d H-31:</label><span class="cpPath" id="itbTrnh2Name">belum dipilih</span>
       <button class="cpBtn" id="itbTrnh2Btn">Upload</button><input type="file" id="itbTrnh2Input" accept=".csv,.dbf" hidden>
-      <span class="cpStat" id="itbTrnh2Stat"></span><span class="cpStat dim">UPLOAD MANUAL &mdash; tidak diambil dari sumber; perbarui tiap akhir bulan</span></div>
+      <span class="cpStat" id="itbTrnh2Stat"></span></div>
     <div class="cpRow"><label>MASTERDC (.DBF/.CSV):</label><span class="cpPath" id="itbMdcName">belum dipilih</span>
       <button class="cpBtn" id="itbMdcBtn">Upload</button><input type="file" id="itbMdcInput" accept=".dbf,.csv" hidden>
       <span class="cpStat" id="itbMdcStat"></span></div>
-    <div class="cpRow"><label>ketplu.csv (depo):</label><span class="cpStat" id="itbKetStat">memuat...</span>
-      <span class="cpStat dim">daftar PLU depo dari LINE00 (upload ketplu.csv di layar itu) &mdash; depo = Y bila PLU ada di daftar</span></div>
-   </div>
-   <div class="cpPanel">
-    <div class="cpTitle">CARA KERJA</div>
-    <div class="status" style="margin:0">Stok dibaca mundur dari H-1 (kolom <b>STOCK06</b> di TRNH1): bila stok SAMA berhari-hari, PLU diklasifikasi <b>Stuck 28 / 14 / 7 / 3 Hari</b>; stok H-1 = 0 atau berubah dalam &lt; 3 hari tidak masuk laporan. Laporan utama hanya memuat PLU stuck dengan <b>ptag bukan R</b>; <b>gross = acost &times; stock06</b>. History memuat SEMUA PLU lengkap stok 31 hari. Tanggal proses dibaca dari kolom <b>TGLUPD</b> (H-1 = TGLUPD-1 &rarr; stock06, H-3 = TGLUPD-3 &rarr; stock04); lt diambil dari MASTERDC (fallback LT di TRNH1), depo dari ketplu.</div>
+    <div class="cpRow"><label>ketplu.csv (depo):</label><span class="cpStat" id="itbKetStat">memuat...</span></div>
    </div>
    <div class="cpPanel">
     <div class="cpTitle">PROSES</div>
@@ -7154,9 +7132,12 @@ CP.processLine00 = async function (env) {
     BAR_SEC.forEach(function (id) {
       var sec = $(id);
       if (!sec || sec.querySelector(".cpSaveBar")) return;
-      var hint = sec.querySelector(".cpHint");
-      if (!hint) return;
-      hint.insertAdjacentHTML("afterend",
+      /* v1.97: teks kecil .cpHint sudah dihapus dari layar (dibukukan ke
+         CARA-KERJA-FITUR.txt) - bar penyimpanan kini disuntik tepat di
+         bawah judul (h2) kartu fitur, posisinya sama seperti dulu. */
+      var anchor = sec.querySelector(".cpHint") || sec.querySelector("h2");
+      if (!anchor) return;
+      anchor.insertAdjacentHTML("afterend",
         '<div class="cpPanel cpSaveBar"><div class="cpTitle">FOLDER PENYIMPANAN HASIL (dipilih sekali di halaman login — berlaku untuk semua fitur)</div>' +
         '<div class="cpRow"><span class="cpStat cpSaveStat" style="white-space:pre-wrap;flex:1"></span></div>' +
         '<div class="cpRow"><button class="cpBtn" data-act="test">UJI TULIS</button></div></div>');
