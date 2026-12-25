@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.95">
+<meta name="npb-version" content="v1.96">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -709,13 +709,19 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
        secara manual; alur push-ke-github.bat hanya membangun exe di Actions
        (artefak CI perlu login GitHub untuk diunduh).
        PENYELESAIAN: cek versi langsung dari repo GitHub, unduh paket zip,
-       tulis ke folder update\ lewat jembatan fs (root "src"), lalu pasang
-       lewat "update/apply" yang sudah ada (cadangan + rollback tetap jalan).
-       SALURAN UNDUH: raw.githubusercontent.com dgn CORS "*"(aman utk WebView2
-       localhost). Artefak ASSET rilis GitHub TIDAK punya CORS utk origin
-       localhost -> paket pembaruan HARUS ditaruh di folder repo (dist/),
-       bukan lampiran rilis. API versi: api.github.com (juga CORS "*").
-       Fallback: bila raw kena batas/rate, coba cdn.jsdelivr.net (CORS "*"). */
+       tulis ke folder update\, lalu pasang lewat "update/apply" yang
+       sudah ada (cadangan + rollback tetap jalan).
+       SALURAN UNDUH v1.96: unduhan pindah KE SISI HOST (endpoint
+       "update/download") — host mengunci commit SHA lewat api.github.com
+       (tanpa cache CDN), mengambil VERSION.txt + Bli-update.zip dari
+       commit YANG SAMA, MEMVALIDASI versi di dalam zip sebelum menulis ke
+       update\Bli-update.zip (cadangan raw/HEAD bila api.github.com
+       dibatasi). Ini memperbaiki bug v1.95: frontend dulu mengunduh
+       raw/HEAD/dist/Bli-update.zip sendiri — saat VERSION.txt sudah baru
+       tetapi zip masih lama (CI belum selesai / cache CDN), zip basi
+       ditulis mentah-mentah lalu DITOLAK host dengan pesan "versi sama
+       dengan yang sedang aktif". Cek versi untuk tampilan tetap memakai
+       raw/HEAD (CORS "*" aman utk WebView2 localhost). */
     var GH_KEYS="npbGhRepo",GH_STORE="npbGhState";
     function ghNorm(url){
       /* terima: https://github.com/USER/REPO(.git) / USER/REPO / nama repo saja */
@@ -740,15 +746,10 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       }
       return 0;
     }
-    /* nama file paket pembaruan standar repo (diuji berurutan):
-       dist/Bli-update-<versi>.zip -> update/Bli-update-<versi>.zip ->
-       Bli-update-<versi>.zip -> dist/Bli-update.zip -> update/Bli-update.zip
-       -> Bli-update.zip  (versi dibaca dari index.html di dalam zip saat
-       dipasang — host yang memvalidasi). */
-    function ghZipNames(){
-      return ["dist/Bli-update.zip","update/Bli-update.zip","Bli-update.zip"];
-    }
-    /* baca versi paket di repo: dist/VERSION.txt atau update/VERSION.txt */
+    /* baca versi paket di repo (untuk tampilan): dist/VERSION.txt atau
+       update/VERSION.txt — via raw/HEAD (cache:no-store). Unduhan paket
+       sendiri kini di sisi host yang mengunci commit SHA (lihat
+       ghUnduhPaket) sehingga tampilan dan paket tidak akan bentrok. */
     async function ghFetchRepoVer(repo){
       var paths=["dist/VERSION.txt","update/VERSION.txt"];
       for(var i=0;i<paths.length;i++){
@@ -759,30 +760,17 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       }
       return null;
     }
-    /* unduh zip pembaruan dari repo (raw -> jsdelivr fallback), kembalikan Blob */
-    async function ghFetchZip(repo){
-      var names=ghZipNames(),errs=[];
-      for(var i=0;i<names.length;i++){
-        var urls=["https://raw.githubusercontent.com/"+repo+"/HEAD/"+names[i],
-                  "https://cdn.jsdelivr.net/gh/"+repo+"@HEAD/"+names[i]];
-        for(var j=0;j<urls.length;j++){
-          try{
-            var r=await fetch(urls[j],{cache:"no-store"});
-            if(r.ok){var b=await r.blob();if(b.size>1000)return {blob:b,url:urls[j],name:names[i]};}
-            else if(r.status===404)errs.push(names[i]+" 404");
-          }catch(e){errs.push(names[i]+": "+(e&&e.message));}
-        }
-      }
-      throw new Error("Paket zip tidak ditemukan di repo (dicari: "+ghZipNames().join(", ")+") "+errs.slice(0,3).join("; "));
-    }
-    /* tulis zip ke folder update\ aplikasi lewat jembatan fs root "src" */
-    async function ghStageZip(blob){
-      var ab=await blob.arrayBuffer();
-      var r=await fetch(BASE+"/api/fs/write?root=src&path="+encodeURIComponent("update/Bli-update.zip"),{
-        method:"PUT",headers:{"X-NPB-Token":TOKEN},body:ab
-      });
-      if(!r.ok){var t=await r.text(),j=null;try{j=JSON.parse(t);}catch(e){}throw new Error((j&&j.error)||("HTTP "+r.status));}
-      return true;
+    /* v1.96: unduh + validasi paket pembaruan DI SISI HOST.
+       Dulu frontend mengunduh raw/HEAD/dist/Bli-update.zip sendiri
+       (dengan cadangan cdn.jsdelivr.net@HEAD yang sebenarnya bukan ref
+       yang sah) — VERSION.txt bisa baru sementara zip masih lama sehingga
+       paket basi dipasang lalu DITOLAK host ("versi sama dengan yang
+       aktif"). Sekarang host yang mengunduh: kunci commit SHA lewat
+       api.github.com (selalu segar), tarik VERSION.txt + zip dari commit
+       YANG SAMA, periksa versi di dalam zip, baru tulis ke
+       update\Bli-update.zip. Balasan: {version,size,via,sha}. */
+    async function ghUnduhPaket(repo){
+      return await pj("update/download",{repo:repo});
     }
     /* ----- cek versi GitHub + tawarkan pemasangan (v1.74) ----- */
     async function ghCheck(){
@@ -828,10 +816,9 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
                   "Pembaruan "+esc(info.ver)+" lebih baru dari versi aktif ("+esc(cur||"?")+"). Pesan ber-TOMBOL APPROVE/REJECT dikirim otomatis ke Telegram pemilik — setelah APPROVE ditekan: paket diunduh, dipasang, dan aplikasi mulai ulang OTOMATIS.",
                   {dari:cur,ke:info.ver},
                   async function(){
-                    say("Mengunduh paket dari repo "+repo+" ...");
-                    var z=await ghFetchZip(repo);
-                    await ghStageZip(z.blob);
-                    say("Paket "+z.name+" siap di update\\ — memasang ...");
+                    say("Mengunduh paket dari repo "+repo+" ... (host memeriksa versi paket)");
+                    var d=await ghUnduhPaket(repo);
+                    say("Paket "+d.version+" ("+Math.round(d.size/1024)+" KB) siap di update\\ — memasang ...");
                     var r=await pj("update/apply",{role:(sGh&&sGh.r)||""});
                     npbSelesaiPasang(r,say);
                   });
@@ -840,11 +827,9 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
             }
             bt.disabled=true;bt.textContent="Mengunduh ...";
             try{
-              say("Mengunduh paket dari repo "+repo+" ...");
-              var z=await ghFetchZip(repo);
-              say("Paket ditemukan: "+z.name+" ("+Math.round(z.blob.size/1024)+" KB). Menulis ke folder update\\ ...");
-              await ghStageZip(z.blob);
-              say("Paket sudah di update\\Bli-update.zip. Memasang ...");
+              say("Mengunduh paket dari repo "+repo+" ... (host memeriksa versi paket)");
+              var d=await ghUnduhPaket(repo);
+              say("Paket "+d.version+" ("+Math.round(d.size/1024)+" KB) sudah di update\\Bli-update.zip. Memasang ...");
               var r=await pj("update/apply",{role:(sGh&&sGh.r)||""});
               if(r.status==="installed"){
                 say("Terpasang: "+r.oldVersion+" -> "+r.newVersion+(r.exeUpdated?" (host exe ikut diganti)":""));

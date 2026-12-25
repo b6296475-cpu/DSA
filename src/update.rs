@@ -23,6 +23,7 @@
 // Nama cadangan memuat stempel waktu di posisi tetap sehingga urutan nama =
 // urutan waktu (dipakai pembatas "3 terbaru" milik halaman web).
 
+use crate::deteksi::ringkas_ureq;
 use crate::state::AppState;
 use crate::timefmt;
 use serde::{Deserialize, Serialize};
@@ -921,6 +922,463 @@ pub fn rollback(state: &AppState, name: &str) -> Result<(), crate::paths::ApiErr
     Ok(())
 }
 
+// ===================== v1.96: UNDUH PAKET DARI GITHUB (SISI HOST) =====================
+//
+// BUG v1.95 (laporan pemilik): jendela versi menampilkan "TERSEDIA
+// pembaruan 1.95" tetapi saat dipasang muncul "Pembaruan DITOLAK:
+// Bli-update.zip: versi sama dengan yang sedang aktif (v1.94)".
+// PENYEBAB: frontend mengunduh sendiri dist/Bli-update.zip lewat
+// raw.githubusercontent.com/REPO/HEAD/... — VERSION.txt dan isi zip
+// bisa TIDAK sinkron karena (a) komit sumber menaikkan VERSION.txt
+// lebih dulu sementara komit dist (zip baru dari CI) datang beberapa
+// menit kemudian, atau (b) tepi CDN masih menyimpan salinan zip lama.
+// Zip basi lalu ditulis mentah-mentah ke update\ dan ditolak host.
+//
+// PENYELESAIAN: unduhan pindah ke SISI HOST (ureq) dengan DUA jalur:
+//   UTAMA (SHA-pinned — dijamin segar & konsisten satu komit):
+//     1. api.github.com/repos/{repo}                  -> cabang utama
+//        (api.github.com menjawab "Cache-Control: private" — tanpa cache CDN)
+//     2. api.github.com/repos/{repo}/commits/{cabang} -> SHA HEAD
+//     3. raw.githubusercontent.com/{repo}/{SHA}/dist/VERSION.txt
+//        (URL unik per SHA -> pasti segar, tidak mungkin kena cache lama)
+//     4. raw.githubusercontent.com/{repo}/{SHA}/dist/Bli-update.zip
+//        (dari commit YANG SAMA dengan VERSION.txt)
+//     Versi di dalam zip WAJIB sama dengan VERSION.txt.
+//   CADANGAN (raw/HEAD — tanpa api.github.com, bebas batas laju API):
+//     dipakai bila jalur utama gagal (mis. HTTP 403 batas laju 60
+//     permintaan/jam per IP — sering terjadi pada IP bersama/CGNAT);
+//     versi zip cukup LEBIH BARU dari versi aktif.
+//   Kedua jalur memvalidasi isi zip (load_package) SEBELUM menulis ke
+//   update\Bli-update.zip — paket basi/tidak-naik tidak pernah sampai ke
+//   update\ dan pesan galat menjelaskan apa yang terjadi (mis. "repo
+//   belum konsisten — tunggu CI selesai").
+//
+// Catatan rilis v1.96: komit sumber TIDAK lagi menaikkan
+// dist/VERSION.txt manual — CI menulis VERSION.txt + Bli-update.zip
+// BERSAMA-SAMA dalam satu komit dist, sehingga jendela "VERSION.txt
+// baru + zip lama" tidak terbentuk lagi.
+//
+// Override uji integrasi: BLI_GH_API_BASE / BLI_GH_RAW_BASE (server
+// tiruan di 127.0.0.1 — hanya untuk pengujian, tidak berpengaruh
+// pada pemakaian normal).
+
+/// Alamat dasar API GitHub (bisa ditimpa untuk uji).
+fn gh_api_base() -> String {
+    std::env::var("BLI_GH_API_BASE").unwrap_or_else(|_| "https://api.github.com".to_string())
+}
+/// Alamat dasar berkas mentah GitHub (bisa ditimpa untuk uji).
+fn gh_raw_base() -> String {
+    std::env::var("BLI_GH_RAW_BASE")
+        .unwrap_or_else(|_| "https://raw.githubusercontent.com".to_string())
+}
+
+/// Nama berkas paket di repo, diuji berurutan.
+const GH_PAKET: [&str; 3] = [
+    "dist/Bli-update.zip",
+    "update/Bli-update.zip",
+    "Bli-update.zip",
+];
+/// Nama berkas versi di repo, diuji berurutan.
+const GH_VERSI: [&str; 2] = ["dist/VERSION.txt", "update/VERSION.txt"];
+
+/// Hasil unduhan paket pembaruan yang berhasil divalidasi.
+#[derive(Serialize)]
+pub struct InfoUnduhan {
+    pub version: String,
+    pub size: u64,
+    pub sha: String,
+    pub via: String,
+}
+
+/// Satu segmen repo sah bila tidak kosong, bukan "." / "..", dan hanya
+/// memuat [A-Za-z0-9_.-].
+fn segmen_sah(x: &str) -> bool {
+    !x.is_empty()
+        && x != "."
+        && x != ".."
+        && x.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
+/// Normalisasi alamat repo GitHub — port ghNorm di frontend: menerima
+/// "https://github.com/USER/REPO", "git@github.com:USER/REPO",
+/// "USER/REPO.git", atau "USER/REPO"; hasil selalu "user/repo" huruf
+/// kecil. None bila bentuknya tidak dikenali.
+pub fn normalize_repo(input: &str) -> Option<String> {
+    let s = input.trim();
+    if s.is_empty() {
+        return None;
+    }
+    // git@github.com:USER/REPO -> github.com/USER/REPO
+    let milik = if let Some(rest) = s.strip_prefix("git@github.com:") {
+        format!("github.com/{}", rest)
+    } else {
+        s.to_string()
+    };
+    // buang akhiran ".git" lalu garis miring akhir (urutan sama dengan ghNorm)
+    let milik = {
+        let t = milik.as_str();
+        let t = if t.to_ascii_lowercase().ends_with(".git") {
+            &t[..t.len() - 4]
+        } else {
+            t
+        };
+        t.trim_end_matches('/').to_string()
+    };
+    // Dua bentuk masukan (cermin regex frontend):
+    //  a) memuat "github.com/U/R..." -> ambil dua segmen pertama setelahnya
+    //     (query/fragmen dibuang, segmen berikutnya diabaikan);
+    //  b) bentuk telanjang -> SELURUH string harus tepat "USER/REPO".
+    let (user, repo, bentuk_sah) = if let Some(i) = milik.find("github.com/") {
+        let path = &milik[i + "github.com/".len()..];
+        let path = path.split(['?', '#']).next().unwrap_or("");
+        let mut it = path.split('/');
+        (
+            it.next().unwrap_or("").to_string(),
+            it.next().unwrap_or("").to_string(),
+            true,
+        )
+    } else {
+        let mut it = milik.split('/');
+        let u = it.next().unwrap_or("").to_string();
+        let r = it.next().unwrap_or("").to_string();
+        let pas = it.next().is_none();
+        (u, r, pas)
+    };
+    if !bentuk_sah || !segmen_sah(&user) || !segmen_sah(&repo) {
+        return None;
+    }
+    Some(format!(
+        "{}/{}",
+        user.to_ascii_lowercase(),
+        repo.to_ascii_lowercase()
+    ))
+}
+
+/// Baca versi dari isi VERSION.txt ("1.96" / "v1.96") — pola sama dengan
+/// frontend: v? diikuti angka dan titik. None bila teksnya tidak sah.
+fn versi_teks_sah(teks: &str) -> Option<String> {
+    let t = teks.trim();
+    let t = t
+        .strip_prefix('v')
+        .or_else(|| t.strip_prefix('V'))
+        .unwrap_or(t);
+    if t.is_empty() || t.starts_with('.') || t.ends_with('.') || t.len() > 40 {
+        return None;
+    }
+    let sah = t
+        .split('.')
+        .all(|b| !b.is_empty() && b.chars().all(|c| c.is_ascii_digit()));
+    if sah {
+        Some(t.to_string())
+    } else {
+        None
+    }
+}
+
+/// Bandingkan dua versi numerik per segmen ("1.9" < "1.74") — port
+/// ghVerCmp frontend. "v" di depan diabaikan.
+pub fn bandingkan_versi(a: &str, b: &str) -> std::cmp::Ordering {
+    let pola = |s: &str| -> Vec<u64> {
+        s.trim()
+            .trim_start_matches(|c| c == 'v' || c == 'V')
+            .split('.')
+            .map(|x| x.parse().unwrap_or(0))
+            .collect()
+    };
+    let (pa, pb) = (pola(a), pola(b));
+    for i in 0..pa.len().max(pb.len()) {
+        let x = pa.get(i).copied().unwrap_or(0);
+        let y = pb.get(i).copied().unwrap_or(0);
+        if x != y {
+            return x.cmp(&y);
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
+/// Ambil isi URL lewat ureq (User-Agent khusus, batas ukuran, ringkas
+/// galatnya untuk pengguna). Mengikuti pengalihan otomatis.
+fn http_get(url: &str, maks: u64) -> Result<Vec<u8>, String> {
+    let resp = ureq::get(url)
+        .set("User-Agent", "Bli-updater")
+        .set("Accept", "*/*")
+        .timeout(std::time::Duration::from_secs(120))
+        .call()
+        .map_err(|e| {
+            format!(
+                "gagal menghubungi server ({}): {}",
+                url_host(url),
+                ringkas_ureq(&e)
+            )
+        })?;
+    let mut r = resp.into_reader();
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        let n = r
+            .read(&mut chunk)
+            .map_err(|e| format!("unduhan terputus: {}", e))?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if buf.len() as u64 > maks {
+            return Err("isi unduhan terlalu besar".into());
+        }
+    }
+    Ok(buf)
+}
+
+/// Nama host URL untuk pesan galat (tanpa path, aman ditampilkan).
+fn url_host(url: &str) -> &str {
+    let s = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
+    s.split('/').next().unwrap_or(url)
+}
+
+#[derive(Deserialize)]
+struct GhRepo {
+    #[serde(default)]
+    default_branch: String,
+}
+#[derive(Deserialize)]
+struct GhCommit {
+    #[serde(default)]
+    sha: String,
+}
+
+/// Tanya api.github.com: cabang utama repo + SHA HEAD-nya. api.github.com
+/// menjawab tanpa cache CDN sehingga SHA selalu segar — inilah kunci
+/// menghindari zip basi.
+fn repo_cabang_dan_sha(repo: &str) -> Result<(String, String), String> {
+    let base = gh_api_base();
+    let url = format!("{}/repos/{}", base, repo);
+    let bytes = http_get(&url, 1024 * 1024).map_err(|e| {
+        if e.contains("HTTP 403") {
+            // 403 dari api.github.com = batas laju 60 permintaan/jam per IP
+            // habis (bukan repo private) — pesan jangan menyesatkan.
+            "api.github.com menolak (HTTP 403 — batas laju 60 permintaan/jam per IP habis, sering pada IP bersama/CGNAT)".to_string()
+        } else {
+            format!(
+                "repo {} tidak dapat dibaca — pastikan repo PUBLIC dan alamatnya benar ({})",
+                repo, e
+            )
+        }
+    })?;
+    let info: GhRepo = serde_json::from_slice(&bytes)
+        .map_err(|_| "balasan API GitHub tidak dikenal".to_string())?;
+    let cabang = if info.default_branch.trim().is_empty() {
+        "main".to_string()
+    } else {
+        info.default_branch.trim().to_string()
+    };
+    let url = format!("{}/repos/{}/commits/{}", base, repo, cabang);
+    let bytes = http_get(&url, 1024 * 1024)
+        .map_err(|e| format!("SHA commit terbaru tidak terbaca ({})", e))?;
+    let c: GhCommit = serde_json::from_slice(&bytes)
+        .map_err(|_| "balasan API GitHub tidak dikenal (commits)".to_string())?;
+    if c.sha.trim().len() < 7 || !c.sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("SHA commit tidak sah dari API GitHub".into());
+    }
+    Ok((cabang, c.sha.trim().to_string()))
+}
+
+/// Unduh + validasi paket pembaruan dari repo GitHub DI SISI HOST.
+/// Berhasil -> paket sudah tertulis di update\Bli-update.zip dan
+/// InfoUnduhan berisi versi/ukurannya; galat -> update\ tidak disentuh.
+///
+/// Dua jalur berurutan:
+///   1. UTAMA — SHA-pinned (api.github.com -> raw/{SHA}/...): selalu segar
+///      dan konsisten satu komit; versi zip WAJIB sama dengan VERSION.txt.
+///   2. CADANGAN — raw/HEAD/... tanpa api.github.com: dipakai bila jalur
+///      utama gagal (mis. api.github.com membatasi 60 permintaan/jam per IP
+///      — sering terjadi pada IP bersama/CGNAT); versi zip cukup LEBIH
+///      BARU dari versi aktif (paket basi tetap tertolak sebelum dipasang).
+pub fn download_update(state: &AppState, repo_in: &str) -> Result<InfoUnduhan, String> {
+    let repo = normalize_repo(repo_in).ok_or_else(|| {
+        "alamat repo tidak dikenali — isi seperti https://github.com/USER/REPO atau USER/REPO"
+            .to_string()
+    })?;
+    let raw = gh_raw_base();
+
+    match unduh_terkunci_sha(state, &repo, &raw) {
+        Ok(x) => Ok(x),
+        Err(e_utama) => {
+            state.log_line(
+                "info",
+                &format!(
+                    "Unduhan SHA-pinned gagal ({}); mencoba jalur cadangan raw/HEAD ...",
+                    e_utama
+                ),
+            );
+            match unduh_raw_head(state, &repo, &raw) {
+                Ok(x) => Ok(x),
+                Err(e_cadangan) => Err(format!(
+                    "{} | jalur cadangan raw/HEAD juga gagal: {}",
+                    e_utama, e_cadangan
+                )),
+            }
+        }
+    }
+}
+
+/// Jalur UTAMA: kunci commit SHA lewat api.github.com lalu ambil
+/// VERSION.txt + Bli-update.zip dari commit YANG SAMA (URL per-SHA unik —
+/// tidak mungkin tersaji salinan lama dari cache CDN).
+fn unduh_terkunci_sha(state: &AppState, repo: &str, raw: &str) -> Result<InfoUnduhan, String> {
+    // cabang utama + SHA HEAD (api.github.com menjawab tanpa cache CDN)
+    let (_cabang, sha) = repo_cabang_dan_sha(repo)?;
+
+    // VERSION.txt pada commit SHA tersebut
+    let mut versi_repo: Option<String> = None;
+    for p in GH_VERSI {
+        if let Ok(b) = http_get(&format!("{}/{}/{}/{}", raw, repo, sha, p), 64 * 1024) {
+            if let Some(v) = versi_teks_sah(&String::from_utf8_lossy(&b)) {
+                versi_repo = Some(v);
+                break;
+            }
+        }
+    }
+    let versi_repo = versi_repo.ok_or_else(|| {
+        format!(
+            "dist/VERSION.txt tidak ditemukan / tidak sah di repo {} (commit {}) — pastikan repo PUBLIC dan dist sudah di-push",
+            repo,
+            &sha[..7.min(sha.len())]
+        )
+    })?;
+
+    // paket zip dari commit YANG SAMA dengan VERSION.txt
+    let (bytes, via) = ambil_paket(raw, &format!("/{}/{}/", repo, sha))
+        .map(|(b, p)| (b, format!("{}@{}", p, &sha[..7.min(sha.len())])))?;
+    validasi_dan_pasang(state, repo, &bytes, &via, Some(&versi_repo), &sha)
+}
+
+/// Jalur CADANGAN: raw/HEAD tanpa api.github.com (bebas batas laju API).
+/// Cermin alur unduh v1.74-v1.95, tetapi dengan validasi versi SEBELUM
+/// paket menyentuh update\ (harus lebih baru dari versi aktif).
+fn unduh_raw_head(state: &AppState, repo: &str, raw: &str) -> Result<InfoUnduhan, String> {
+    let (bytes, via) =
+        ambil_paket(raw, &format!("/{}/HEAD/", repo)).map(|(b, p)| (b, format!("{}@HEAD", p)))?;
+    validasi_dan_pasang(state, repo, &bytes, &via, None, "")
+}
+
+/// Coba unduh paket zip dari daftar nama fallback (dist/, update/, akar);
+/// kembalikan (isi, nama path di repo). Galat bila tidak ada yang berhasil.
+fn ambil_paket(raw: &str, prefiks: &str) -> Result<(Vec<u8>, String), String> {
+    let mut galat: Vec<String> = Vec::new();
+    for p in GH_PAKET {
+        let url = format!("{}{}{}", raw, prefiks, p);
+        match http_get(&url, MAX_UPDATE) {
+            Ok(b) if b.len() as u64 > 1000 => return Ok((b, p.to_string())),
+            Ok(_) => galat.push(format!("{} (isi terlalu kecil)", p)),
+            Err(e) => galat.push(format!("{} ({})", p, e)),
+        }
+    }
+    Err(format!(
+        "paket zip tidak ditemukan — dicari: {} ({})",
+        GH_PAKET.join(", "),
+        galat.first().cloned().unwrap_or_default()
+    ))
+}
+
+/// Validasi isi paket + tulis ke update\Bli-update.zip (inti kedua jalur).
+/// `versi_terkunci` = Some(versi VERSION.txt) pada jalur utama -> versi di
+/// dalam zip WAJIB sama (konsistensi satu komit); None pada jalur cadangan
+/// -> cukup LEBIH BARU dari versi aktif. Paket basi/tidak-naik tidak pernah
+/// sampai ke update\.
+fn validasi_dan_pasang(
+    state: &AppState,
+    repo: &str,
+    bytes: &[u8],
+    via: &str,
+    versi_terkunci: Option<&str>,
+    sha: &str,
+) -> Result<InfoUnduhan, String> {
+    let udir = state.update_dir();
+    let _ = std::fs::create_dir_all(&udir);
+    // bersihkan sisa unduhan lama yang menggantung (proses terputus)
+    if let Ok(rd) = std::fs::read_dir(&udir) {
+        for e in rd.filter_map(|e| e.ok()) {
+            let nama = e.file_name().to_string_lossy().to_string();
+            if nama.starts_with("unduh-") && nama.ends_with(".npbtmp") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let sementara = udir.join(format!(
+        "unduh-{}.npbtmp",
+        timefmt::stamp(timefmt::now_ms())
+    ));
+    if let Err(e) = std::fs::write(&sementara, bytes) {
+        return Err(format!("gagal menulis berkas sementara: {}", e));
+    }
+    let exe_name = state.exe_name();
+    let pkg = match load_package(&sementara, "Bli-update.zip", &exe_name) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = std::fs::remove_file(&sementara);
+            return Err(format!("paket zip tidak sah: {}", e));
+        }
+    };
+    let v_zip = pkg
+        .version
+        .trim()
+        .trim_start_matches(|c| c == 'v' || c == 'V')
+        .to_string();
+
+    // konsistensi SATU KOMIT (jalur utama): versi zip HARUS sama dengan
+    // VERSION.txt pada commit yang sama
+    if let Some(v_repo) = versi_terkunci {
+        if v_zip != v_repo {
+            let _ = std::fs::remove_file(&sementara);
+            return Err(format!(
+                "repo belum konsisten: dist/VERSION.txt = {} tetapi paket {} berisi v{} — paket dist sedang dibangun CI; tunggu 1-2 menit lalu tekan COBA LAGI",
+                v_repo, via, v_zip
+            ));
+        }
+    }
+    // kedua jalur: HARUS lebih baru dari versi aktif
+    let aktif = state.active_version();
+    let v_aktif = aktif
+        .trim()
+        .trim_start_matches(|c| c == 'v' || c == 'V')
+        .to_string();
+    if bandingkan_versi(&v_zip, &v_aktif) != std::cmp::Ordering::Greater {
+        let _ = std::fs::remove_file(&sementara);
+        return Err(format!(
+            "paket repo (v{}) tidak lebih baru dari versi aktif (v{}) — tidak ada yang perlu dipasang",
+            v_zip, v_aktif
+        ));
+    }
+
+    // lolos validasi -> pasang ke update\Bli-update.zip (rename atomik
+    // menggantikan file lama bila ada)
+    let tujuan = udir.join("Bli-update.zip");
+    if let Err(e) = std::fs::rename(&sementara, &tujuan) {
+        let _ = std::fs::remove_file(&sementara);
+        return Err(format!("gagal memasang paket ke folder update: {}", e));
+    }
+    state.log_line(
+        "info",
+        &format!(
+            "Paket pembaruan v{} ({} KB) diunduh dari {}/{} — siap dipasang",
+            v_zip,
+            bytes.len() / 1024,
+            repo,
+            via
+        ),
+    );
+    Ok(InfoUnduhan {
+        version: pkg.version,
+        size: bytes.len() as u64,
+        sha: sha.to_string(),
+        via: via.to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -965,6 +1423,96 @@ mod tests {
         assert_eq!(sanitize_version_for_name("v1.71"), "v1-71");
         assert_eq!(sanitize_version_for_name(""), "x");
         assert_eq!(sanitize_version_for_name("..."), "x");
+    }
+
+    // ---------- v1.96: uji unduhan GitHub (normalisasi + versi) ----------
+
+    #[test]
+    fn test_normalize_repo_url_lengkap() {
+        assert_eq!(
+            normalize_repo("https://github.com/B6296475-cpu/DSA"),
+            Some("b6296475-cpu/dsa".to_string())
+        );
+        assert_eq!(
+            normalize_repo("https://github.com/b6296475-cpu/DSA.git"),
+            Some("b6296475-cpu/dsa".to_string())
+        );
+        assert_eq!(
+            normalize_repo("https://github.com/b6296475-cpu/DSA/"),
+            Some("b6296475-cpu/dsa".to_string())
+        );
+        // segmen tambahan diabaikan (sama seperti regex frontend)
+        assert_eq!(
+            normalize_repo("https://github.com/b6296475-cpu/DSA/tree/main"),
+            Some("b6296475-cpu/dsa".to_string())
+        );
+    }
+
+    #[test]
+    fn test_normalize_repo_bentuk_lain() {
+        assert_eq!(
+            normalize_repo("git@github.com:B6296475-cpu/DSA.git"),
+            Some("b6296475-cpu/dsa".to_string())
+        );
+        assert_eq!(
+            normalize_repo("B6296475-cpu/DSA"),
+            Some("b6296475-cpu/dsa".to_string())
+        );
+        assert_eq!(
+            normalize_repo("user/repo.git"),
+            Some("user/repo".to_string())
+        );
+        assert_eq!(normalize_repo(""), None);
+        assert_eq!(normalize_repo("   "), None);
+        assert_eq!(normalize_repo("repo-saja"), None);
+        assert_eq!(normalize_repo("user/"), None);
+        assert_eq!(normalize_repo("/repo"), None);
+        assert_eq!(normalize_repo("a/b/c d"), None);
+        // injeksi jalur tidak lolos
+        assert_eq!(normalize_repo("../dst"), None);
+        assert_eq!(normalize_repo("a/b:c"), None);
+    }
+
+    #[test]
+    fn test_versi_teks_sah() {
+        assert_eq!(versi_teks_sah("1.96").as_deref(), Some("1.96"));
+        assert_eq!(versi_teks_sah(" v1.96 \r\n").as_deref(), Some("1.96"));
+        assert_eq!(versi_teks_sah("9.9.9").as_deref(), Some("9.9.9"));
+        assert_eq!(versi_teks_sah("1").as_deref(), Some("1"));
+        assert_eq!(versi_teks_sah(""), None);
+        assert_eq!(versi_teks_sah("v"), None);
+        assert_eq!(versi_teks_sah("1..2"), None);
+        assert_eq!(versi_teks_sah("1a"), None);
+        assert_eq!(versi_teks_sah("1.9."), None);
+        assert_eq!(versi_teks_sah("master"), None);
+    }
+
+    #[test]
+    fn test_bandingkan_versi() {
+        use std::cmp::Ordering::*;
+        assert_eq!(bandingkan_versi("1.9", "1.74"), Less);
+        assert_eq!(bandingkan_versi("1.95", "v1.94"), Greater);
+        assert_eq!(bandingkan_versi("v1.95", "1.95"), Equal);
+        assert_eq!(bandingkan_versi("1.10", "1.9"), Greater);
+        assert_eq!(bandingkan_versi("1.96", "1.96.1"), Less);
+        assert_eq!(bandingkan_versi("2", "1.99"), Greater);
+    }
+
+    #[test]
+    fn test_url_host() {
+        assert_eq!(
+            url_host("https://api.github.com/repos/a/b"),
+            "api.github.com"
+        );
+        assert_eq!(url_host("http://127.0.0.1:1234/x"), "127.0.0.1:1234");
+    }
+
+    #[test]
+    fn test_gh_paket_dan_versi_tetap_stabil() {
+        // urutan fallback jangan berubah tanpa sengaja — aplikasi versi
+        // lama mencari nama-nama ini di repo
+        assert_eq!(GH_PAKET[0], "dist/Bli-update.zip");
+        assert_eq!(GH_VERSI[0], "dist/VERSION.txt");
     }
 
     // ---------- uji paket menyeluruh (ZIP) ----------

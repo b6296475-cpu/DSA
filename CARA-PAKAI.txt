@@ -36,9 +36,13 @@ Di aplikasi, untuk mengambil pembaruan LANGSUNG dari repo GitHub:
   3. klik CEK PEMBARUAN GITHUB - aplikasi membaca versi repo
      (dist/VERSION.txt) dan membandingkannya dengan versi aktif
   4. bila ada versi lebih baru, klik UNDUH & PASANG PEMBARUAN -
-     aplikasi mengunduh dist/Bli-update.zip dari repo, meletakkannya
-     sendiri ke folder update\, lalu memasangnya (cadangan + rollback
-     tetap berjalan seperti pembaruan manual)
+     HOST (bukan halaman web) yang mengunduh: ia mengunci commit
+     SHA terbaru lewat api.github.com, mengambil VERSION.txt dan
+     dist/Bli-update.zip dari commit yang sama, MEMERIKSA versi di
+     dalam zip, lalu meletakkannya ke folder update\ dan
+     memasangnya (cadangan + rollback tetap berjalan seperti
+     pembaruan manual). Paket basi/versi tidak cocok otomatis
+     ditolak SEBELUM dipasang, dengan keterangan jelas.
   5. setuju mulai ulang bila diminta
 
 Syarat: repo harus PUBLIC dan workflow "Build Bli.exe" di tab Actions

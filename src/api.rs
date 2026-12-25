@@ -104,6 +104,13 @@ pub fn handle_api(
             Reply::ok_json(serde_json::to_value(v).unwrap_or(json!({})))
         }
         ("POST", "/api/update/apply") => api_update_apply(state, body),
+        // v1.96: unduh paket pembaruan dari GitHub DI SISI HOST — kunci
+        // commit SHA lewat api.github.com (tanpa cache CDN), tarik
+        // VERSION.txt + Bli-update.zip dari commit YANG SAMA, validasi
+        // versi di dalam zip, baru tulis ke update\Bli-update.zip.
+        // Memperbaiki bug v1.95: zip basi dari CDN ditolak host dengan
+        // "versi sama dengan yang sedang aktif".
+        ("POST", "/api/update/download") => api_update_download(state, body),
         ("POST", "/api/otp/status") => api_otp_status(state),
         ("POST", "/api/otp/config") => api_otp_config(state, body),
         ("POST", "/api/otp/request") => api_otp_request(state, body),
@@ -524,6 +531,33 @@ fn api_update_apply(state: &AppState, body: &[u8]) -> Reply {
     }
     let r = update::apply_update(state);
     Reply::ok_json(serde_json::to_value(r).unwrap_or(json!({})))
+}
+
+/// POST /api/update/download — unduh paket pembaruan dari repo GitHub
+/// DI SISI HOST (v1.96). Frontend cukup mengirim {repo}; host yang
+/// menyelesaikan seluruh alur segar + validasi (lihat update::download_update).
+/// Berhasil: {ok:true, version, size, via, sha} dan paket sudah berada di
+/// update\Bli-update.zip (siap dipasang lewat update/apply).
+fn api_update_download(state: &AppState, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct UnduhBody {
+        #[serde(default)]
+        repo: String,
+    }
+    let b: UnduhBody = parse_body(body).unwrap_or_default();
+    match update::download_update(state, b.repo.trim()) {
+        Ok(info) => Reply::ok_json(json!({
+            "ok": true,
+            "version": info.version,
+            "size": info.size,
+            "via": info.via,
+            "sha": info.sha,
+        })),
+        Err(e) => {
+            state.log_line("warn", &format!("Unduhan paket pembaruan gagal: {}", e));
+            err_reply(&ApiError::bad_request(e))
+        }
+    }
 }
 
 /// POST /api/otp/status — keadaan fitur persetujuan Telegram (untuk

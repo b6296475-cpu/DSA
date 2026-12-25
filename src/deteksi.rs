@@ -720,7 +720,8 @@ fn url_host(url: &str) -> String {
 }
 
 /// Ringkas galat ureq untuk ditampilkan ke pengguna.
-fn ringkas_ureq(e: &ureq::Error) -> String {
+/// v1.96: pub(crate) — dipakai juga oleh unduhan paket pembaruan (update.rs).
+pub(crate) fn ringkas_ureq(e: &ureq::Error) -> String {
     match e {
         ureq::Error::Status(kode, _) => format!("HTTP {} dari server unduhan", kode),
         ureq::Error::Transport(t) => {
