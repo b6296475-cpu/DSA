@@ -27,12 +27,15 @@ MASTER DC, STOR, TRNH1 (TRNH HARIAN), TRNH2 (TRNH BULANAN).
   data (misal setelah ganti komputer atau bersih-bersih
   browser).
 - FOLDER SUMBER OTOMATIS: pilih folder sekali; file di folder
-  itu diambil sesuai nama/inisial slot (MINOR, LPP, HRGBELI,
-  MSTXHG, DISP, MASTERDC, STOR, TRNH1). TRNH BULANAN (TRNH2)
-  TIDAK diambil dari folder sumber - upload manual di layar
-  ITEM TIDAK BERGERAK. Opsi "otomatis saat dibuka" mengambil
-  file setiap aplikasi dibuka; "pindahkan file asli ke BACKUP"
-  memindahkan aslinya agar tidak dobel.
+  itu DAN SEMUA SUBFOLDERNYA (8 tingkat, v2.1 - mis. file di
+  T:\NPB TITIP\SUMBER_MASUK diambil walau folder sumbernya
+  T:\NPB TITIP atau T:\) diambil sesuai nama/inisial slot
+  (MINOR, LPP, HRGBELI, MSTXHG, DISP, MASTERDC, STOR, TRNH1).
+  TRNH BULANAN (TRNH2) TIDAK diambil dari folder sumber -
+  upload manual di layar ITEM TIDAK BERGERAK. Opsi "otomatis
+  saat dibuka" mengambil file setiap aplikasi dibuka;
+  "pindahkan file asli ke BACKUP" memindahkan aslinya (file
+  di subfolder dipindah dari subfoldernya) agar tidak dobel.
 - Riwayat upload tersimpan di layar (RIWAYAT BACKUP UPLOAD)
   dan lengkapnya di folder data: BACKUP\riwayat_backup.csv
   (bila folder data aktif dan bisa ditulis).

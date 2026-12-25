@@ -103,6 +103,17 @@ Sejak **v1.98** pemeriksaan berjalan **OTOMATIS saat aplikasi dibuka** — bila 
 
 Alur SHA-pinned inilah yang memperbaiki bug v1.95: dulu halaman web mengunduh `raw/HEAD/dist/Bli-update.zip` sendiri, sehingga saat `VERSION.txt` sudah baru tetapi zip masih lama (CI belum selesai / cache CDN), zip basi ditolak host dengan pesan "versi sama dengan yang sedang aktif".
 
+### v2.1 — SUMBER DATA: FOLDER SUMBER OTOMATIS kini memasuki SUBFOLDER (file MASTERDC di server jaringan diambil otomatis)
+
+Laporan pemilik: *"perbaiki pada fitur sumber data ia tidak mengambil otomatis file masterdc"* — file `MASTERDC.DBF` ditaruh di subfolder server jaringan (contoh nyata: `T:\NPB TITIP\SUMBER_MASUK\MASTERDC.DBF`, share `\\192.168.44.44\report`) dan TIDAK PERNAH diambil otomatis oleh FOLDER SUMBER OTOMATIS walau namanya cocok slot MASTER DC.
+
+- **Akar masalah**: pemindaian folder sumber (v1.71) hanya memeriksa **tingkat teratas** folder yang dipilih — `"subfolder tidak dimasuki"` — sedangkan DATA SERVER CARI OTOMATIS sudah lama menuruni subfolder (v1.48). File data yang ditaruh di subfolder (pola umum di share jaringan seperti `report\NPB TITIP\SUMBER_MASUK`) jadi tak terlihat sama sekali.
+- **Perbaikan**: `autoScan` kini menuruni **semua subfolder sampai 8 tingkat** (pengaman 40.000 entri — parameter sama dengan `srvWalk` DATA SERVER). File di subfolder diperlakukan sama dengan file di tingkat atas: diambil bila lebih baru dari isi slot, dibackup ke `BACKUP\`+`SUMBER\`, dan **file aslinya dipindah ke BACKUP dari folder induknya** (perbaikan `autoRemove` memakai handle folder induk yang dicatat saat pemindaian).
+- **Laporan asal file**: status pengambilan kini menulis jalur relatif — mis. `MASTER DC ← NPB TITIP/SUMBER_MASUK/MASTERDC.DBF` — supaya dari mana file diambil selalu terlihat.
+- **Seri mtime**: file senama di beberapa kedalaman → terbaru menang; sama baru → kedalaman paling dangkal (file di tingkat atas didahulukan).
+- **Perilaku lain tidak berubah**: hanya file lebih baru diambil, file <1 menit terakhir dilewati (mungkin masih ditulis), TRNH BULANAN tetap upload manual, ukuran tetap dibatasi 64 MB/slot.
+- **Uji**: reproduksi Node (mock folder jaringan `T:\NPB TITIP\SUMBER_MASUK`) membuktikan skenario lama gagal total dan v2.1 menemukan + memilih file; `cargo test` **149 uji lulus** (117 unit + 32 integrasi, termasuk uji baru `uji_sumber_auto_pindai_subfolder` yang menjaga frontend tertanam tetap memuat pemindaian subfolder — regresi masa depan langsung gagal CI); 18/18 blok script frontend valid sintaks.
+
 ### v1.99 — DETEKSI PENDUKUNG: notif SEKALI SAJA (bertahan lintas pembaruan) + pemasangan otomatis yang benar-benar jalan + tombol PASANG SEKARANG
 
 Laporan pemilik: *"sebelumnya kan aplikasi mendeteksi aplikasi yang belum ada nah akan tetapi setiap update notife tersebut muncul terus kan sudah tersimpan di komputer riwayatnya dan untuk install paksa jika tidak mememiliki aplikasi yang dibutuhkan tidak bekerja/tidak mau menginstal otomatis"*. Dua akar masalah ditemukan dan diperbaiki:

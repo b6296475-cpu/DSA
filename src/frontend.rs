@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.0">
+<meta name="npb-version" content="v2.1">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -1325,6 +1325,25 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
      tambahan. Juga otomatis ditawarkan saat aplikasi dibuka bila cadangan
      masih lebih dari 10 (pita di halaman login). Tombol manual tetap ada.
 
+   v2.1 — SUMBER DATA: FOLDER SUMBER OTOMATIS MEMASUKI SUBFOLDER (permintaan: "perbaiki
+   pada fitur sumber data ia tidak mengambil otomatis file masterdc"):
+   - PENYEBAB: pemindaian folder sumber hanya memeriksa TINGKAT TERATAS (keputusan
+     v1.71: "subfolder tidak dimasuki"), padahal di server jaringan file data
+     sering ditaruh di subfolder (contoh nyata: T:\NPB TITIP\SUMBER_MASUK\
+     MASTERDC.DBF di \\192.168.44.44\report). File itu cocok nama slot tetapi
+     TIDAK PERNAH diambil otomatis — pengguna harus salin/naikkan file manual.
+   - PERBAIKAN: pindai kini MENURUNI SEMUA subfolder sampai 8 tingkat (pengaman
+     40.000 entri — perilaku sama dengan CARI OTOMATIS DATA SERVER sejak v1.48).
+     File di subfolder diperlakukan seperti file di tingkat atas: masuk slot bila
+     lebih baru, dibackup, dan file aslinya bisa dipindah ke BACKUP dari folder
+     induknya. Laporan pengambilan kini menulis JALUR RELATIF file (mis.
+     "MASTER DC ← NPB TITIP/SUMBER_MASUK/MASTERDC.DBF") supaya asal file terlihat.
+   - Bila file senama ada di beberapa kedalaman: file TERBARU menang; bila sama
+     baru, file di kedalaman paling DANGKAL yang dipilih.
+   - Pengambilan lain tidak berubah: hanya file LEBIH BARU dari isi slot, file
+     <1 menit terakhir dilewati (mungkin masih ditulis), TRNH BULANAN tetap
+     manual, dan tombol LEPAS tetap tidak menghapus slot/backup.
+
    v1.80 — MESIN PERUBAHAN FRAC/KDSB/MINOR NATIVE DI HOST (Rust) + golden-vector
    (kelanjutan port mesin ke native: v1.77 line00, v1.78 kkso/dpd/expdate):
    - MESIN PERUBAHAN (api.processPerubahan JS: FRAC, KDSB, MINOR — port
@@ -1451,6 +1470,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    - File masuk slot (permanen, dikirim ke semua fitur) + BACKUP\<nama file>\<tanggal>\ di folder data. File asli
      DIPINDAHKAN (dihapus dari folder sumber) hanya setelah salinan slot dan backup terbukti utuh; tanpa itu asli tetap.
    - Hanya file di folder itu (subfolder tidak dimasuki); file yang baru berubah <1 menit dilewati (mungkin masih ditulis).
+     [v2.1: subfolder KINI dimasuki — lihat catatan v2.1 di atas.]
 
    v1.70 — IZIN FOLDER TETAP SAMBUNG (folder data + folder server KKSO):
    - Izin folder pilihan WebView2/Chromium berlaku per sesi: hilang saat aplikasi ditutup (aturan platform, tidak bisa
@@ -2768,7 +2788,7 @@ h1.npbHero .npbHeroT{font-size:36px;font-weight:900;letter-spacing:3.5px;backgro
    <div class="status" id="sumberStatus">Pilih file untuk tiap slot.</div>
    <div class="cpPanel" id="sumberAutoPanel" style="margin-top:10px">
     <div class="cpTitle">FOLDER SUMBER OTOMATIS <span class="cpStat dim" id="sumberAutoName">belum ada folder</span></div>
-    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih folder sumber sekali — file diambil otomatis sesuai nama slot.">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled>AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
+    <div class="cpRow"><button class="cpBtn" id="sumberAutoPick" title="Pilih folder sumber sekali — file diambil otomatis sesuai nama slot, di folder itu MAUPUN semua subfoldernya (8 tingkat).">PILIH FOLDER SUMBER</button><button class="cpBtn" id="sumberAutoNow" disabled title="Pindai folder sumber + semua subfolder (8 tingkat), lalu ambil file yang lebih baru">AMBIL SEKARANG</button><button class="cpBtn red hidden" id="sumberAutoDel" title="Lepas folder sumber">LEPAS</button><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoOn" checked> otomatis saat dibuka</label><label class="cpStat" style="width:auto;font-weight:normal"><input type="checkbox" id="sumberAutoMove" checked> pindahkan file asli ke BACKUP</label></div>
     <div class="status" id="sumberAutoStatus" style="margin:6px 0 0;white-space:pre-line">Belum ada folder sumber.</div>
    </div>
    <div id="sumberGrid"></div>
@@ -11176,16 +11196,40 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     }
     return st;
   }
+  /* v2.1: pindai SEMUA folder & subfolder di folder sumber (kedalaman 8
+     tingkat, pengaman 40.000 entri — sama seperti CARI OTOMATIS DATA SERVER).
+     Sebelum v2.1 hanya TINGKAT TERATAS folder sumber yang diperiksa sehingga
+     file yang ditaruh di subfolder (mis. folder jaringan server
+     \\server\report\NPB TITIP\SUMBER_MASUK\MASTERDC.DBF) TIDAK PERNAH
+     diambil otomatis walau cocok nama slot (permintaan: "fitur sumber data
+     tidak mengambil otomatis file masterdc"). Setiap file yang ketemu mencatat
+     folder induknya (dir) + jalur relatif (rel) supaya laporan menunjukkan
+     lokasi asal dan file asli di subfolder tetap bisa dipindah ke BACKUP. */
+  var AUTO_WALK_DEPTH = 8, AUTO_WALK_MAX = 40000;
   async function autoScan(h) {
-    var per = {};
-    for await (var e of h.values()) {
-      if (e.kind !== "file") continue;
-      var k = autoMatch(e.name);
-      if (!k) continue;
-      var f = null;
-      try { f = await e.getFile(); } catch (eR) { continue; }
-      (per[k] = per[k] || []).push({ name: e.name, f: f, size: f.size, mtime: f.lastModified || 0 });
+    var per = {}, visited = 0;
+    async function walk(dir, prefix, depth) {
+      var it = null;
+      try { it = dir.values(); } catch (eV) { return; } /* folder rusak/tak terbaca: lewati */
+      try {
+        for await (var e of it) {
+          if (++visited > AUTO_WALK_MAX) return;
+          if (e.kind === "directory") {
+            if (depth < AUTO_WALK_DEPTH) {
+              try { await walk(e, prefix ? prefix + "/" + e.name : e.name, depth + 1); } catch (eD) {}
+            }
+            continue;
+          }
+          if (e.kind !== "file") continue;
+          var k = autoMatch(e.name);
+          if (!k) continue;
+          var f = null;
+          try { f = await e.getFile(); } catch (eR) { continue; }
+          (per[k] = per[k] || []).push({ name: e.name, rel: prefix ? prefix + "/" + e.name : e.name, dir: dir, depth: depth - 1, f: f, size: f.size, mtime: f.lastModified || 0 });
+        }
+      } catch (eW) { /* koneksi jaringan putus di tengah pemindaian folder ini: folder lain tetap diperiksa */ }
     }
+    await walk(h, "", 1);
     return per;
   }
   function autoDay(t) { var d = new Date(t || 0); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
@@ -11199,7 +11243,9 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       ok.push(it);
     });
     if (!ok.length) return { pick: [], baru: baru };
-    ok.sort(function (a, b) { return (b.mtime - a.mtime) || autoByName(a, b); });
+    /* v2.1: seri mtime -> folder paling DANGKAL menang (file di tingkat atas
+       folder sumber didahulukan sebelum file senama di subfolder). */
+    ok.sort(function (a, b) { return (b.mtime - a.mtime) || ((a.depth || 0) - (b.depth || 0)) || autoByName(a, b); });
     var pick = [ok[0]];
     if (s.multi) { var d0 = autoDay(ok[0].mtime); pick = ok.filter(function (it) { return autoDay(it.mtime) === d0; }).sort(autoByName); }
     return { pick: pick, baru: baru };
@@ -11231,10 +11277,11 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     return true;
   }
   async function autoRemove(h, it) {
+    var d = (it && it.dir) || h; /* v2.1: file di subfolder dihapus dari folder induknya, bukan folder sumber */
     try {
-      var cur = await (await h.getFileHandle(it.name, { create: false })).getFile();
+      var cur = await (await d.getFileHandle(it.name, { create: false })).getFile();
       if (cur.size !== it.size || (cur.lastModified || 0) !== it.mtime) return "berubah"; /* sedang diubah proses lain: jangan dihapus */
-      await h.removeEntry(it.name);
+      await d.removeEntry(it.name);
       return "ok";
     } catch (e) { return "gagal: " + errMsg(e); }
   }
@@ -11289,7 +11336,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
               if (gagal) tag = " — " + gagal + " asli tidak bisa dipindah";
             }
           }
-          lines.push(s.label + " ← " + sel.pick.map(function (x) { return x.name; }).join(", ") + tag);
+          lines.push(s.label + " ← " + sel.pick.map(function (x) { return x.rel || x.name; }).join(", ") + tag); /* v2.1: jalur relatif — file dari subfolder kelihatan asalnya */
         } catch (eS) { lines.push(s.label + ": gagal (" + errMsg(eS) + ")"); }
       }
       if (nImp) sum = "✓ " + nImp + " slot diperbarui: " + namaImp.join(", ") + (moveOn ? " · " + nMove + " file dipindah ke BACKUP" : "");

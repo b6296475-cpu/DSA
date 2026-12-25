@@ -874,3 +874,58 @@ fn baca_nama(dir: &Path) -> Vec<String> {
     v.sort();
     v
 }
+
+/// v2.1 — SUMBER DATA: FOLDER SUMBER OTOMATIS harus memindai subfolder.
+///
+/// Bug yang dilaporkan: file MASTERDC.DBF di subfolder server jaringan
+/// (mis. T:\NPB TITIP\SUMBER_MASUK\MASTERDC.DBF) tidak pernah diambil
+/// otomatis — autoScan lama hanya membaca tingkat teratas folder sumber
+/// (keputusan v1.71 "subfolder tidak dimasuki"). Penguji ini memastikan
+/// frontend yang tertanam benar-benar memuat pemindaian rekursif
+/// (AUTO_WALK_DEPTH/AUTO_WALK_MAX + turun ke e.kind "directory") dan
+/// perbaikan pemindahan asli dari folder induk (autoRemove memakai
+/// it.dir), sehingga regresi di masa depan tertangkap CI.
+#[test]
+fn uji_sumber_auto_pindai_subfolder() {
+    let html = bli::frontend::INDEX_HTML;
+
+    let mut ok = 0;
+    let mut cek = |nama: &str, kond: bool| {
+        println!("  {}: {}", nama, if kond { "PASS" } else { "GAGAL" });
+        if kond {
+            ok += 1;
+        }
+    };
+
+    // penanda pemindaian rekursif ada di frontend
+    cek(
+        "batas kedalaman + pengaman entri dideklarasikan",
+        html.contains("var AUTO_WALK_DEPTH = 8, AUTO_WALK_MAX = 40000;"),
+    );
+    cek(
+        "pemindaian menuruni subfolder (e.kind directory)",
+        html.contains("e.kind === \"directory\""),
+    );
+    // file hasil pindai mencatat folder induk + jalur relatif
+    cek(
+        "item file mencatat dir (folder induk)",
+        html.contains("dir: dir, depth: depth - 1"),
+    );
+    // pemindahan file asli memakai folder induk, bukan folder sumber
+    cek(
+        "autoRemove memakai folder induk (it.dir)",
+        html.contains("var d = (it && it.dir) || h;"),
+    );
+    // laporan pengambilan menampilkan jalur relatif
+    cek(
+        "laporan slot memakai x.rel",
+        html.contains("sel.pick.map(function (x) { return x.rel || x.name; })"),
+    );
+    // tie-break kedalaman: file paling dangkal didahulukan saat mtime seri
+    cek(
+        "autoSelect seri mtime -> kedalaman dangkal menang",
+        html.contains("((a.depth || 0) - (b.depth || 0)) || autoByName(a, b)"),
+    );
+
+    assert!(ok == 6, "pemeriksaan frontend sumber otomatis v2.1 tidak lengkap ({} / 6)", ok);
+}
