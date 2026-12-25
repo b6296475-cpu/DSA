@@ -1555,10 +1555,11 @@ fn api_convert_line00(state: &AppState, body: &[u8]) -> Reply {
 /// utama (mode AUTO YYBLN) atau folder SUMBER pilihan pengguna (mode CUSTOM,
 /// v1.89: root "custom<N>" hasil tombol PILIH FOLDER — kunci dikirim halaman
 /// sebagai customRootKey; tanpa kunci yang sah balas {"fallback":true} supaya
-/// halaman memakai mesin JS-nya), menulis 3 file hasil (tabel data\*.csv
-/// ber-BOM, Perubahan *.csv ber-BOM, History_*.xlsx ZIP STORE) langsung ke
-/// folder data utama. Bila folder yang dipilih halaman bukan folder utama host
-/// (atau belum ada), juga balas {"fallback":true}.
+/// halaman memakai mesin JS-nya), menulis tabel data\*.csv ber-BOM +
+/// Perubahan *.csv ber-BOM (History_*.xlsx ZIP STORE sudah ditulis MESIN
+/// secara STREAMING saat proses — v2.2, tidak lagi melewati endpoint)
+/// langsung ke folder data utama. Bila folder yang dipilih halaman bukan
+/// folder utama host (atau belum ada), juga balas {"fallback":true}.
 fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
     #[derive(Deserialize)]
     struct PerBody {
@@ -1655,7 +1656,7 @@ fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
     };
 
     // tulis hasil: tabel & hasil CSV ber-BOM (sama dengan saveOutputs JS
-    // withBom), history XLSX biner apa adanya
+    // withBom); history XLSX sudah ditulis mesin streaming (v2.2)
     let main = inp.main;
     let mut written: Vec<String> = Vec::new();
     let targets: Vec<(&str, &String, Vec<u8>, bool)> = vec![
@@ -1669,7 +1670,6 @@ fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
             v.extend_from_slice(out.hasil_csv.as_bytes());
             v
         }, false),
-        ("history", &out.history_path, out.xlsx.clone(), true),
     ];
     for (label, disp, data, _bin) in &targets {
         // disp = "NAMA_MAIN\data\frac.csv" -> rel = data/frac.csv
@@ -1717,6 +1717,11 @@ fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
         }
         written.push((*disp).clone());
     }
+    // v2.2: History_*.xlsx tidak lagi melewati endpoint — mesin sudah
+    // menulisnya secara STREAMING ke main\output\ saat proses berjalan
+    // (dulu: out.xlsx.clone() utuh di memori = pemicu aplikasi close
+    // sendiri untuk data besar). Cukup dicatat ke daftar "written".
+    written.push(out.history_path.clone());
 
     Reply::ok_json(json!({
         "ok": true,

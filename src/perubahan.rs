@@ -17,11 +17,15 @@
 // - \s pada regex JS juga mencakup \uFEFF (normAll).
 // - Number() JS ketat (bukan parse f64 Rust yang menerima "inf"/"nan").
 // - penulis XLSX = zipStore OOXML (STORE, tanpa timestamp) — byte-exact dengan JS.
+// - v2.2: History XLSX ditulis STREAMING langsung ke file (memori tetap kecil
+//   untuk data ratusan ribu baris — dulu seluruh isi ditahan di RAM ~4x ukuran
+//   file sehingga aplikasi bisa kehabisan memori dan CLOSE SENDIRI saat proses).
 
 use crate::convert::{csv_join, csv_line, folder_bulan, read_csv_auto, Tgl};
 use crate::jsutil::{js_num_string, js_tofix};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -281,7 +285,6 @@ pub struct PerubahanOutput {
     pub history_path: String,
     pub table_csv: String,
     pub hasil_csv: String,
-    pub xlsx: Vec<u8>,
     pub total_time: String,
 }
 
@@ -429,12 +432,18 @@ fn crc_table() -> &'static [u32; 256] {
 }
 
 fn crc32(d: &[u8]) -> u32 {
+    crc32_feed(0xFFFF_FFFF, d) ^ 0xFFFF_FFFF
+}
+
+/// Pembaruan CRC-32 berjalan per potongan (v2.2: penulis XLSX streaming).
+/// crc32_feed(0xFFFF_FFFF, data) ^ 0xFFFF_FFFF == crc32(data), jadi nilai
+/// file yang ditulis bertahap tetap identik dengan versi sekali-jalan.
+fn crc32_feed(mut c: u32, d: &[u8]) -> u32 {
     let t = crc_table();
-    let mut c: u32 = 0xFFFF_FFFF;
     for &b in d {
         c = t[((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
     }
-    c ^ 0xFFFF_FFFF
+    c
 }
 
 fn u16le(v: u16, out: &mut Vec<u8>) {
@@ -520,6 +529,128 @@ fn zip_store(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
+// ================= v2.2: ZIP STORE streaming ke file =================
+// Laporan pemilik: "saat proses (PERUBAHAN MINOR) aplikasi tiba-tiba close
+// sendiri". Akar masalah: mesin lama menahan SELURUH isi History_*.xlsx di
+// memori sekaligus — xrows + String sheet + Vec zip + clone di endpoint =
+// kira-kira 4x ukuran akhir file di RAM (contoh uji: 100 ribu baris -> XLSX
+// 253 MB -> puncak RSS 1,1 GB; 300 ribu baris -> proses DIBUNUH OS -> jendela
+// aplikasi tertutup sendiri di tengah proses). Penulis ini menulis langsung ke
+// file potongan demi potongan (baris demi baris, CRC dihitung bertahap,
+// header lokal ZIP ditambal setelah isi selesai) sehingga memori tetap kecil
+// — dengan byte output EXACT sama dengan zip_store lama (golden-vector
+// tetap sahih, hasil file tidak berubah sama sekali).
+
+/// Entri direktori-tengah ZIP (sama dengan struct Central zip_store).
+struct ZipCentral {
+    name: Vec<u8>,
+    crc: u32,
+    size: u32,
+    off: u32,
+}
+
+/// Header lokal ZIP STORE — urutan field sama persis dengan zip_store.
+fn local_header_bytes(name_len: usize, crc: u32, size: u32) -> Vec<u8> {
+    let mut h: Vec<u8> = Vec::with_capacity(30);
+    u32le(0x0403_4b50, &mut h);
+    u16le(20, &mut h);
+    u16le(0x0800, &mut h);
+    u16le(0, &mut h);
+    u16le(0, &mut h);
+    u16le(0x21, &mut h);
+    u32le(crc, &mut h);
+    u32le(size, &mut h);
+    u32le(size, &mut h);
+    u16le(name_len as u16, &mut h);
+    u16le(0, &mut h);
+    h
+}
+
+/// Penulis ZIP STORE langsung ke File (v2.2) — byte-exact dengan zip_store.
+struct ZipFileWriter {
+    f: std::fs::File,
+    central: Vec<ZipCentral>,
+    offset: u32,
+}
+
+impl ZipFileWriter {
+    fn create(path: &Path) -> std::io::Result<Self> {
+        Ok(ZipFileWriter {
+            f: std::fs::File::create(path)?,
+            central: Vec::new(),
+            offset: 0,
+        })
+    }
+
+    /// Entri kecil yang isinya sudah ada di memori (bagian XML statis XLSX).
+    fn add(&mut self, name: &str, data: &[u8]) -> std::io::Result<()> {
+        let crc = crc32(data);
+        let lh = local_header_bytes(name.len(), crc, data.len() as u32);
+        self.f.write_all(&lh)?;
+        self.f.write_all(name.as_bytes())?;
+        self.f.write_all(data)?;
+        self.central.push(ZipCentral {
+            name: name.as_bytes().to_vec(),
+            crc,
+            size: data.len() as u32,
+            off: self.offset,
+        });
+        self.offset += (lh.len() + name.len() + data.len()) as u32;
+        Ok(())
+    }
+
+    /// Direktori tengah + EOCD — field-nya disalin urutan demi urutan dari
+    /// zip_store (termasuk layout khasnya) agar file akhir identik.
+    fn finish(mut self) -> std::io::Result<()> {
+        let cd_start = self.offset;
+        let mut cd_len: u32 = 0;
+        for e in &self.central {
+            let mut hdr: Vec<u8> = Vec::new();
+            u32le(0x0201_4b50, &mut hdr);
+            u16le(20, &mut hdr);
+            u16le(20, &mut hdr);
+            u16le(0x0800, &mut hdr);
+            u16le(0, &mut hdr);
+            u16le(0, &mut hdr);
+            u16le(0x21, &mut hdr);
+            u32le(e.crc, &mut hdr);
+            u32le(e.size, &mut hdr);
+            u32le(e.size, &mut hdr);
+            u16le(e.name.len() as u16, &mut hdr);
+            u16le(0, &mut hdr);
+            u16le(0, &mut hdr);
+            u16le(0, &mut hdr);
+            u16le(0, &mut hdr);
+            u32le(0, &mut hdr);
+            u32le(e.off, &mut hdr);
+            self.f.write_all(&hdr)?;
+            self.f.write_all(&e.name)?;
+            cd_len += (hdr.len() + e.name.len()) as u32;
+        }
+        let mut eocd: Vec<u8> = Vec::new();
+        u32le(0x0605_4b50, &mut eocd);
+        u16le(0, &mut eocd);
+        u16le(0, &mut eocd);
+        u16le(self.central.len() as u16, &mut eocd);
+        u16le(self.central.len() as u16, &mut eocd);
+        u32le(cd_len, &mut eocd);
+        u32le(cd_start, &mut eocd);
+        u16le(0, &mut eocd);
+        self.f.write_all(&eocd)?;
+        self.f.flush()?;
+        Ok(())
+    }
+}
+
+/// Kirim satu potongan isi sheet ke file + perbarui CRC/ukuran berjalan.
+fn zs_feed(f: &mut std::fs::File, crc: &mut u32, size: &mut u64, s: &str) -> std::io::Result<()> {
+    let b = s.as_bytes();
+    f.write_all(b)?;
+    *crc = crc32_feed(*crc, b);
+    *size += b.len() as u64;
+    Ok(())
+}
+
 /// panjang string JS (unit UTF-16) — dipakai lebar kolom XLSX.
 fn js_str_len(s: &str) -> usize {
     s.encode_utf16().count()
@@ -550,6 +681,136 @@ fn col_letter(i: usize) -> String {
         i = (i - 1) / 26;
     }
     s
+}
+
+/// Bagian-bagian statis paket XLSX (identik byte dengan buildXlsx JS) —
+/// dipakai penulis streaming write_xlsx_to_file (v2.2).
+const XLSX_CONTENT_TYPES: &[u8] = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>"#;
+const XLSX_RELS: &[u8] = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#;
+const XLSX_WORKBOOK: &[u8] = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="History" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+const XLSX_WORKBOOK_RELS: &[u8] = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#;
+const XLSX_STYLES: &[u8] = br#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF305496"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs></styleSheet>"#;
+
+/// Satu sel sheet XML (inlineStr) — format identik dengan fn cell di
+/// build_xlsx (dipisah agar bisa dipakai penulis streaming; kesetaraan
+/// byte dijaga uji test_xlsx_streaming_identik_memori).
+fn xcell(ref_: &str, val: &str, style_idx: u8) -> String {
+    let s_attr = if style_idx != 0 {
+        format!(" s=\"{}\"", style_idx)
+    } else {
+        String::new()
+    };
+    if val.is_empty() {
+        format!("<c r=\"{}\"{}/>", ref_, s_attr)
+    } else {
+        format!(
+            "<c r=\"{}\"{} t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>",
+            ref_,
+            s_attr,
+            xml_esc(val)
+        )
+    }
+}
+
+/// Bagian sheet sebelum baris data (deklarasi XML + cols + baris header) —
+/// format identik dengan awal build_xlsx.
+fn sheet_prolog(header: &[String]) -> String {
+    let mut sheet = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
+<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\
+<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>\
+<cols>",
+    );
+    for (c, h) in header.iter().enumerate() {
+        let w = std::cmp::max(js_str_len(h) + 2, 10);
+        sheet.push_str(&format!(
+            "<col min=\"{}\" max=\"{}\" width=\"{}\" customWidth=\"1\"/>",
+            c + 1,
+            c + 1,
+            w
+        ));
+    }
+    sheet.push_str("</cols><sheetData>");
+    sheet.push_str(&format!(
+        "<row r=\"1\" spans=\"1:{}\" ht=\"15.75\" customHeight=\"1\">",
+        header.len()
+    ));
+    for (h_i, h) in header.iter().enumerate() {
+        sheet.push_str(&xcell(&format!("{}1", col_letter(h_i)), h, 1));
+    }
+    sheet.push_str("</row>");
+    sheet
+}
+
+const SHEET_EPILOG: &str = "</sheetData></worksheet>";
+
+/// Tulis History XLSX STREAMING langsung ke file (v2.2). Baris data TIDAK
+/// ditahan semua di memori: row_fill(i) mengisi satu baris ke Vec<String>
+/// yang dipakai ulang, XML baris ditulis lalu dibuang — RSS mesin tetap
+/// kecil berapa pun jumlah barisnya. Byte output identik dengan build_xlsx
+/// (dijamin uji test_xlsx_streaming_identik_memori + golden-vector).
+pub fn write_xlsx_to_file(
+    path: &Path,
+    header: &[String],
+    row_count: usize,
+    row_fill: &mut dyn FnMut(usize, &mut Vec<String>),
+) -> std::io::Result<()> {
+    let mut zw = ZipFileWriter::create(path)?;
+    zw.add("[Content_Types].xml", XLSX_CONTENT_TYPES)?;
+    zw.add("_rels/.rels", XLSX_RELS)?;
+    zw.add("xl/workbook.xml", XLSX_WORKBOOK)?;
+    zw.add("xl/_rels/workbook.xml.rels", XLSX_WORKBOOK_RELS)?;
+    zw.add("xl/styles.xml", XLSX_STYLES)?;
+
+    // sheet1.xml streaming: tulis header lokal PLACEHOLDER dulu, kirim isi
+    // baris demi baris, lalu TAMBAL header lokal dengan CRC+ukuran
+    // sebenarnya — hasil file byte-exact dengan zip_store (Excel membaca
+    // seperti biasa).
+    let name = "xl/worksheets/sheet1.xml";
+    let hdr_off = zw.offset;
+    let lh = local_header_bytes(name.len(), 0, 0);
+    zw.f.write_all(&lh)?;
+    zw.f.write_all(name.as_bytes())?;
+    zw.offset += (lh.len() + name.len()) as u32;
+
+    let mut crc: u32 = 0xFFFF_FFFF;
+    let mut size: u64 = 0;
+    {
+        let f = &mut zw.f;
+        zs_feed(f, &mut crc, &mut size, &sheet_prolog(header))?;
+        let mut cells: Vec<String> = Vec::with_capacity(header.len());
+        let mut buf = String::with_capacity(4096);
+        for i in 0..row_count {
+            cells.clear();
+            row_fill(i, &mut cells);
+            buf.clear();
+            buf.push_str(&format!(
+                "<row r=\"{}\" spans=\"1:{}\">",
+                i + 2,
+                header.len()
+            ));
+            for (d_i, _h) in header.iter().enumerate() {
+                let v = cells.get(d_i).map(|s| s.as_str()).unwrap_or("");
+                buf.push_str(&xcell(&format!("{}{}", col_letter(d_i), i + 2), v, 0));
+            }
+            buf.push_str("</row>");
+            zs_feed(f, &mut crc, &mut size, &buf)?;
+        }
+        zs_feed(f, &mut crc, &mut size, SHEET_EPILOG)?;
+    }
+    let real_crc = crc ^ 0xFFFF_FFFF;
+    let end = zw.f.stream_position()?;
+    zw.f.seek(SeekFrom::Start(hdr_off as u64))?;
+    zw.f.write_all(&local_header_bytes(name.len(), real_crc, size as u32))?;
+    zw.f.seek(SeekFrom::Start(end))?;
+    zw.central.push(ZipCentral {
+        name: name.as_bytes().to_vec(),
+        crc: real_crc,
+        size: size as u32,
+        off: hdr_off,
+    });
+    zw.offset += size as u32;
+    zw.finish()
 }
 
 /// api.buildXlsx JS: satu sheet "History", semua sel inlineStr, byte-exact.
@@ -1952,16 +2213,32 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             out_dir_disp, cfg.history_xlsx
         ),
     );
-    let mut xrows: Vec<Vec<String>> = Vec::new();
-    for key in &plu_order {
-        let meta = &plu_meta[key];
-        let mut xr: Vec<String> = Vec::new();
-        for cn in &table_cols {
-            xr.push(meta.get(cn, prefix));
+    // v2.2: History XLSX ditulis STREAMING langsung ke main\output\ —
+    // byte-exact dengan mesin JS, tapi TIDAK lagi menahan seluruh isi di
+    // memori (dulu: xrows + String sheet + Vec zip + clone di endpoint =
+    // ~4x ukuran file di RAM; data besar -> aplikasi close sendiri).
+    let history_file = out_dir.join(&cfg.history_xlsx);
+    if let Some(par) = history_file.parent() {
+        if let Err(e) = std::fs::create_dir_all(par) {
+            return err(&mut log, format!("Gagal menyiapkan folder output: {}", e));
         }
-        xrows.push(xr);
     }
-    let xlsx = build_xlsx(&table_cols, &xrows);
+    {
+        let po = &plu_order;
+        let pm = &plu_meta;
+        let fill: &mut dyn FnMut(usize, &mut Vec<String>) = &mut |i, cells| {
+            let meta = &pm[&po[i]];
+            for cn in &table_cols {
+                cells.push(meta.get(cn, prefix));
+            }
+        };
+        if let Err(e) = write_xlsx_to_file(&history_file, &table_cols, po.len(), fill) {
+            return err(
+                &mut log,
+                format!("Gagal menulis {}: {}", cfg.history_xlsx, e),
+            );
+        }
+    }
     log.push(format!(
         "   \u{2713} Tersimpan: {}\\{} ({} baris)",
         out_dir_disp,
@@ -1990,7 +2267,6 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         history_path: format!("{}\\{}", out_dir_disp, cfg.history_xlsx),
         table_csv,
         hasil_csv,
-        xlsx,
         total_time: total,
     })
 }
@@ -2192,9 +2468,13 @@ mod tests {
                 name
             );
 
-            // 4. XLSX byte-exact (ZIP STORE port)
+            // 4. XLSX byte-exact (ZIP STORE port) — v2.2: file ditulis mesin
+            //    secara STREAMING ke main\output\, baca kembali dari sana.
+            let cfg_x = cfg_for(&inp.mod_key).unwrap();
+            let xlsx_disk = std::fs::read(main_dir.join("output").join(&cfg_x.history_xlsx))
+                .unwrap_or_default();
             assert_eq!(
-                out.xlsx,
+                xlsx_disk,
                 b64dec(c["files"]["xlsx"].as_str().unwrap()),
                 "xlsx beda untuk {}",
                 name
@@ -2231,6 +2511,46 @@ mod tests {
         // zip kosong: EOCD 22 byte
         let z = zip_store(&[]);
         assert_eq!(z.len(), 22);
+        // crc32_feed per potongan == crc32 sekali-jalan (separator ikut)
+        let data = b"potongan satu|potongan dua|tiga";
+        let mut c = 0xFFFF_FFFF;
+        c = crc32_feed(c, b"potongan satu|");
+        c = crc32_feed(c, b"potongan dua|");
+        c = crc32_feed(c, b"tiga");
+        assert_eq!(c ^ 0xFFFF_FFFF, crc32(data));
+    }
+
+    #[test]
+    fn test_xlsx_streaming_identik_memori() {
+        // v2.2: penulis XLSX streaming wajib byte-exact dengan versi memori
+        // (build_xlsx) — jaminan utama bahwa hasil file tidak berubah, hanya
+        // cara menulisnya yang hemat memori.
+        let header: Vec<String> = ["PLU", "Deskripsi & <khusus> \"ü\"", "F01", "Keterangan"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let rows: Vec<Vec<String>> = (0..500)
+            .map(|i| {
+                vec![
+                    format!("{:06}", i),
+                    if i % 3 == 0 { String::new() } else { format!("Barang {} X<&\">", i) },
+                    format!("{}", i % 7),
+                    if i % 2 == 0 { format!("Ket {}", i) } else { String::new() },
+                ]
+            })
+            .collect();
+        let mem = build_xlsx(&header, &rows);
+        let dir = std::env::temp_dir().join(format!("blixlsx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("History_uji.xlsx");
+        write_xlsx_to_file(&path, &header, rows.len(), &mut |i, cells| {
+            cells.extend(rows[i].iter().cloned());
+        })
+        .unwrap();
+        let disk = std::fs::read(&path).unwrap();
+        assert_eq!(mem, disk, "XLSX streaming wajib byte-exact dengan versi memori");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

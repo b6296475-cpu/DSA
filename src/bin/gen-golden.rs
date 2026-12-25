@@ -708,6 +708,16 @@ fn run_perubahan_case(c: &KasusPerubahan, fx_root: &Path) -> Result<Value, Strin
     };
     let out = bli::perubahan::run(&inp).map_err(|e| e.message)?;
 
+    // v2.2: History XLSX ditulis mesin secara STREAMING ke main\output\;
+    // baca balik dari sana untuk golden (bukan lagi field memori).
+    let history_name = match c.mod_key {
+        "kdsb" => "History_kdsb.xlsx",
+        "minor" => "History_minor.xlsx",
+        _ => "History_Frac.xlsx",
+    };
+    let xlsx_bytes = std::fs::read(main_dir.join("output").join(history_name))
+        .map_err(|e| format!("history xlsx tidak terbaca: {}", e))?;
+
     let written = vec![
         out.table_path.clone(),
         out.hasil_path.clone(),
@@ -738,7 +748,7 @@ fn run_perubahan_case(c: &KasusPerubahan, fx_root: &Path) -> Result<Value, Strin
         "files": {
             "tabel": b64enc(out.table_csv.as_bytes()),
             "hasil": b64enc(out.hasil_csv.as_bytes()),
-            "xlsx": b64enc(&out.xlsx)
+            "xlsx": b64enc(&xlsx_bytes)
         }
     }))
 }

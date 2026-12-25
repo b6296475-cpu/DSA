@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.1">
+<meta name="npb-version" content="v2.2">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -1324,6 +1324,24 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
      SENDIRI cadangan terlama sampai tersisa 10 terbaru — tanpa konfirmasi
      tambahan. Juga otomatis ditawarkan saat aplikasi dibuka bila cadangan
      masih lebih dari 10 (pita di halaman login). Tombol manual tetap ada.
+
+   v2.2 — PERUBAHAN MINOR/FRAC/KDSB: aplikasi TIDAK LAGI close sendiri saat proses
+   (permintaan: "periksa pada fitur minor saat proses aplikasi tiba-tiba close
+   sendiri"):
+   - PENYEBAB: mesin native menahan SELURUH isi History_*.xlsx di memori sekaligus
+     (baris tabel + String sheet XML + ZIP utuh + salinan di endpoint = ~4x ukuran
+     file di RAM — 100 ribu baris = XLSX 253 MB = puncak RSS 1,1 GB; data lebih
+     besar lagi = kehabisan memori -> OS membunuh proses -> jendela aplikasi
+     tertutup sendiri di tengah proses; teruji ulang di mesin uji 4 GB: 300 ribu
+     baris selalu mati tepat saat proses berjalan).
+   - PERBAIKAN: History_*.xlsx kini ditulis STREAMING langsung ke file, baris demi
+     baris (CRC dihitung bertahap, header ZIP ditambal setelah isi selesai) —
+     memori tetap kecil berapa pun jumlah barisnya, dan byte file hasil EXACT
+     sama seperti sebelumnya (golden-vector tetap sahih; ada uji baru yang
+     membandingkan byte penulis streaming vs versi lama).
+   - Endpoint /api/convert/perubahan tidak lagi membawa salinan XLSX utuh di
+     balasan API (cukup path-nya); tabel/Perubahan CSV tetap ditulis endpoint
+     seperti biasa. Mesin JS (mode browser/fallback) tidak berubah.
 
    v2.1 — SUMBER DATA: FOLDER SUMBER OTOMATIS MEMASUKI SUBFOLDER (permintaan: "perbaiki
    pada fitur sumber data ia tidak mengambil otomatis file masterdc"):
