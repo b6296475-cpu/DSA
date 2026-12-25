@@ -103,6 +103,17 @@ Sejak **v1.98** pemeriksaan berjalan **OTOMATIS saat aplikasi dibuka** — bila 
 
 Alur SHA-pinned inilah yang memperbaiki bug v1.95: dulu halaman web mengunduh `raw/HEAD/dist/Bli-update.zip` sendiri, sehingga saat `VERSION.txt` sudah baru tetapi zip masih lama (CI belum selesai / cache CDN), zip basi ditolak host dengan pesan "versi sama dengan yang sedang aktif".
 
+### v2.5 — ITEM TIDAK BERGERAK: perbaikan kolom depo (kini sama dengan program Python) + hasil masuk `laporan\`, history ke `output\`
+
+Dua koreksi pemilik dalam satu pesan: *"hasilnya beda dengan program python lebih tepatnya di kolom depo"* dan *"hasil proses item tidak bergerak dimasukkan juga ke laporan sedangkan history stock masukkan ke output saja"*.
+
+- **Akar masalah kolom depo "beda dengan program Python"** — logika mesin memang identik (depo = Y bila PRDCD ada di ketplu, port 1:1 dari modul Python), yang BEDA adalah *bentuk data ketplu yang diberikan ke mesin*: program Python membaca file `ketplu.csv` **mentah** (PLU "0021234" dibandingkan mentah-vs-mentah dengan PRDCD TRNH → cocok → depo Y), sementara aplikasi mengirim teks ketplu dari penyimpanan permanen LINE00 (`data\ketplu.csv` / `api.ketpluText()`) yang kuncinya **dinormalkan** (`api.normPlu`: nol di depan dibuang "0021234"→"21234" + huruf kecil). Mesin membandingkan PRDCD mentah dengan kunci ternormalisasi → PLU ber-nol depan **tidak pernah cocok** → depo "N" semua padahal Python "Y".
+- **Perbaikan (mesin `src/itb.rs`)** — pencocokan depo kini lewat **normalisasi PLU di KEDUA sisi** (`norm_plu`: trim; murni angka → buang nol depan; selain itu huruf kecil — sama dengan `api.normPlu` halaman). PLU yang sama kini cocok dalam bentuk apapun: ketplu mentah (persis program Python) maupun ketplu ternormalisasi (penyimpanan permanen aplikasi). Dibuktikan uji baru `uji_itb_depo_normalisasi_ketplu`: ketplu mentah "001234"/"AB01" dan ketplu normal "1234"/"ab01" keduanya → depo Y; PLU di luar ketplu tetap N.
+- **Tujuan file hasil (v2.5, sesuai permintaan)** — saat fitur diproses (folder data aktif):
+  - `Item Tidak Bergerak.csv` (laporan utama 12 kolom) → `FOLDER DATA\ITEM TIDAK BERGERAK\` **DAN JUGA** `FOLDER DATA\laporan\` (satu folder laporan bersama KKSO & EXPDATE, v1.92)
+  - `history_stock.csv` (41 kolom, semua PLU) → **HANYA** `FOLDER DATA\output\` — tidak lagi ditulis ke folder fitur
+  - Log/ringkasan/tooltip ikut menyebut tujuan baru; diuji `scripts/test-itb-folder.js` (11 pemeriksaan).
+
 ### v2.4 — PERUBAHAN MINOR: proses kini hemat memori ~5x (RSS puncak 1,9 GB → 0,4 GB) — tidak akan kehabisan memori/close sendiri di PC 4 GB
 
 Laporan pemilik: *"untuk proses fitur minor tetap terkendala close sendiri"* — meski History XLSX sudah ditulis streaming sejak v2.2, sisa jalur proses masih memuat seluruh data di RAM: RSS puncak terukur **1.916 MB** untuk data uji 300 ribu PLU × 26 file prdDD — di PC Windows 4-8 GB (dengan WebView2 berjalan) proses masih bisa dibunuh OS = jendela tertutup sendiri. Perbaikan menyeluruh dengan **hasil file tetap BYTE-IDENTIK** (md5 data\minor.csv, laporan\Perubahan Minor.csv, output\History_minor.xlsx identik sebelum/sesudah):

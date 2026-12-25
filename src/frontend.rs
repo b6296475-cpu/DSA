@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v2.4">
+<meta name="npb-version" content="v2.5">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -3334,7 +3334,7 @@ h1.npbHero .npbHeroT{font-size:36px;font-weight:900;letter-spacing:3.5px;backgro
       <button class="cpBtn" onclick="itbDownloadCsv('history')" title="41 kolom: semua PLU + stok 31 hari lengkap">&#11015; history_stock.csv (semua PLU)</button>
     </div>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="secondary" onclick="itbSaveFolder()" title="Tulis ulang kedua laporan ke FOLDER DATA\ITEM TIDAK BERGERAK\*.csv">SIMPAN HASIL KE FOLDER DATA</button>
+      <button class="secondary" onclick="itbSaveFolder()" title="v2.5: laporan utama ke FOLDER DATA\ITEM TIDAK BERGERAK\ dan \laporan\, history_stock.csv hanya ke FOLDER DATA\output\">SIMPAN HASIL KE FOLDER DATA</button>
     </div>
    </div>
    <div class="card"><h2>Preview Laporan Utama</h2>
@@ -9725,8 +9725,14 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
    di browser biasa (tanpa host) fitur menjelaskan bahwa aplikasi diperlukan.
    Keluaran: utama 12 kolom (prdcd,desc,frac,acost,ptag,stock06,stock04,gross,
    kriteria,jtd,lt,depo — hanya kriteria terisi & ptag != R; gross = acost *
-   stock06) + history 41 kolom (SEMUA PLU, stock01-31 lengkap). Kedua file
-   ditulis ke FOLDER DATA\ITEM TIDAK BERGERAK\ bila folder data aktif.
+   stock06) + history 41 kolom (SEMUA PLU, stock01-31 lengkap). v2.5: laporan
+   utama "Item Tidak Bergerak.csv" ditulis ke FOLDER DATA\ITEM TIDAK BERGERAK\
+   DAN JUGA ke FOLDER DATA\laporan\ (satu folder laporan bersama KKSO &
+   EXPDATE); history_stock.csv HANYA ke FOLDER DATA\output\ — tidak lagi ke
+   folder fitur (permintaan pemilik: "hasil proses item tidak bergerak
+   dimasukkan juga ke laporan sedangkan history stock masukkan ke output
+   saja"). Semua folder dibuat otomatis saat fitur diproses bila folder data
+   aktif.
    ============================================================================================== */
 (function () {
   "use strict";
@@ -9844,7 +9850,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       renderResults(lastOut);
       $("itbResults").classList.remove("hidden");
       var s = lastOut.stats, el = $("itbSummary"), ls = [];
-      ls.push("<b>ITEM TIDAK BERGERAK selesai dalam " + ((Date.now() - t0) / 1000).toFixed(1) + " detik.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R).");
+      ls.push("<b>ITEM TIDAK BERGERAK selesai dalam " + ((Date.now() - t0) / 1000).toFixed(1) + " detik.</b> " + s.pluTotal + " PLU di TRNH &rarr; " + s.pluStuck + " PLU masuk laporan utama (dikeluarkan: " + s.excludedBlank + " kriteria kosong, " + s.excludedPtagR + " ptag R). Laporan utama tersimpan ke FOLDER DATA\\ITEM TIDAK BERGERAK\\ dan \\laporan\\; history_stock ke FOLDER DATA\\output\\.");
       if (lastOut.infoTgl) ls.push("Tanggal proses (TGLUPD) " + esc(lastOut.infoTgl.tglProses) + " &rarr; H-1 (stock06) = " + esc(lastOut.infoTgl.h1) + ", H-3 (stock04) = " + esc(lastOut.infoTgl.h3) + ".");
       el.style.display = "block"; el.innerHTML = ls.map(function (l) { return "<div>" + l + "</div>"; }).join("");
       try { await writeHasil(); } catch (eF) { log("Catatan: laporan tidak ditulis ke folder — " + (eF.message || eF) + ". Gunakan SIMPAN HASIL KE FOLDER DATA / unduh CSV."); }
@@ -9869,15 +9875,26 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "ITEM TIDAK BERGERAK"); } catch (e) {}
     return null;
   }
+  /* v2.5: laporan utama JUGA ke FOLDER DATA\laporan\ (folder laporan bersama
+     KKSO & EXPDATE); history_stock.csv HANYA ke FOLDER DATA\output\. */
+  function lapDir() {
+    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "laporan"); } catch (e) {}
+    return null;
+  }
+  function outDir() {
+    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "output"); } catch (e) {}
+    return null;
+  }
   async function writeHasil() {
-    var ed = itbDir();
+    var ed = itbDir(), ld = lapDir(), od = outDir();
     if (!CP || !CP.saveOutputs || !ed) { log("Folder data tidak aktif — laporan hanya bisa diunduh (CSV)."); return false; }
     var files = [
-      { name: "Item Tidak Bergerak.csv", path: J(ed, "Item Tidak Bergerak.csv"), data: lastOut.mainCsv },
-      { name: "history_stock.csv", path: J(ed, "history_stock.csv"), data: lastOut.historyCsv }
+      { name: "Item Tidak Bergerak.csv", path: J(ed, "Item Tidak Bergerak.csv"), data: lastOut.mainCsv }
     ];
+    if (ld) files.push({ name: "Item Tidak Bergerak.csv", path: J(ld, "Item Tidak Bergerak.csv"), data: lastOut.mainCsv });
+    if (od) files.push({ name: "history_stock.csv", path: J(od, "history_stock.csv"), data: lastOut.historyCsv });
     var r = await CP.saveOutputs(files, log);
-    log("\u2713 " + r.written.length + " laporan tersimpan ke " + ed);
+    log("\u2713 " + r.written.length + " file tersimpan — laporan utama ke " + ed + (ld ? " dan " + ld : "") + ", history_stock ke " + (od || "output") + " (laporan utama juga masuk folder laporan; history hanya ke folder output — v2.5)");
     return true;
   }
   window.itbSaveFolder = async function () {

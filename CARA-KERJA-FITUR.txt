@@ -20,7 +20,9 @@ CATATAN UMUM
   FOLDER DATA\output\History_Frac.xlsx, History_kdsb.xlsx,
   History_minor.xlsx
 - Fitur LINE00 tetap menulis ke output\ dan data\; fitur ITEM
-  TIDAK BERGERAK menulis ke FOLDER DATA\ITEM TIDAK BERGERAK\.
+  TIDAK BERGERAK (v2.5): laporan utamanya menulis ke FOLDER
+  DATA\ITEM TIDAK BERGERAK\ DAN JUGA laporan\, sedangkan
+  history_stock.csv hanya ke output\.
 
 1. SUMBER DATA - 9 SLOT FILE (PERMANEN)
 ---------------------------------------
@@ -213,7 +215,10 @@ Input:
   dan lt (lt MASTERDC menang; bila kosong dipakai LT dari
   TRNH1).
 - ketplu.csv: daftar PLU depo (upload di layar LINE00,
-  tersimpan permanen) - depo = Y bila PLU ada di daftar.
+  tersimpan permanen) - depo = Y bila PLU ada di daftar
+  (pencocokan v2.5 lewat normalisasi PLU: nol di depan dan
+  huruf besar/kecil diabaikan, jadi hasilnya sama dengan
+  program Python yang membaca ketplu.csv mentah).
 
 Cara kerja: stok dibaca mundur dari H-1 (kolom STOCK06 di
 TRNH1). Bila stok SAMA berhari-hari, PLU diklasifikasi
@@ -225,12 +230,14 @@ Tanggal proses dibaca dari kolom TGLUPD (H-1 = TGLUPD-1 ->
 stock06, H-3 = TGLUPD-3 -> stock04); bila kolom itu tidak
 ada, mapping kolom tetap berjalan.
 
-Hasil (tersimpan otomatis ke FOLDER DATA\ITEM TIDAK
-BERGERAK\ dan bisa diunduh CSV):
+Hasil (tersimpan otomatis, v2.5, dan bisa diunduh CSV):
 - Item Tidak Bergerak.csv - laporan utama 12 kolom: prdcd,
   desc, frac, acost, ptag, stock06, stock04, gross, kriteria,
-  jtd, lt, depo (hanya PLU stuck dan ptag bukan R).
-- history_stock.csv - SEMUA PLU, stok 31 hari lengkap.
+  jtd, lt, depo (hanya PLU stuck dan ptag bukan R) -> ke
+  FOLDER DATA\ITEM TIDAK BERGERAK\ DAN JUGA FOLDER
+  DATA\laporan\ (satu folder laporan bersama KKSO & EXPDATE).
+- history_stock.csv - SEMUA PLU, stok 31 hari lengkap -> HANYA
+  ke FOLDER DATA\output\.
 
 LAIN-LAIN (BUKAN FITUR PROSES)
 ------------------------------

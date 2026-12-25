@@ -9,6 +9,11 @@
 //                                       URUTAN_STUCK kronologis (stock31
 //                                       memutus run lebih dulu)
 //   4. test_tgl_dinamis.py            — TGLUPD -> H-1/H-3 dinamis
+//   5. v2.5 (koreksi pemilik "depo beda dengan program Python") —
+//       pencocokan depo ketplu lewat normalisasi PLU: nol di depan
+//       dibuang & huruf besar/kecil diabaikan (ketplu penyimpanan permanen
+//       aplikasi sudah ternormalisasi, PRDCD TRNH mentah; sebelumnya PLU
+//       ber-nol depan tidak pernah cocok).
 //
 // Semua skenario mengirim file lewat POST /api/itb/process (pola kkso/
 // expdate: {kind:"csv",text}) lalu memeriksa log, mainCsv (12 kolom),
@@ -757,4 +762,92 @@ fn uji_itb_masterdc_dbf() {
     pf.cek(kolom(r, "depo", h) == "Y", "depo Y (ketplu)", &kolom(r, "depo", h));
 
     assert!(pf.ringkas(), "itb flow: masterdc dbf");
+}
+
+// ================= skenario 5 (v2.5): normalisasi PLU pencocokan depo ketplu =================
+// Akar masalah "kolom depo beda dengan program Python": penyimpanan ketplu
+// permanen aplikasi (data\ketplu.csv / api.ketpluText) menormalkan PLU — nol
+// di depan dibuang ("001234" -> "1234") dan huruf kecil — sementara PRDCD
+// TRNH mentah. Sebelum v2.5 pencocokan mentah: PLU ber-nol depan TIDAK pernah
+// cocok sehingga depo selalu "N" (program Python membaca ketplu.csv mentah
+// sehingga hasilnya "Y"). v2.5: kedua sisi dinormalkan — bentuk apapun cocok.
+#[test]
+fn uji_itb_depo_normalisasi_ketplu() {
+    let mut pf = PassFail::new();
+    let srv = Server::spawn("itb-norm", &[]);
+
+    // 4 PLU, semuanya Stuck 28 (31 hari sama = 5) supaya lolos filter utama.
+    let stok = |_p: &str| -> [Option<i64>; 31] {
+        let mut s: [Option<i64>; 31] = [Some(0); 31];
+        for v in s.iter_mut() {
+            *v = Some(5);
+        }
+        s
+    };
+    let prdcds: Vec<(String, String)> = vec![
+        ("001234".to_string(), "LT01".to_string()),
+        ("005678".to_string(), "LT02".to_string()),
+        ("AB01".to_string(), "LT03".to_string()),
+        ("AB02".to_string(), "LT04".to_string()),
+    ];
+    let trnh1 = tulis_trnh(&prdcds, &stok, (1, 6), "20261107");
+    let trnh2 = tulis_trnh(&prdcds, &stok, (7, 31), "20261107");
+    let mdc = tulis_mdc(&[
+        McVals { prdcd: "001234", desc2: "PRODUK 1234", lt: "A01", acost: "100", ptag: "P1", frac: "1", jtd: "5" },
+        McVals { prdcd: "005678", desc2: "PRODUK 5678", lt: "A02", acost: "100", ptag: "P2", frac: "1", jtd: "5" },
+        McVals { prdcd: "AB01", desc2: "PRODUK AB01", lt: "A03", acost: "100", ptag: "P3", frac: "1", jtd: "5" },
+        McVals { prdcd: "AB02", desc2: "PRODUK AB02", lt: "A04", acost: "100", ptag: "P4", frac: "1", jtd: "5" },
+    ]);
+
+    // --- A: ketplu BENTUK MENTAH (file ketplu.csv yang dibaca program Python) ---
+    // "001234" (raw == raw) dan "AB01" (huruf besar vs PRDCD "AB01").
+    let ketplu_raw = tulis_ketplu(&["001234", "AB01"]);
+    let (code, j) = proses(&srv, &trnh1, &trnh2, &mdc, &ketplu_raw);
+    pf.cek(code == 200, "A: status 200", &format!("status = {}", code));
+    let res = &j["result"];
+    let main_csv = res["mainCsv"].as_str().unwrap_or("");
+    let b = baris_csv(main_csv);
+    let h = &b[0];
+    pf.cek(b.len() == 5, "A: 4 baris output (semua Stuck 28)", &format!("got {}", b.len() - 1));
+    let ra = baris_prdcd(main_csv, "001234").unwrap();
+    let rb = baris_prdcd(main_csv, "005678").unwrap();
+    let rc = baris_prdcd(main_csv, "AB01").unwrap();
+    let rd = baris_prdcd(main_csv, "AB02").unwrap();
+    pf.cek(kolom(&ra, "depo", h) == "Y", "A: 001234 depo=Y (ketplu raw 001234 — persis program Python)", &kolom(&ra, "depo", h));
+    pf.cek(kolom(&rb, "depo", h) == "N", "A: 005678 depo=N (tidak di ketplu)", &kolom(&rb, "depo", h));
+    pf.cek(kolom(&rc, "depo", h) == "Y", "A: AB01 depo=Y (ketplu AB01)", &kolom(&rc, "depo", h));
+    pf.cek(kolom(&rd, "depo", h) == "N", "A: AB02 depo=N", &kolom(&rd, "depo", h));
+
+    // --- B: ketplu BENTUK NORMAL (penyimpanan permanen aplikasi: nol depan
+    // dibuang + huruf kecil) — skenario yang dulu menghasilkan depo semua "N".
+    let ketplu_norm = tulis_ketplu(&["1234", "ab01"]);
+    let (code2, j2) = proses(&srv, &trnh1, &trnh2, &mdc, &ketplu_norm);
+    pf.cek(code2 == 200, "B: status 200", &format!("status = {}", code2));
+    let res2 = &j2["result"];
+    let main2 = res2["mainCsv"].as_str().unwrap_or("");
+    let b2 = baris_csv(main2);
+    let h2 = &b2[0];
+    let na = baris_prdcd(main2, "001234").unwrap();
+    let nb = baris_prdcd(main2, "005678").unwrap();
+    let nc = baris_prdcd(main2, "AB01").unwrap();
+    let nd = baris_prdcd(main2, "AB02").unwrap();
+    pf.cek(kolom(&na, "depo", h2) == "Y", "B: 001234 depo=Y (ketplu \"1234\" tanpa nol depan — v2.5 fix)", &kolom(&na, "depo", h2));
+    pf.cek(kolom(&nb, "depo", h2) == "N", "B: 005678 depo=N", &kolom(&nb, "depo", h2));
+    pf.cek(kolom(&nc, "depo", h2) == "Y", "B: AB01 depo=Y (ketplu \"ab01\" huruf kecil — v2.5 fix)", &kolom(&nc, "depo", h2));
+    pf.cek(kolom(&nd, "depo", h2) == "N", "B: AB02 depo=N", &kolom(&nd, "depo", h2));
+
+    // --- C: history juga memakai pencocokan normal (baris 001234).
+    let hist2 = res2["historyCsv"].as_str().unwrap_or("");
+    let ha = baris_prdcd(hist2, "001234").unwrap();
+    let hh = &baris_csv(hist2)[0];
+    pf.cek(kolom(&ha, "depo", hh) == "Y", "C: history 001234 depo=Y (normal)", &kolom(&ha, "depo", hh));
+
+    // --- D: PLU murni "0" (semua nol) tetap distabilkan ke "0".
+    let ketplu_nol = tulis_ketplu(&["0"]);
+    let (code3, j3) = proses(&srv, &trnh1, &trnh2, &mdc, &ketplu_nol);
+    let log3 = j3["log"].as_array();
+    pf.cek(code3 == 200, "D: status 200", &format!("status = {}", code3));
+    pf.cek(log3.map(|a| a.len()).unwrap_or(0) > 0, "D: log terisi", "log kosong");
+
+    assert!(pf.ringkas(), "itb flow: depo normalisasi ketplu v2.5");
 }

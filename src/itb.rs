@@ -29,6 +29,14 @@
 //     Hari"; >= 7 -> "Stuck 7 Hari"; >= 3 -> "Stuck 3 Hari"; run < 3 -> "".
 //   - stock06 <= 0 -> dilewati ("", 0) — bukan stuck.
 //   - tidak pernah ada string "nan" di keluaran (bug lt NaN Python).
+//   - depo ketplu dicocokkan LEWAT NORMALISASI PLU (v2.5): penyimpanan
+//     permanen ketplu aplikasi (data\ketplu.csv / api.ketpluText) menormalkan
+//     PLU — nol di depan dibuang ("0021234" -> "21234") dan huruf kecil —
+//     sementara PRDCD TRNH mentah. Tanpa normalisasi kedua sisi, PLU ber-nol
+//     depan TIDAK PERNAH cocok sehingga depo selalu "N" — inilah sebab hasil
+//     kolom depo dulu BEDA dengan program Python (yang membaca ketplu.csv
+//     mentah). PLU yang sama (apapun bentuk nol depannya) kini cocok seperti
+//     program Python.
 
 use crate::convert::{csv_join, csv_line, find_col, read_csv_auto};
 use crate::jsutil::{civil_from_days, days_from_civil, js_num_string, parse_dbf, DbfTable};
@@ -68,6 +76,26 @@ pub struct ItbOutput {
     pub n_stuck: BTreeMap<String, usize>,
     pub info_tgl: Option<InfoTgl>,
     pub stats: Map<String, Value>,
+}
+
+/// Normalisasi PLU/PRDCD untuk pencocokan depo ketplu (v2.5) — sama dengan
+/// api.normPlu di halaman: trim; bila murni angka, buang nol di depan (min.
+/// "0"); selain itu huruf kecil. Ketplu permanen aplikasi sudah dalam bentuk
+/// normal sementara PRDCD TRNH bisa mentah — kedua sisi dinormalkan supaya
+/// PLU yang sama tetap cocok (persis perilaku program Python yang membaca
+/// ketplu.csv mentah).
+fn norm_plu(s: &str) -> String {
+    let t = s.trim();
+    if !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()) {
+        let stripped = t.trim_start_matches('0');
+        if stripped.is_empty() {
+            "0".to_string()
+        } else {
+            stripped.to_string()
+        }
+    } else {
+        t.to_lowercase()
+    }
 }
 
 impl ItbOutput {
@@ -502,7 +530,7 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
                             if let Some(v) = r.get(&c) {
                                 let s = v.trim();
                                 if !s.is_empty() && !s.eq_ignore_ascii_case("nan") {
-                                    ketplu_set.insert(s.to_string());
+                                    ketplu_set.insert(norm_plu(s));
                                 }
                             }
                         }
@@ -513,7 +541,7 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         }
     }
     log.push(format!(
-        "   ketplu: {} PLU (depo = Y bila PRDCD ada di ketplu)",
+        "   ketplu: {} PLU (depo = Y bila PRDCD ada di ketplu; pencocokan lewat normalisasi PLU — nol depan/huruf besar-kecil diabaikan, v2.5)",
         ketplu_set.len()
     ));
 
@@ -572,7 +600,7 @@ pub fn itb_run(inp: &ItbInput) -> Result<ItbOutput, ItbError> {
         let stock06 = stocks[6];
         let gross = acost_num * stock06;
         let ptag = m.map(|x| x.ptag.clone()).unwrap_or_default();
-        let depo = if ketplu_set.contains(prdcd) { "Y" } else { "N" };
+        let depo = if ketplu_set.contains(&norm_plu(prdcd)) { "Y" } else { "N" };
         hist.push(OutRow {
             prdcd: prdcd.clone(),
             desc: m.map(|x| x.desc2.clone()).unwrap_or_default(),

@@ -262,14 +262,22 @@ Cara pakai:
                   dipakai LT dari TRNH1)
        - ketplu.csv : daftar PLU depo (upload di layar LINE00,
                   tersimpan permanen) -> depo = Y bila PLU ada
+                  (pencocokan v2.5: nol di depan / huruf besar-
+                  kecil diabaikan - PLU "0021234" di TRNH cocok
+                  dengan ketplu "0021234" maupun "1234", persis
+                  hasil program Python)
   2. Tekan PROSES ITEM TIDAK BERGERAK.
-  3. Hasilnya dua laporan, otomatis tersimpan ke
-     FOLDER DATA\ITEM TIDAK BERGERAK\ dan bisa diunduh CSV:
+  3. Hasilnya dua laporan, otomatis tersimpan (v2.5) dan bisa
+     diunduh CSV:
        - Item Tidak Bergerak.csv  (laporan utama 12 kolom:
          prdcd, desc, frac, acost, ptag, stock06, stock04,
          gross, kriteria, jtd, lt, depo - hanya PLU stuck dan
-         ptag bukan R; gross = acost x stock06)
+         ptag bukan R; gross = acost x stock06) -> tersimpan ke
+         FOLDER DATA\ITEM TIDAK BERGERAK\ DAN JUGA ke
+         FOLDER DATA\laporan\ (satu folder laporan bersama
+         KKSO & EXPDATE)
        - history_stock.csv  (SEMUA PLU, stok 31 hari lengkap)
+         -> HANYA ke FOLDER DATA\output\
 
 Catatan: tanggal proses dibaca dari kolom TGLUPD di TRNH1
 (H-1 = TGLUPD-1 -> stock06, H-3 = TGLUPD-3 -> stock04); bila
@@ -354,9 +362,10 @@ File HISTORY tetap di tempat semula (tidak ikut pindah):
   - FOLDER DATA\output\History_kdsb.xlsx
   - FOLDER DATA\output\History_minor.xlsx
 Begitu juga sumber bacaan output\YYBLN\prdDD.csv dan tabel
-data\*.csv (tidak berubah). Fitur LINE00 dan ITEM TIDAK
-BERGERAK tidak berubah (tetap menulis ke output\ / data\
-/ FOLDER DATA\ITEM TIDAK BERGERAK\).
+data\*.csv (tidak berubah). Fitur LINE00 tidak berubah.
+(Perubahan v2.5 pada ITEM TIDAK BERGERAK: laporan utamanya
+kini JUGA turun ke laporan\ dan history_stock.csv pindah ke
+output\ saja - lihat bagian fitur ITEM TIDAK BERGERAK.)
 
 FILE YANG MUNCUL DI SEBELAH BLI.EXE (normal)
 --------------------------------------------
