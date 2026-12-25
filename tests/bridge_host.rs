@@ -86,9 +86,10 @@ fn uji_jembatan_host() {
     );
     let n_prog = host_log.iter().filter(|l| langkah_prog(l)).count();
     pf.cek(
-        n_prog == 13,
-        "KksoHost: progress replay 13 langkah OK",
-        &format!("KksoHost prog {}x (harus 13)", n_prog),
+        // v1.92: 12 langkah (13 - TAHAP 9 LINE00 yang dihapus dari KKSO)
+        n_prog == 12,
+        "KksoHost: progress replay 12 langkah OK",
+        &format!("KksoHost prog {}x (harus 12)", n_prog),
     );
 
     println!("== 2. DPD DOUBLE: hasil host identik golden (rolingIdx kanonik) ==");

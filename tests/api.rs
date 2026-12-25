@@ -649,9 +649,10 @@ fn uji_api_lengkap() {
         "BOM frac.csv",
     );
     // diskripsi dari fallback Minor.csv (quirk asli: kandidat DESKRIPSI(E)
-    // tak pernah cocok dgn header diskripsi(I) — identik mesin JS)
+    // tak pernah cocok dgn header diskripsi(I) — identik mesin JS).
+    // v1.92: laporan HASIL kini di laporan\, history tetap di output\.
     let hasil =
-        std::fs::read_to_string(maindir.join("output").join("Perubahan Frac.csv")).unwrap_or_default();
+        std::fs::read_to_string(maindir.join("laporan").join("Perubahan Frac.csv")).unwrap_or_default();
     pf.cek(
         hasil.contains("0002,Chitato Unggul,B-02,NONRAK,0,2,5,Perubahan Frac"),
         "isi Perubahan Frac.csv benar",
@@ -700,12 +701,12 @@ fn uji_api_lengkap() {
     let t = r.text();
     pf.cek(t.contains("\"dateKey\":\"51113\""), "kkso dateKey 51113", "kkso dateKey");
     pf.cek(
-        t.contains("\"LINE00\"") && t.contains("\"LINEVIRTUAL\"") && t.contains("\"RESUME_VIR\""),
-        "kkso 3 laporan ada",
+        t.contains("\"LINEVIRTUAL\"") && t.contains("\"RESUME_VIR\"") && !t.contains("\"LINE00\""),
+        "kkso 2 laporan ada (LINE00 dihapus v1.92)",
         "kkso laporan",
     );
     pf.cek(
-        t.contains("SELESAI: 3 laporan dihasilkan"),
+        t.contains("SELESAI: 2 laporan dihasilkan"),
         "kkso log SELESAI",
         "kkso log",
     );

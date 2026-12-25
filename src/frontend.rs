@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.90">
+<meta name="npb-version" content="v1.92">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -1076,11 +1076,13 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    file yang pernah diupload sampai upload ulang terkecuali file-file yang
    mengambil dari sumber data, dan di fitur kkso dan expdate storage itu filenya
    sama saja seperti file stor yang ada di sumber data"):
-   - KKSO — VIRTUAL.csv & ITEM00.csv kini TERSIMPAN di penyimpanan aplikasi
-     (IndexedDB "settings", kunci "kkso_kksoVir" / "kkso_kksoItm") sampai file
+   - KKSO — VIRTUAL.csv kini TERSIMPAN di penyimpanan aplikasi
+     (IndexedDB "settings", kunci "kkso_kksoVir") sampai file
      lain di-upload: label input menunjukkan "tersimpan <tanggal> (pulih
      otomatis)" dan saat fitur dibuka file langsung terpasang kembali. Dulu
      keduanya hilang setiap aplikasi ditutup sehingga harus upload ulang.
+     (v1.92: input ITEM00.csv dihapus dari fitur KKSO — laporan LINE00
+     tidak lagi dihasilkan; hanya VIRTUAL.csv yang tersimpan.)
    - EXPDATE — input STORAGE kini mengambil file STOR dari slot SUMBER: file
      yang SAMA dengan yang dipakai KKSO (qty & lokasi storage, kolom PRDCD+QTY
      dibaca KKSO, lokasi+PRDCD+QTY+EXP_DATE dibaca EXPDATE). Diisi otomatis
@@ -2439,7 +2441,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <body>
 <div class="container">
  <div class="header"><img class="logo" alt="NPB" src="data:image/webp;base64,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"><div><b style="font-size:21px">G<span style="color:var(--cyan)">034</span></b></div></div>
- <h1>NPB NYELL <span class="pill" style="vertical-align:middle">VERSI v1.90</span></h1>
+ <h1>NPB NYELL <span class="pill" style="vertical-align:middle">VERSI v1.92</span></h1>
  <div id="npbNavBar" class="hidden"><button class="secondary" id="npbBackMenu" onclick="npbShowMenu()">&#8962; MENU UTAMA</button><span class="npbCrumb" id="npbCrumb"></span></div>
  <!-- v1.14: panel PILIH FOLDER DATA pindah ke HALAMAN LOGIN (npbGFolder) — layar utama bebas pemilih folder -->
  <input id="folderDirInput" type="file" webkitdirectory class="hidden" aria-hidden="true" tabindex="-1" title="Mode kompatibel: pilih folder data">
@@ -2647,7 +2649,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
   <div class="card">
    <h2>🔢 PERUBAHAN FRAC — Tren &amp; Deteksi Perubahan Frac</h2>
    <p class="cpHint">Membaca folder <b>output\YYBLN</b> (mis. 2611) berisi prdDD.csv hasil LINE00,
-   membandingkan frac(H-1) vs frac(H), lalu menyimpan Perubahan Frac.csv + History_Frac.xlsx.</p>
+   membandingkan frac(H-1) vs frac(H), lalu menyimpan Perubahan Frac.csv ke folder <b>laporan\</b> + History_Frac.xlsx di <b>output\</b>.</p>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpFrFolder"></span>
@@ -2683,7 +2685,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
   <div class="card">
    <h2>📝 PERUBAHAN KDSB — Tren KDSB Harian &amp; Analisa Perubahan</h2>
    <p class="cpHint">Membaca folder <b>output\YYBLN</b> (mis. 2611) berisi prdDD.csv hasil LINE00,
-   membandingkan kdsb(H-1) vs kdsb(H), lalu menyimpan Perubahan Kdsb.csv + History_kdsb.xlsx.</p>
+   membandingkan kdsb(H-1) vs kdsb(H), lalu menyimpan Perubahan Kdsb.csv ke folder <b>laporan\</b> + History_kdsb.xlsx di <b>output\</b>.</p>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpKdFolder"></span>
@@ -2711,7 +2713,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
    <h2>📊 PERUBAHAN MINOR — Tren Minor Toko Harian &amp; Analisa Perubahan</h2>
    <p class="cpHint">Membaca folder <b>output\YYBLN</b> (mis. 2611) berisi prdDD.csv hasil LINE00,
    membandingkan minor(H-1) vs minor(H) dengan keterangan klasifikasi
-   (Normal / Pindah Bulky Karton / Pindah Frac), lalu menyimpan Perubahan Minor.csv + History_minor.xlsx.</p>
+   (Normal / Pindah Bulky Karton / Pindah Frac), lalu menyimpan Perubahan Minor.csv ke folder <b>laporan\</b> + History_minor.xlsx di <b>output\</b>.</p>
    <div class="cpPanel">
     <div class="cpTitle">FOLDER SUMBER</div>
     <div class="cpRow"><label>Folder:</label><span class="cpPath" id="cpMnFolder"></span>
@@ -2809,11 +2811,11 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
  </section>
 <section id="kksoModule" class="hidden">
   <div class="card">
-   <h2>&#127981; KKSO &mdash; LINE00, LINEVIRTUAL &amp; RESUME_VIR (port kkso.prg)</h2>
+   <h2>&#127981; KKSO &mdash; LINEVIRTUAL &amp; RESUME_VIR (port kkso.prg)</h2>
    <div class="cpPanel">
     <div class="cpTitle">FILE INPUT WAJIB</div>
-    <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('kkso')" title="v1.44: ambil MSTXHG, LPP, DISP, MASTER DC, MINOR &amp; STOR dari slot file SUMBER">📥 AMBIL DARI SUMBER</button>
-      <span class="cpStat dim" id="sumberHintKkso">isi MSTXHG, LPP, DISP, MASTERDC, MINOR &amp; STOR otomatis dari slot file SUMBER (VIRTUAL &amp; ITEM00 upload manual — tersimpan sampai diganti)</span></div>
+    <div class="cpRow"><label>SUMBER:</label><button class="cpBtn" onclick="sumberInjectFeature('kkso')" title="v1.44: ambil MSTXHG, LPP, DISP, MASTER DC &amp; STOR dari slot file SUMBER">📥 AMBIL DARI SUMBER</button>
+      <span class="cpStat dim" id="sumberHintKkso">isi MSTXHG, LPP, DISP, MASTERDC &amp; STOR otomatis dari slot file SUMBER (VIRTUAL upload manual — tersimpan sampai diganti)</span></div>
     <div class="cpRow"><label>MSTXHG{bln}*.CSV:</label><span class="cpPath" id="kksoMstxName">belum dipilih</span>
       <button class="cpBtn" id="kksoMstxBtn">Upload</button><input type="file" id="kksoMstxInput" accept=".csv" multiple hidden>
       <span class="cpStat" id="kksoMstxStat"></span></div>
@@ -2826,9 +2828,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     <div class="cpRow"><label>MASTERDC (.DBF/.CSV):</label><span class="cpPath" id="kksoMdcName">belum dipilih</span>
       <button class="cpBtn" id="kksoMdcBtn">Upload</button><input type="file" id="kksoMdcInput" accept=".dbf,.csv" hidden>
       <span class="cpStat" id="kksoMdcStat"></span></div>
-    <div class="cpRow"><label>MINOR.csv:</label><span class="cpPath" id="kksoMinName">belum dipilih</span>
-      <button class="cpBtn" id="kksoMinBtn">Upload</button><input type="file" id="kksoMinInput" accept=".csv" hidden>
-      <span class="cpStat" id="kksoMinStat"></span><span class="cpStat dim">TYPE_RAK &mdash; filter KET_LT="TDKPICK" laporan LINE00</span></div>
     <div class="cpRow"><label>VIRTUAL.csv:</label><span class="cpPath" id="kksoVirName">belum dipilih</span>
       <button class="cpBtn" id="kksoVirBtn">Upload</button><input type="file" id="kksoVirInput" accept=".csv" hidden>
       <span class="cpStat" id="kksoVirStat"></span><span class="cpStat dim">daftar lokasi virtual (LINEVIRTUAL, RESUME_VIR) — tersimpan sampai di-upload ulang</span></div>
@@ -2838,9 +2837,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     <div class="cpRow"><label>STOR (.DBF/.CSV):</label><span class="cpPath" id="kksoStorName">belum dipilih</span>
       <button class="cpBtn" id="kksoStorBtn">Upload</button><input type="file" id="kksoStorInput" accept=".dbf,.csv" hidden>
       <span class="cpStat" id="kksoStorStat"></span><span class="cpStat dim">qty storage — file stor dari SUMBER dipakai juga EXPDATE (STORAGE)</span></div>
-    <div class="cpRow"><label>ITEM00.csv:</label><span class="cpPath" id="kksoItmName">belum dipilih</span>
-      <button class="cpBtn" id="kksoItmBtn">Upload</button><input type="file" id="kksoItmInput" accept=".csv" hidden>
-      <span class="cpStat" id="kksoItmStat"></span><span class="cpStat dim">keterangan PLU di laporan LINE00 (kosong = "DCI") — tersimpan sampai di-upload ulang</span></div>
    </div>
    <div class="cpPanel">
     <div class="cpTitle">SALIN MSTXHG &amp; MASTERDC DARI SERVER <span class="cpStat dim">(revisi v1.42)</span></div>
@@ -2871,7 +2867,6 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     <div class="stat"><strong id="kksoS4">0</strong><span>SO awal (LPP)</span></div>
     <div class="stat"><strong class="cyan" id="kksoS5">0</strong><span>SO2 aktif (LT 00/99/blank dihapus)</span></div>
     <div class="stat"><strong class="red" id="kksoS6">0</strong><span>Penanda TYPE &gt;5 JT</span></div>
-    <div class="stat"><strong class="green" id="kksoS7">0</strong><span>LINE00 (TDKPICK)</span></div>
     <div class="stat"><strong class="cyan" id="kksoS8">0</strong><span>LINEVIRTUAL (baris virtual)</span></div>
     <div class="stat"><strong class="green" id="kksoS9">0</strong><span>RESUME_VIR (LT virtual)</span></div>
     <div class="stat"><strong id="kksoS10">0</strong><span>Lokasi unik VIRTUAL.csv</span></div>
@@ -2880,7 +2875,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     <div id="kksoDl" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px"></div>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="secondary" onclick="kksoDownloadAll()" title="Unduh semua laporan CSV satu per satu">UNDUH SEMUA CSV</button>
-      <button class="secondary" onclick="kksoSaveFolder()" title="Tulis ulang semua laporan ke FOLDER DATA\KKSO\HASIL\*.csv">SIMPAN HASIL KE FOLDER DATA</button>
+      <button class="secondary" onclick="kksoSaveFolder()" title="Tulis ulang semua laporan ke FOLDER DATA\laporan\*.csv">SIMPAN HASIL KE FOLDER DATA</button>
     </div>
    </div>
    <div class="card"><h2>Preview Laporan</h2>
@@ -2954,7 +2949,7 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     <div id="expDl" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px"></div>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       <button class="secondary" onclick="expDownloadAll()">UNDUH SEMUA CSV</button>
-      <button class="secondary" onclick="expSaveFolder()" title="Tulis ulang semua laporan ke FOLDER DATA\EXPDATE\HASIL\*.csv">SIMPAN HASIL KE FOLDER DATA</button>
+      <button class="secondary" onclick="expSaveFolder()" title="Tulis ulang semua laporan ke FOLDER DATA\laporan\*.csv">SIMPAN HASIL KE FOLDER DATA</button>
     </div>
    </div>
    <div class="card"><h2>Banding dengan hasil FoxPro</h2>
@@ -4695,6 +4690,9 @@ var CP = (function () {
   api.updDir = function () { return J(api.baseDir, "update"); };
   api.outDir = function () { return J(api.baseDir, "output"); };
   api.dataDir = function () { return J(api.baseDir, "data"); };
+  /* v1.92: satu folder laporan bersama untuk hasil KKSO, EXPDATE &
+     PERUBAHAN minor/frac/kdsb — dibuat otomatis saat menyimpan */
+  api.lapDir = function () { return J(api.baseDir, "laporan"); };
 
   /* ---------- util Python-like ---------- */
   function PStr(v) { return (v === null || v === undefined) ? "None" : String(v); } /* str(None) Python */
@@ -5152,7 +5150,7 @@ var CP = (function () {
       var back = await fsReadText(p);
       try { var r = resolve(p); var d = await walk(r.root, r.parts.slice(0, -1), false); await d.removeEntry(r.parts[r.parts.length - 1]); } catch (e0) {}
       if (back !== txt) throw new Error("Isi file tes tidak sama setelah dibaca kembali.");
-      await api.showModal("UJI TULIS", "&#10003; BERHASIL. Folder <b>" + escH(mainHandle().name) + "</b> bisa ditulis dan dibaca. Hasil LINE00/FRAC/KDSB/MINOR akan masuk ke subfolder <b>update\\</b>, <b>output\\</b>, <b>data\\</b> di folder itu (bukan ke Unduhan).", [{ label: "OK", value: true, cls: "primary" }]);
+      await api.showModal("UJI TULIS", "&#10003; BERHASIL. Folder <b>" + escH(mainHandle().name) + "</b> bisa ditulis dan dibaca. Hasil LINE00/FRAC/KDSB/MINOR akan masuk ke subfolder <b>update\\</b>, <b>output\\</b>, <b>data\\</b>, <b>laporan\\</b> di folder itu (bukan ke Unduhan).", [{ label: "OK", value: true, cls: "primary" }]);
       return true;
     } catch (e) {
       await api.showModal("UJI TULIS", "&#10007; GAGAL menulis ke folder: " + escH((e && e.message) || e), [{ label: "OK", value: true, cls: "primary" }]);
@@ -5829,7 +5827,7 @@ CP.processLine00 = async function (env) {
     var prevDD = prevDate.getDate();
     var prevCol = cfg.dayPrefix + dd2(prevDD);
     var prevInPrevMonth = (prevDate.getMonth() !== tanggal.getMonth()) || (prevDate.getFullYear() !== tanggal.getFullYear());
-    var outDir = api.outDir(), dataDir = api.dataDir();
+    var outDir = api.outDir(), dataDir = api.dataDir(), lapDir = api.lapDir();
 
     var i, d, ddI, colName, fObj, meta, zkey;
     var filesReadCount = 0;
@@ -6257,8 +6255,10 @@ CP.processLine00 = async function (env) {
       hasilLines.push(api.csvLine(arr));
     }
     var hasilCsv = api.csvJoin(hasilLines);
-    step(9, "Menyimpan " + outDir + "\\" + cfg.hasilCsv + "...");
-    env.log("   \u2713 Tersimpan: " + outDir + "\\" + cfg.hasilCsv + " (" + api.num(finalRows.length) + " baris)");
+    /* v1.92: laporan HASIL (Perubahan *.csv) disimpan ke FOLDER DATA\\laporan\\
+       (satu folder bersama KKSO & EXPDATE); History_*.xlsx TETAP di output\\ */
+    step(9, "Menyimpan " + lapDir + "\\" + cfg.hasilCsv + "...");
+    env.log("   \u2713 Tersimpan: " + lapDir + "\\" + cfg.hasilCsv + " (" + api.num(finalRows.length) + " baris)");
 
     /* ====== tabel CSV (data\*.csv) - keterangan kondisi saat ini ====== */
     var tableCols = cfg.tableBase.concat(dayCols(cfg.dayPrefix), ["keterangan"]);
@@ -6314,7 +6314,7 @@ CP.processLine00 = async function (env) {
 
     var outputs = [
       { name: cfg.tableCsv, path: dataDir + "\\" + cfg.tableCsv, data: tableCsv },
-      { name: cfg.hasilCsv, path: outDir + "\\" + cfg.hasilCsv, data: hasilCsv },
+      { name: cfg.hasilCsv, path: lapDir + "\\" + cfg.hasilCsv, data: hasilCsv },
       { name: cfg.historyXlsx, path: outDir + "\\" + cfg.historyXlsx, data: xlsxBytes, bin: true, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }
     ];
     var saved = await api.saveOutputs(outputs, env.log);
@@ -6326,7 +6326,7 @@ CP.processLine00 = async function (env) {
       keterangan_breakdown: ketBreakdown,
       h_col: hCol, prev_col: prevCol, prev_in_prev_month: prevInPrevMonth,
       table_path: dataDir + "\\" + cfg.tableCsv,
-      hasil_path: outDir + "\\" + cfg.hasilCsv,
+      hasil_path: lapDir + "\\" + cfg.hasilCsv,
       history_path: outDir + "\\" + cfg.historyXlsx,
       total_time: total, saved: saved,
       files: {
@@ -7016,7 +7016,7 @@ CP.processLine00 = async function (env) {
   var lastFolderKey = null;
   async function renderBars() {
     var s0 = await api.folderStatus(false), h = api._h(), txt, cls;
-    if (s0.ok) { txt = "\u2713 Hasil disimpan ke folder: " + (h.name || "") + "\nSubfolder otomatis: update\\   output\\   data\\   (TIDAK ke folder Unduhan)"; cls = "ok"; }
+    if (s0.ok) { txt = "\u2713 Hasil disimpan ke folder: " + (h.name || "") + "\nSubfolder otomatis: update\\   output\\   data\\   laporan\\   (TIDAK ke folder Unduhan)"; cls = "ok"; }
     else { txt = "\u2717 " + s0.msg; cls = "err"; }
     var els = document.querySelectorAll(".cpSaveStat");
     for (var i = 0; i < els.length; i++) { els[i].textContent = txt; els[i].className = "cpStat cpSaveStat " + cls; }
@@ -7671,42 +7671,40 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
 </script>
 
 <script id="npbKksoModule">
-/* ==================== NPB NYELL v1.42 — FITUR KKSO (3 LAPORAN) ====================
+/* ==================== NPB NYELL v1.92 — FITUR KKSO (2 LAPORAN) ====================
+   Revisi v1.92 (permintaan pemilik: "hapus saja line 00 di fitur kkso"):
+   laporan LINE00 (TDKPICK) DIHAPUS beserta input MINOR.CSV & ITEM00.CSV.
    Revisi v1.39: analisa ulang logika LINE00 -> replay 1:1 dgn run FoxPro 13/11.
    Perbaikan fidelity: cek tanggal file vs DATE() (hari ini), file MSTXHG
    terakhir utk NKL, SET EXACT OFF (prefix) + case-sensitive, potong lebar
-   field DBF (PRDCD8/DESC2 32/PTAG 2/LOKASI 15/CAT_COD 8/KET_LT 10/KET 15),
-   urutan TYPE_ITEM 677/679/680/691, KET kosong -> DCI.
-   Revisi v1.38: fitur KKSO di NPB NYELL kini HANYA
-   menghasilkan 3 laporan HASIL — LINE00, LINEVIRTUAL, RESUME_VIR — persis
+   field DBF (PRDCD8/DESC2 32/PTAG 2/LOKASI 15/CAT_COD 8),
+   urutan TYPE_ITEM 677/679/680/691.
+   Revisi v1.38: fitur KKSO kini hanya menghasilkan laporan HASIL persis
    format folder D:\\KKSO\\HASIL hasil analisa kkso.prg:
-   - LINE00       : 13 kolom, filter KET_LT="TDKPICK" + LPP>0 + tag AKTIF + DRY
    - LINEVIRTUAL  : 14 kolom, baris SO2 di lokasi VIRTUAL.csv dengan LPP>0
    - RESUME_VIR   : 3 kolom, rekap tag AKTIF / TDK AKTIF per LT virtual
+   (v1.92: LINE00 13 kolom dihapus dari daftar ini.)
    Laporan lain (KKSO line pilihan, ROKOK, DIS_*, FRAC, BULKY_*, REVISI,
    XREVISI, RPBESAR, RQMAX, REVISI_JAM), arsip SL/RVS per jam lapor, input
    PSPQ/REVISI/MAX_DIS, JAM LAPOR dan input Line dihapus dari fitur ini.
-   Terverifikasi terhadap run asli: LINE00=4, LINEVIRTUAL=20, RESUME_VIR=5
-   baris — identik dengan HASIL\\LINE00.DBF / LINEVIRTUAL.DBF / RESUME_VIR.DBF.
    ======================================================================== */
 /* ======================================================================
    KKSO CORE — port logika kkso.prg (FoxPro, DC G034) ke JavaScript.
    Dipakai oleh modul KKSO di NPB NYELL (app/index.html) dan bisa diuji
    langsung di Node.js dengan data asli.
 
-   Revisi v1.38 — hanya 3 laporan HASIL (LINE00, LINEVIRTUAL, RESUME_VIR).
-   Alur kkso.prg yang direplikasi (urutan persis):
+   Revisi v1.92 — hanya 2 laporan HASIL (LINEVIRTUAL, RESUME_VIR); laporan
+   LINE00 dihapus atas permintaan pemilik. Alur kkso.prg yang direplikasi
+   (urutan persis):
    1. Validasi tanggal file MSTXHG{MM}*.CSV  (harus = tanggal proses)
    2. Import mutasi: APPEND FROM MSTXHG -> DELETE header -> filter
       RTYPE="Y" AND TOKO="G034" -> TOTAL ON PRDCD  = tabel NKL
    3. SO  dari LPP.CSV  (DIVISI,DEPT,KATEGORI,PRDCD,DESC2,PTAG,LPP,PLANO,PUTPICK,SELISIH)
       DISX/DISPLAY dari DISP.CSV (LOKASI = LINE.RAK.SHELF.CELL.SUBCELL)
       SO2 = SO + DISPLAY(LOKASI,LT,DIS) + STOR(QTY) + MASTERDC(ACOST,CAT_COD)
-      LINE00 dibuat dari SO2 SEBELUM LT 00/99/blank dihapus
       SO2: DELETE LT 00/99/blank -> NKL join -> RUPIAH = LCOST*SELISIH
    4. TYPE ">5 JT" utk |RUPIAH|>100000; lalu DELETE SO2 LPP=0 AND PLANO=0
-   5. LINE00: MINOR.CSV (TYPE_RAK->KET_LT) + ITEM00.CSV (KETERANGAN) +
-      filter TDKPICK/LPP>0/AKTIF/DRY (kkso.prg baris 663-727)
+   5. (v1.92: TAHAP LINE00/TAHAP 9 dihapus)
    6. LINEVIRTUAL & RESUME_VIR dari VIRTUAL.CSV (kkso.prg baris 730-795)
 
    Catatan porting (didokumentasikan di laporan analisa):
@@ -7865,8 +7863,9 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
    kksoRun(inp, opt) — inp berisi teks/hasil parse semua file input.
    inp.tanggal "DD/MM/YYYY",
    inp.mstx = [{name, text, lastModified}...] file MSTXHG(MM)*.CSV,
-   inp.lpp / inp.disp / inp.minor / inp.item00 / inp.virtual = teks CSV,
+   inp.lpp / inp.disp / inp.virtual = teks CSV,
    inp.masterdc / inp.stor = {kind:"dbf", buf} atau {kind:"csv", text}
+   (v1.92: laporan LINE00 dihapus — inp.minor / inp.item00 tidak dibaca lagi)
    ====================================================================== */
   function kksoRun(inp, opt) {
     opt = opt || {};
@@ -8043,7 +8042,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       notes.push("STOR: " + stRows.length + " baris diunggah (sumber lama D:\\KKSO\\STOR.DBF tidak di-rebuild oleh kkso.prg baru).");
     } else { stats.storRows = 0; notes.push("STOR.DBF tidak diunggah — kolom STOR = 0 (di FoxPro dari STOR.DBF lama)."); }
 
-    step("TAHAP 3e: Gabung SO2 (5 sumber) + salinan LINE00 awal");
+    step("TAHAP 3e: Gabung SO2 (5 sumber)");
     var dispMap = indexBy(display, function (x) { return x.PRDCD; });
     var so2 = so.map(function (r4) {
       var dd = dispMap[r4.PRDCD] || null;
@@ -8061,8 +8060,6 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       };
       return o;
     });
-    /* LINE00 dibuat dari SO2 SEBELUM LT 00/99/blank dihapus (kkso.prg baris 155-160) */
-    var line00All = so2.map(function (r) { return Object.assign({}, r); });
     stats.so2Rows = so2.length;
 
     step("TAHAP 3f: SO2 — hapus LT 00/99/blank, join NKL, RUPIAH");
@@ -8091,61 +8088,9 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     so2 = so2.filter(function (r) { return !(r.LPP === 0 && r.PLANO === 0); });
     stats.so2DelLppPlano = so2Before - so2.length;
 
-    /* ---- TAHAP 9: LINE00 (KET_LT/KETTAG/KET_ORDER/TYPE_ITEM/KETERANGAN) ---- */
-    step("TAHAP 9: LINE00 (TDKPICK) — MINOR.CSV & ITEM00.CSV");
-    var minorMap = {}, itemMap = {};
-    if (inp.minor) {
-      var mn = csvDict(inp.minor);
-      var Hn = mn.header;
-      var cNp = findCol(Hn, ["PLU", "PRDCD"]), cNt = findCol(Hn, ["TYPE_RAK"]);
-      warnCols("MINOR.CSV", Hn, [["PLU", cNp], ["TYPE_RAK", cNt]]);
-      /* UP_RAK: PRDCD C(8), TYPE_RAK C(50) (kkso.prg baris 696) */
-      var mnRows = mn.rows.map(function (r) { return { PRDCD: sTrim(cNp >= 0 ? r[Hn[cNp]] : "").slice(0, 8), TYPE_RAK: sTrim(cNt >= 0 ? r[Hn[cNt]] : "").slice(0, 50) }; });
-      minorMap = indexBy(mnRows, function (x) { return x.PRDCD; });
-      stats.minorRows = mnRows.length;
-    }
-    if (inp.item00) {
-      var it0 = csvDict(inp.item00);
-      var Hi = it0.header;
-      var cIp = findCol(Hi, ["PLU", "PRDCD"]), cIk = findCol(Hi, ["KET", "KETERANGAN"]);
-      warnCols("ITEM00.CSV", Hi, [["PLU", cIp], ["KET/KETERANGAN", cIk]]);
-      /* ITEM00: PRDCD C(8), KET C(15) (kkso.prg baris 712) */
-      var itRows = it0.rows.map(function (r) { return { PRDCD: sTrim(cIp >= 0 ? r[Hi[cIp]] : "").slice(0, 8), KET: sTrim(cIk >= 0 ? r[Hi[cIk]] : "").slice(0, 15) }; });
-      itemMap = indexBy(itRows, function (x) { return x.PRDCD; });
-      stats.item00Rows = itRows.length;
-    }
-    var l00Rows = [];
-    for (i = 0; i < line00All.length; i++) {
-      var L = line00All[i];
-      var mn2 = minorMap[L.PRDCD];
-      /* baris 663-676: flag NAKTIF/AKTIF, lalu baris 708 KET_LT ditimpa TYPE_RAK
-         (UP_RAK KET_LT C(10) -> nilai TYPE_RAK dipotong 10 karakter) */
-      var ketLt = mn2 ? mn2.TYPE_RAK.slice(0, 10) : (["00", "99", "", "90", "91", "92", "93", "94", "95", "96", "97", "98"].indexOf(L.LT) >= 0 ? "NAKTIF" : "AKTIF");
-      /* baris 681-690: PTAG dibandingkan case-sensitive, SET EXACT OFF (prefix) */
-      var pt = String(L.PTAG || "");
-      var kettag = (pt.indexOf("R") === 0 || pt.indexOf("N") === 0 || pt.indexOf("F") === 0) ? "NON AKTIF" : "AKTIF";
-      var ketorder = (pt.indexOf("E") === 0 || pt.indexOf("D") === 0 || pt.indexOf("S") === 0 || pt.indexOf("L") === 0 || pt === "") ? "AKTIF" : "NON EDSL";
-      /* baris 677/679/680/691 — URUTAN PERSIS: DRY(non-4) -> KONTAINER(20038946)
-         -> NON DRY(cat4, menimpa KONTAINER) -> NON DRY(20096065) */
-      var cat0 = String(L.CAT_COD || "").charAt(0);
-      var typeItem = (cat0 !== "4") ? "DRY" : "";
-      if (L.PRDCD === "20038946") typeItem = "KONTAINER";
-      if (cat0 === "4") typeItem = "NON DRY";
-      if (L.PRDCD === "20096065") typeItem = "NON DRY";
-      /* baris 724-725: KETERANGAN=A->KET, kosong (termasuk PLU yg tidak di
-         ITEM00) -> "DCI" */
-      var ket = itemMap[L.PRDCD] ? itemMap[L.PRDCD].KET : "";
-      if (!ket) ket = "DCI";
-      var rupiahLpp = r0(L.ACOST * L.LPP);
-      /* baris 727: filter dgn SET EXACT OFF FoxPro -> perbandingan prefix */
-      if (ketLt.indexOf("TDKPICK") === 0 && L.LPP > 0 && kettag.indexOf("AKTIF") === 0 && typeItem.indexOf("DRY") === 0) {
-        l00Rows.push([L.PRDCD, L.DESC2, L.LT, L.LOKASI, L.PTAG, L.LPP, L.PLANO, L.PUTPICK, rupiahLpp, ketLt, typeItem, ketorder, ket]);
-      }
-    }
-    put("LINE00", ["PRDCD", "DESC2", "LT", "LOKASI", "PTAG", "LPP", "PLANO", "PUTPICK", "RUPIAH", "KET_LT", "TYPE_ITEM", "KET_ORDER", "KETERANGAN"], l00Rows);
-    if (!inp.minor) notes.push("MINOR.CSV tidak diunggah — KET_LT hanya AKTIF/NAKTIF, laporan LINE00 (TDKPICK) kemungkinan kosong.");
-
     /* ---- TAHAP 10: VIRTUAL -> LINEVIRTUAL + RESUME_VIR ---- */
+    /* v1.92: TAHAP 9 (laporan LINE00 / TDKPICK + pembacaan MINOR.CSV &
+       ITEM00.CSV) dihapus dari fitur KKSO atas permintaan pemilik. */
     step("TAHAP 10: LINEVIRTUAL & RESUME_VIR (VIRTUAL.CSV)");
     if (inp.virtual) {
       var vt = csvDict(inp.virtual);
@@ -8176,7 +8121,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       put("RESUME_VIR", ["LT", "TAG_AKTF", "TDK_AKTF"], virRows);
     } else notes.push("VIRTUAL.CSV tidak diunggah — LINEVIRTUAL & RESUME_VIR dilewati.");
 
-    step("SELESAI: " + Object.keys(rpt).length + " laporan dihasilkan (LINE00, LINEVIRTUAL, RESUME_VIR)");
+    step("SELESAI: " + Object.keys(rpt).length + " laporan dihasilkan (LINEVIRTUAL, RESUME_VIR)");
 
     return {
       reports: rpt,
@@ -8244,9 +8189,8 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   var lastOut = null;   /* hasil pipeline terakhir */
   var running = false;
 
-  var HASIL_ORDER = ["LINE00", "LINEVIRTUAL", "RESUME_VIR"];
+  var HASIL_ORDER = ["LINEVIRTUAL", "RESUME_VIR"];
   var HASIL_DESC = {
-    LINE00: "LINE00 TDKPICK (DRY, tag aktif, LPP>0) — 13 kolom HASIL\\LINE00.DBF",
     LINEVIRTUAL: "Baris lokasi VIRTUAL (LPP>0) — 14 kolom HASIL\\LINEVIRTUAL.DBF",
     RESUME_VIR: "Rekap tag aktif per LT virtual — 3 kolom HASIL\\RESUME_VIR.DBF"
   };
@@ -8320,19 +8264,22 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
         : fl[0].name;
       name.textContent = nm;
       if (statEl) statEl.textContent = (fl[0].size / 1024).toFixed(0) + " KB";
-      if (KKP[prefix] && !inp.__npbSumberSkip) { /* v1.79: VIRTUAL/ITEM00 tersimpan; file dari slot SUMBER tidak disimpan ulang */
+      if (KKP[prefix] && !inp.__npbSumberSkip) { /* v1.79: VIRTUAL tersimpan; file dari slot SUMBER tidak disimpan ulang */
         kkpSave(prefix, fl).then(function () { if (statEl) statEl.textContent += " · tersimpan"; }).catch(function () {});
       }
     });
   }
-  ["kksoMstx", "kksoLpp", "kksoDisp", "kksoMdc", "kksoStor", "kksoMin", "kksoItm", "kksoVir"].forEach(function (p, i) { bindUp(p, i === 0); });
+  ["kksoMstx", "kksoLpp", "kksoDisp", "kksoMdc", "kksoStor", "kksoVir"].forEach(function (p, i) { bindUp(p, i === 0); });
+  /* v1.92: input MINOR.csv & ITEM00.csv dihapus dari fitur KKSO (laporan
+     LINE00 tidak lagi dihasilkan) */
 
-  /* ---------- v1.79: VIRTUAL & ITEM00 tersimpan sampai di-upload ulang ----------
-     Input lain (MSTXHG, LPP, DISP, MASTERDC, MINOR, STOR) sudah permanen lewat
+  /* ---------- v1.79: VIRTUAL tersimpan sampai di-upload ulang ----------
+     Input lain (MSTXHG, LPP, DISP, MASTERDC, STOR) sudah permanen lewat
      slot SUMBER (upload langsung masuk slot + diisi ulang otomatis saat fitur
-     dibuka). VIRTUAL & ITEM00 kini juga tersimpan di penyimpanan aplikasi
-     (IndexedDB "settings", kunci "kkso_<prefix>") sampai file lain di-upload. */
-  var KKP = { kksoVir: 1, kksoItm: 1 };
+     dibuka). VIRTUAL kini juga tersimpan di penyimpanan aplikasi
+     (IndexedDB "settings", kunci "kkso_<prefix>") sampai file lain di-upload.
+     (v1.92: ITEM00 tidak lagi dipakai — laporan LINE00 dihapus.) */
+  var KKP = { kksoVir: 1 };
   var KKP_LIMIT = 64 * 1024 * 1024; /* sama dengan batas salinan slot SUMBER */
   function kkpSave(p, fl) {
     return new Promise(function (res) {
@@ -8365,13 +8312,13 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       if (stEl) stEl.textContent = "tersimpan " + new Date(rec.ts || Date.now()).toLocaleDateString("id-ID") + " (pulih otomatis)";
     }).catch(function () {});
   }
-  ["kksoVir", "kksoItm"].forEach(function (p) { kkpRestore(p, false); });
+  ["kksoVir"].forEach(function (p) { kkpRestore(p, false); });
 
   /* ---------- (v1.40, dipersempit v1.41) SALIN MSTXHG + MASTERDC DARI SERVER ----------
      v1.41 (permintaan user): hanya 2 file yang disalin dari folder server —
      MSTXHG{bln Tanggal Proses}*.CSV yang bertanggal HARI INI (ala kkso.prg baris 64
-     IF XTG#DATE() -> QUIT) dan MASTERDC saja. File lain (LPP, DISP, MINOR, VIRTUAL,
-     STOR, ITEM00) tetap di-upload manual lewat tombol Upload. */
+     IF XTG#DATE() -> QUIT) dan MASTERDC saja. File lain (LPP, DISP, VIRTUAL,
+     STOR) tetap di-upload manual lewat tombol Upload. */
   var SALIN_META = [
     { key: "kksoMstx", multi: true,  re: /^mstxhg\d{2}[^\\/]*\.csv$/i, label: "MSTXHG{bln}*.CSV (tanggal hari ini)", req: true },
     { key: "kksoMdc",  multi: false, re: /^masterdc\.(dbf|csv)$/i, label: "MASTERDC (.DBF/.CSV)", req: true, pref: "dbf" }
@@ -8602,7 +8549,9 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     return p.join("\\");
   }
   function kksoDir() {
-    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "KKSO"); } catch (e) {}
+    /* v1.92: laporan KKSO disimpan ke FOLDER DATA\\laporan (satu folder bersama
+       EXPDATE & PERUBAHAN minor/frac/kdsb — dibuat otomatis saat menyimpan) */
+    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "laporan"); } catch (e) {}
     return null;
   }
 
@@ -8616,11 +8565,11 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     HASIL_ORDER.forEach(function (nm) {
       var rep = out.reports[nm];
       if (!rep) return;
-      files.push({ name: nm + ".csv", path: J(kd, "HASIL", nm + ".csv"), data: CORE.csvJoin(rep.header, rep.rows) });
+      files.push({ name: nm + ".csv", path: J(kd, nm + ".csv"), data: CORE.csvJoin(rep.header, rep.rows) });
     });
     if (!files.length) { log("Tidak ada laporan HASIL untuk disimpan."); return false; }
     var r = await CP.saveOutputs(files, log);
-    log("✓ " + r.written.length + " laporan tersimpan ke " + J(kd, "HASIL"));
+    log("✓ " + r.written.length + " laporan tersimpan ke " + kd);
     return true;
   }
 
@@ -8675,11 +8624,10 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     setTxt("kksoS4", s.soRows || 0);
     setTxt("kksoS5", s.so2RowsAktif || 0);
     setTxt("kksoS6", s.typeRow || 0);
-    setTxt("kksoS7", out.reports.LINE00 ? out.reports.LINE00.count : 0);
     setTxt("kksoS8", out.reports.LINEVIRTUAL ? out.reports.LINEVIRTUAL.count : 0);
     setTxt("kksoS9", out.reports.RESUME_VIR ? out.reports.RESUME_VIR.count : 0);
     setTxt("kksoS10", s.virtualLok || 0);
-    setTxt("kksoPillInfo", "Tanggal " + s.tanggal + " · 3 laporan HASIL (format folder D:\\KKSO\\HASIL): LINE00, LINEVIRTUAL, RESUME_VIR");
+    setTxt("kksoPillInfo", "Tanggal " + s.tanggal + " · 2 laporan HASIL (LINEVIRTUAL, RESUME_VIR) — tersimpan otomatis ke FOLDER DATA\\laporan\\");
     /* tombol unduh */
     var dl = $("kksoDl"); dl.innerHTML = "";
     repNames().forEach(function (nm) {
@@ -8711,7 +8659,6 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     if (!UP.kksoLpp) need.push("LPP.csv");
     if (!UP.kksoDisp) need.push("DISP.csv");
     if (!UP.kksoMdc) need.push("MASTERDC (.DBF atau .CSV)");
-    if (!UP.kksoMin) need.push("MINOR.csv (TYPE_RAK utk filter TDKPICK laporan LINE00)");
     if (!UP.kksoVir) need.push("VIRTUAL.csv (daftar lokasi virtual)");
     if (need.length) { modal("File belum lengkap", "File wajib belum dipilih:<br><br>" + need.map(function (x) { return "&bull; " + esc(x); }).join("<br>")); return; }
 
@@ -8724,7 +8671,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     $("kksoLog").innerHTML = "";
     $("kksoBar").style.width = "0%";
     $("kksoSummary").style.display = "none";
-    log("KKSO mulai — tanggal " + tgl + " (3 laporan: LINE00, LINEVIRTUAL, RESUME_VIR).");
+    log("KKSO mulai — tanggal " + tgl + " (2 laporan: LINEVIRTUAL, RESUME_VIR).");
     var t0 = Date.now();
     try {
       prog(0, 9, "Membaca file input…");
@@ -8738,8 +8685,6 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
         disp: await readAsText(UP.kksoDisp),
         masterdc: await readAny(UP.kksoMdc),
         stor: UP.kksoStor ? await readAny(UP.kksoStor) : null,
-        minor: UP.kksoMin ? await readAsText(UP.kksoMin) : null,
-        item00: UP.kksoItm ? await readAsText(UP.kksoItm) : null,
         virtual: UP.kksoVir ? await readAsText(UP.kksoVir) : null
       };
 
@@ -8748,7 +8693,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
          JS di bawah (browser biasa / exe lama / host tak merespons). */
       var out = null;
       try { out = (CP && CP.processKksoHost) ? await CP.processKksoHost(inp, { log: log, prog: prog }) : null; } catch (eH) { throw eH; }
-      if (!out) out = CORE.kksoRun(inp, { log: function (m) { log(m); }, prog: prog, steps: 9 });
+      if (!out) out = CORE.kksoRun(inp, { log: function (m) { log(m); }, prog: prog, steps: 8 });
       lastOut = out;
       renderResults(out);
       $("kksoResults").classList.remove("hidden");
@@ -8757,7 +8702,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
       sumLines.push("<b>KKSO selesai dalam " + secs + " detik.</b> SO awal " + out.stats.soRows + " PLU → SO2 aktif " + out.stats.so2RowsAktif + " → setelah DELETE LPP=0 &amp; PLANO=0: " + (out.stats.so2RowsAktif - (out.stats.so2DelLppPlano || 0)) + " baris.");
       sumLines.push("Mutasi G034: " + out.stats.mutRows + " baris dari " + out.stats.mstxFiles + " file MSTXHG → NKL " + out.stats.nklPlu + " PLU. Penanda &gt;5 JT: " + out.stats.typeRow + ". Lokasi virtual: " + (out.stats.virtualLok || 0) + ".");
       var repList = repNames().map(function (n) { return n + " (" + out.reports[n].count + ")"; });
-      sumLines.push("Laporan HASIL (format folder D:\\KKSO\\HASIL): " + esc(repList.join(", ")) + ".");
+      sumLines.push("Laporan HASIL (tersimpan otomatis ke FOLDER DATA\\laporan\\): " + esc(repList.join(", ")) + ".");
       if (out.notes.length) sumLines.push("Catatan: " + out.notes.map(function (n) { return esc(n); }).join(" "));
       showSummary(sumLines);
       try { await writeHasilFolder(out); } catch (eF) { log("Catatan: laporan tidak ditulis ke folder — " + (eF.message || eF) + ". Gunakan tombol SIMPAN HASIL KE FOLDER DATA / unduh CSV."); }
@@ -9261,15 +9206,17 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
     (function next() { if (i < ns.length) { window.expDownloadCsv(ns[i++]); setTimeout(next, 350); } })();
   };
   function expDir() {
-    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "EXPDATE"); } catch (e) {}
+    /* v1.92: laporan EXPDATE disimpan ke FOLDER DATA\\laporan (satu folder
+       bersama KKSO & PERUBAHAN minor/frac/kdsb — dibuat otomatis saat menyimpan) */
+    try { if (CP && CP.baseDir && CP.baseDir.indexOf("[") === 0 && CP.baseDir.indexOf("BELUM DIPILIH") < 0) return J(CP.baseDir, "laporan"); } catch (e) {}
     return null;
   }
   async function writeHasil(out) {
     var ed = expDir();
     if (!CP || !CP.saveOutputs || !ed) { log("Folder data tidak aktif — laporan hanya bisa diunduh (CSV)."); return false; }
-    var files = names().map(function (nm) { return { name: nm + ".csv", path: J(ed, "HASIL", nm + ".csv"), data: csvOf(nm) }; });
+    var files = names().map(function (nm) { return { name: nm + ".csv", path: J(ed, nm + ".csv"), data: csvOf(nm) }; });
     var r = await CP.saveOutputs(files, log);
-    log("✓ " + r.written.length + " laporan tersimpan ke " + J(ed, "HASIL"));
+    log("✓ " + r.written.length + " laporan tersimpan ke " + ed);
     return true;
   }
   window.expSaveFolder = async function () {
@@ -9289,7 +9236,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
   function renderResults(out) {
     var s = out.stats;
     [s.so, s.expe, s.stora, s.disp, s.stLpp, s.stMdc, s.st, s.tdkFifo].forEach(function (v, i) { setTxt("expS" + (i + 1), v); });
-    setTxt("expPillInfo", "Tanggal acuan " + s.tanggal + " · 8 laporan HASIL (format folder D:\\EXPDATE\\HASIL)");
+    setTxt("expPillInfo", "Tanggal acuan " + s.tanggal + " · 8 laporan HASIL — tersimpan otomatis ke FOLDER DATA\\laporan\\");
     var dl = $("expDl"), sel = $("expPrevSel"); dl.innerHTML = ""; sel.innerHTML = "";
     names().forEach(function (nm) {
       var rep = out.reports[nm], b = document.createElement("button"), o = document.createElement("option");
@@ -9699,7 +9646,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
    - SETIAP slot PERMANEN: file tetap terpasang (tersimpan di penyimpanan aplikasi) sampai Anda
      meng-upload penggantinya ke slot yang sama. Tutup/buka aplikasi tidak menghapus slot.
    - Semua fitur mengambil data dari slot ini (tombol AMBIL DARI SUMBER / otomatis saat fitur dibuka):
-       MINOR     -> LINE00 (Minor.csv), FRAC (fallback deskripsi), KKSO (MINOR.csv)
+       MINOR     -> LINE00 (Minor.csv), FRAC (fallback deskripsi)
        LPP       -> LINE00 (Lpp.csv), KKSO (LPP.csv)
        HRGBELI   -> LINE00 (hrgbeli.csv)
        MSTXHG    -> KKSO (MSTXHG{bln}*.CSV, boleh beberapa file)
@@ -9726,7 +9673,7 @@ try { CP.uiInit(); } catch (e) { try { console.warn('Init FINAL 10 dilewati:', e
 
   /* ---------- definisi slot file (REVISI v1.44: SLOT HANYA FILE; v1.90: 9 slot — TRNH1 + TRNH2) ---------- */
   var SLOTS = [
-    { key: "minor",   no: 1, label: "MINOR",     folder: "MINOR",    hint: "Minor.csv",                         accept: ".csv",      use: ["LINE00", "FRAC", "KKSO"], targets: [{ tab: "cline00", input: "cp00MinorInput" }, { tab: "pfrac", input: "cpFrMinorInput" }, { tab: "kkso", input: "kksoMinInput" }] },
+    { key: "minor",   no: 1, label: "MINOR",     folder: "MINOR",    hint: "Minor.csv",                         accept: ".csv",      use: ["LINE00", "FRAC"],          targets: [{ tab: "cline00", input: "cp00MinorInput" }, { tab: "pfrac", input: "cpFrMinorInput" }] },
     { key: "lpp",     no: 2, label: "LPP",       folder: "LPP",      hint: "Lpp.csv",                           accept: ".csv",      use: ["LINE00", "KKSO", "EXPDATE"], targets: [{ tab: "cline00", input: "cp00LppInput" }, { tab: "kkso", input: "kksoLppInput" }, { tab: "expdate", input: "expLppInput" }] },
     { key: "hrgbeli", no: 3, label: "HRGBELI",   folder: "HRGBELI",  hint: "hrgbeli.csv",                       accept: ".csv",      use: ["LINE00"],                 targets: [{ tab: "cline00", input: "cp00HrgbeliInput" }] },
     { key: "mstxhg",  no: 4, label: "MSTXHG",    folder: "MSTXHG",   hint: "MSTXHG{bln}*.CSV (boleh > 1 file)", accept: ".csv", multi: true, use: ["KKSO"],     targets: [{ tab: "kkso", input: "kksoMstxInput" }] },

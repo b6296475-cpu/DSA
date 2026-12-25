@@ -170,8 +170,6 @@ const K_MDC_CSV: &str = "PRDCD,CAT_COD,ACOST,LCOST,FRAC,LT\n\
 00000007,10405,90,80,1,A\n\
 00000008,41001,50,40,1,B\n\
 00000009,60102,700,700,2,A\n";
-const K_MINOR: &str = "PLU,TYPE_RAK\n00000001,TDKPICK\n00000002,NONRAK\n20038946,RAKKAYU\n00000009,TDKPICK \n";
-const K_ITEM00: &str = "PLU,KET\n00000001,PROMO\n20096065,\n";
 const K_VIRTUAL: &str = "LOKASI\n11.2.1.1.01\nTABLOK\n11.3.1.1.01\n";
 const K_STOR: &str = "PRDCD,QTY\n00000001,10\n00000002,5\n";
 
@@ -180,6 +178,8 @@ fn k_mstx(name: &str, text: &str) -> Value {
 }
 
 fn k_base(tanggal: &str) -> Value {
+    // v1.92: minor/item00 tidak lagi bagian masukan KKSO (laporan LINE00
+    // dihapus dari fitur — MINOR.CSV & ITEM00.CSV tidak dibaca mesin).
     json!({
         "tanggal": tanggal,
         "mstx": [k_mstx("MSTXHG11A.CSV", K_MSTX_A), k_mstx("MSTXHG11B.CSV", K_MSTX_B)],
@@ -187,8 +187,6 @@ fn k_base(tanggal: &str) -> Value {
         "disp": K_DISP,
         "masterdc": { "kind": "csv", "text": K_MDC_CSV },
         "stor": { "kind": "csv", "text": K_STOR },
-        "minor": K_MINOR,
-        "item00": K_ITEM00,
         "virtual": K_VIRTUAL
     })
 }
@@ -236,10 +234,8 @@ fn kkso_scenarios() -> Vec<(&'static str, Value)> {
     let mut inp = k_base(K_TGL);
     inp["masterdc"] = json!({ "kind": "dbf", "b64": b64enc(&dbf) });
     v.push(("masterdc-dbf", inp));
-    // 3. tanpa minor/item00/virtual/stor (opsional)
+    // 3. tanpa virtual/stor (opsional)
     let mut inp = k_base(K_TGL);
-    inp["minor"] = Value::Null;
-    inp["item00"] = Value::Null;
     inp["virtual"] = Value::Null;
     inp["stor"] = Value::Null;
     v.push(("tanpa-opsional", inp));

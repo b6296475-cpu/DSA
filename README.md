@@ -99,6 +99,18 @@ Di aplikasi, klik tombol **NPB NYELL** (pojok kanan atas) → bagian **Pembaruan
 
 Saluran unduh: `raw.githubusercontent.com` (utama) → `cdn.jsdelivr.net` (cadangan) — keduanya menyajikan file repo dengan CORS `*` sehingga aplikasi lokal boleh mengambil tanpa login. Lampiran aset rilis GitHub **tidak** dipakai karena tidak menyajikan CORS untuk aplikasi lokal.
 
+### v1.92 — KKSO tanpa LINE00 + SATU folder laporan untuk semua hasil fitur + pembersihan repo
+
+Tiga permintaan pemilik diterapkan sekaligus (semua diuji dulu — 98 uji unit + seluruh uji integrasi lulus tanpa galat sebelum di-push):
+
+- **"Hapus saja line 00 di fitur kkso"** — laporan **LINE00 (TDKPICK) DIHAPUS dari fitur KKSO**, kini KKSO hanya menghasilkan **2 laporan: `LINEVIRTUAL` & `RESUME_VIR`** (mesin Rust `src/kkso.rs` DAN mesin JS fallback diubah sekaligus agar identik). Input **MINOR.csv & ITEM00.csv dihapus dari layar KKSO** (keduanya hanya dipakai untuk laporan LINE00 itu); slot SUMBER MINOR tetap melayani fitur LINE00 & FRAC. Statistik "LINE00 (TDKPICK)" di ringkasan dihapus; golden-vector `golden-kkso.json` ditulis ulang (log kini 12 langkah — TAHAP 9 tidak ada lagi).
+- **"Hasil fitur kkso, expdate, perubahan minor/frac/kdsb ditaruh di satu folder bernama laporan"** — semua laporan HASIL kini ditulis ke **`FOLDER DATA\laporan\`** yang **dibuat otomatis oleh aplikasi** saat pertama kali menyimpan:
+  - KKSO → `laporan\LINEVIRTUAL.csv`, `laporan\RESUME_VIR.csv`
+  - EXPDATE → `laporan\EXPSTORAGE.csv` … `laporan\FOKUS_TDKFIFO.csv` (8 laporan)
+  - PERUBAHAN FRAC/KDSB/MINOR → `laporan\Perubahan Frac.csv`, `laporan\Perubahan Kdsb.csv`, `laporan\Perubahan Minor.csv` (tabel `data\*.csv` tidak berubah)
+- **"File history tetapkan saja di output"** — `History_Frac.xlsx` / `History_kdsb.xlsx` / `History_minor.xlsx` **TETAP di `FOLDER DATA\output\`** (tidak ikut pindah), begitu juga sumber bacaan `output\YYBLN\prdDD.csv`.
+- **Pembersihan repo** — file yang tidak dipakai program dihapus: `JIKA-TIDAK-TERBUKA.txt`, `PERUBAHAN-push-github.txt`, dan `WebView2Loader.dll` di akar repo (exe v1.88+ mandiri — loader tertanam; tidak ada kode/CI yang membacanya). Semua file yang dipakai program, CI, dan sistem pembaruan (Bli.exe, dist/, src/, tests/, Cargo.*, build.rs, README, CARA-PAKAI, .github/, .cargo/) TIDAK disentuh.
+
 ### v1.90 — FITUR BARU: ITEM TIDAK BERGERAK (deteksi stok stagnan) — mesin murni Rust
 
 Permintaan pemilik: *"ikuti seperti modules dan script pada zip terlampir akan tetapi memakai bahasa program rust … di zip kan ada item tidak bergerak, tambahkan fitur ke aplikasi"* — modul Python `item_tidak_bergerak.py` + 4 skrip ujinya (zip referensi) diport ke aplikasi **murni dalam bahasa Rust**:
@@ -306,8 +318,8 @@ Bli/
 │   │                      cadangan, rollback, transaksi aman, pemangkasan)
 │   ├── convert.rs         mesin CONVERT LINE00 native (v1.77) — parser CSV,
 │   │                      pipeline 14 langkah, port 1:1 dari mesin JS
-│   ├── kkso.rs            mesin KKSO native (v1.78) — 3 laporan LINE00/
-│   │                      LINEVIRTUAL/RESUME_VIR, port kkso.prg FoxPro
+│   ├── kkso.rs            mesin KKSO native (v1.78; v1.92: 2 laporan
+│   │                      LINEVIRTUAL/RESUME_VIR — LINE00 dihapus), port kkso.prg FoxPro
 │   ├── dpddup.rs          mesin MONITORING ID DPD DOUBLE native (v1.78) —
 │   │                      status, ID_DPD SEHARUSNYA, saran roling
 │   ├── expdate.rs         mesin EXPDATE native (v1.78) — 8 laporan umur

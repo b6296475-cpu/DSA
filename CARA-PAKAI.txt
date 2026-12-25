@@ -234,6 +234,35 @@ SUMBER DATA sekarang 9 slot: slot TRNH lama menjadi TRNH1
 (file yang sudah tersimpan di slot itu tetap terpasang) dan
 ada slot baru TRNH2.
 
+FOLDER LAPORAN (BARU v1.92)
+--------------------------
+Semua laporan HASIL fitur KKSO, EXPDATE dan PERUBAHAN
+(FRAC / KDSB / MINOR) kini disimpan ke SATU folder:
+
+    FOLDER DATA\laporan\
+
+Folder laporan\ dibuat OTOMATIS oleh aplikasi saat pertama
+kalinya menyimpan. Isinya:
+
+  - KKSO     : LINEVIRTUAL.csv, RESUME_VIR.csv
+               (laporan LINE00 DIHAPUS dari fitur KKSO sejak
+               v1.92; input MINOR.csv & ITEM00.csv juga tidak
+               lagi diminta di layar KKSO)
+  - EXPDATE  : EXPSTORAGE.csv, EXPDISPLAY.csv, REXPDATE.csv,
+               RDISEXPDATE.csv, RM.csv, EXPRM.csv, FIFO.csv,
+               FOKUS_TDKFIFO.csv
+  - PERUBAHAN: Perubahan Frac.csv, Perubahan Kdsb.csv,
+               Perubahan Minor.csv
+
+File HISTORY tetap di tempat semula (tidak ikut pindah):
+  - FOLDER DATA\output\History_Frac.xlsx
+  - FOLDER DATA\output\History_kdsb.xlsx
+  - FOLDER DATA\output\History_minor.xlsx
+Begitu juga sumber bacaan output\YYBLN\prdDD.csv dan tabel
+data\*.csv (tidak berubah). Fitur LINE00 dan ITEM TIDAK
+BERGERAK tidak berubah (tetap menulis ke output\ / data\
+/ FOLDER DATA\ITEM TIDAK BERGERAK\).
+
 FILE YANG MUNCUL DI SEBELAH BLI.EXE (normal)
 --------------------------------------------
 - index.html            versi web yang terpasang (muncul setelah pembaruan)

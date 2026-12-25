@@ -193,7 +193,8 @@ fn uji_perubahan_sumber_custom() {
         "tidak ada peringatan H-1 hilang",
         &format!("masih ada peringatan H-1: {}", t),
     );
-    let hasil = std::fs::read_to_string(maindir.join("output").join("Perubahan Frac.csv")).unwrap_or_default();
+    // v1.92: laporan HASIL disimpan ke laporan\ (history tetap di output\)
+    let hasil = std::fs::read_to_string(maindir.join("laporan").join("Perubahan Frac.csv")).unwrap_or_default();
     pf.cek(
         hasil.contains("1,4,Perubahan Frac"),
         "hasil frac: h-1=1 h=4 dari folder CUSTOM",
@@ -219,7 +220,7 @@ fn uji_perubahan_sumber_custom() {
         "kdsb custom final 1 (0001 SB-01->SB-09)",
         &format!("statistik kdsb custom: {}", t),
     );
-    let hasil = std::fs::read_to_string(maindir.join("output").join("Perubahan Kdsb.csv")).unwrap_or_default();
+    let hasil = std::fs::read_to_string(maindir.join("laporan").join("Perubahan Kdsb.csv")).unwrap_or_default();
     pf.cek(
         hasil.contains("SB-01") && hasil.contains("SB-09"),
         "hasil kdsb: h-1=SB-01 h=SB-09 dari folder CUSTOM",
@@ -244,7 +245,7 @@ fn uji_perubahan_sumber_custom() {
         "minor custom final 1 (0001 3->8)",
         &format!("minor custom = {}", r.text()),
     );
-    let hasil = std::fs::read_to_string(maindir.join("output").join("Perubahan Minor.csv")).unwrap_or_default();
+    let hasil = std::fs::read_to_string(maindir.join("laporan").join("Perubahan Minor.csv")).unwrap_or_default();
     pf.cek(
         hasil.contains("3,8,Perubahan Minor"),
         "hasil minor: h-1=3 h=8 dari folder CUSTOM",
@@ -264,7 +265,7 @@ fn uji_perubahan_sumber_custom() {
         "frac auto final 1 (0002 2->5 dari utama)",
         &format!("frac auto = {}", t),
     );
-    let hasil = std::fs::read_to_string(maindir.join("output").join("Perubahan Frac.csv")).unwrap_or_default();
+    let hasil = std::fs::read_to_string(maindir.join("laporan").join("Perubahan Frac.csv")).unwrap_or_default();
     pf.cek(
         hasil.contains("2,5,Perubahan Frac"),
         "hasil frac auto: pola folder utama (2,5)",

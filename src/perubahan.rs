@@ -819,9 +819,13 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
     let prev_col = format!("{}{}", prefix, dd2(prev_dd));
     let prev_in_prev_month = prev_date.m != tanggal.m || prev_date.y != tanggal.y;
 
-    // outDir/dataDir selalu folder utama; folder sumber auto/custom
+    // outDir/dataDir selalu folder utama; folder sumber auto/custom.
+    // v1.92: laporan HASIL (Perubahan *.csv) dipindah ke folder laporan\
+    // (dibuat otomatis saat menyimpan); History_*.xlsx TETAP di output\
+    // sesuai permintaan pemilik ("file history tetapkan saja di output").
     let out_dir_disp = format!("{}\\output", inp.main_display);
     let data_dir_disp = format!("{}\\data", inp.main_display);
+    let laporan_dir_disp = format!("{}\\laporan", inp.main_display);
     let out_dir = inp.main.join("output");
     let yymm = folder_bulan(tanggal);
 
@@ -1878,11 +1882,11 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
     step(
         &mut log,
         9,
-        &format!("Menyimpan {}\\{}...", out_dir_disp, cfg.hasil_csv),
+        &format!("Menyimpan {}\\{}...", laporan_dir_disp, cfg.hasil_csv),
     );
     log.push(format!(
         "   \u{2713} Tersimpan: {}\\{} ({} baris)",
-        out_dir_disp,
+        laporan_dir_disp,
         cfg.hasil_csv,
         ribu(final_rows.len())
     ));
@@ -1982,7 +1986,7 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         prev_col,
         prev_in_prev_month,
         table_path: format!("{}\\{}", data_dir_disp, cfg.table_csv),
-        hasil_path: format!("{}\\{}", out_dir_disp, cfg.hasil_csv),
+        hasil_path: format!("{}\\{}", laporan_dir_disp, cfg.hasil_csv),
         history_path: format!("{}\\{}", out_dir_disp, cfg.history_xlsx),
         table_csv,
         hasil_csv,

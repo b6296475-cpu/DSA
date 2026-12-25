@@ -1,8 +1,10 @@
-// kkso — mesin native FITUR KKSO (3 laporan: LINE00, LINEVIRTUAL, RESUME_VIR).
+// kkso — mesin native FITUR KKSO (2 laporan: LINEVIRTUAL, RESUME_VIR).
 // Port 1:1 dari KKSOCORE.kksoRun (JavaScript, assets/index.html, v1.38-1.39),
 // replikasi logika kkso.prg FoxPro DC G034. Keluaran dijaga identik dengan
-// mesin JS lewat uji golden-vector tests/fixtures/golden-kkso.json yang
-// dibangkitkan dari mesin JS ASLI di Node (tests/js/gen-golden.js).
+// mesin JS lewat uji golden-vector tests/fixtures/golden-kkso.json.
+// v1.92: laporan LINE00 (TDKPICK) DIHAPUS dari fitur KKSO atas permintaan
+// pemilik — kini hanya LINEVIRTUAL & RESUME_VIR (input MINOR.CSV & ITEM00.CSV
+// tidak lagi dibaca mesin ini).
 //
 // Pemanggil utama: POST /api/kkso/process (api.rs). Semantik FoxPro yang
 // dijaga: SET EXACT OFF (prefix), potongan lebar field DBF, urutan TYPE_ITEM
@@ -34,8 +36,6 @@ pub struct KksoInput {
     pub disp: String,
     pub masterdc: TabSrc,
     pub stor: Option<TabSrc>,
-    pub minor: Option<String>,
-    pub item00: Option<String>,
     pub virtualz: Option<String>,
     /// tanggal HARI INI (YYYYMMDD) untuk validasi tanggal file MSTXHG;
     /// diisi api.rs dari waktu sistem, diisi tetap pada uji golden.
@@ -671,8 +671,8 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
             .push("STOR.DBF tidak diunggah \u{2014} kolom STOR = 0 (di FoxPro dari STOR.DBF lama).".into());
     }
 
-    /* ---- TAHAP 3e: gabung SO2 + salinan LINE00 awal ---- */
-    ctx.step("TAHAP 3e: Gabung SO2 (5 sumber) + salinan LINE00 awal");
+    /* ---- TAHAP 3e: gabung SO2 ---- */
+    ctx.step("TAHAP 3e: Gabung SO2 (5 sumber)");
     let disp_map: HashMap<String, &DispRow> = index_by_view(&display, |x| x.prdcd.clone());
     let mut so2: Vec<So2Row> = so
         .iter()
@@ -707,7 +707,6 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
             }
         })
         .collect();
-    let line00_all: Vec<So2Row> = so2.clone();
     stats.insert("so2Rows".into(), json!(so2.len()));
 
     /* ---- TAHAP 3f: hapus LT 00/99/blank, join NKL, RUPIAH ---- */
@@ -741,145 +740,11 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
     so2.retain(|r| !(r.lpp == 0.0 && r.plano == 0.0));
     stats.insert("so2DelLppPlano".into(), json!(so2_before - so2.len()));
 
-    /* ---- TAHAP 9: LINE00 ---- */
-    ctx.step("TAHAP 9: LINE00 (TDKPICK) \u{2014} MINOR.CSV & ITEM00.CSV");
-    let mut minor_map: HashMap<String, (String, String)> = HashMap::new(); // PRDCD -> TYPE_RAK
-    if let Some(text) = &inp.minor {
-        let (hn, rows) = csv_dict_kkso(text);
-        let c_np = find_col_kkso(&hn, &["PLU", "PRDCD"]);
-        let c_nt = find_col_kkso(&hn, &["TYPE_RAK"]);
-        ctx.warn_cols("MINOR.CSV", &hn, &[("PLU", c_np), ("TYPE_RAK", c_nt)]);
-        let mut mn_rows: Vec<(String, String)> = Vec::new();
-        for r in &rows {
-            let prd = match c_np {
-                Some(i) => ch(&s_trim(&r.get(&hn[i]).cloned().unwrap_or_default()), 8),
-                None => String::new(),
-            };
-            let tr = match c_nt {
-                Some(i) => ch(&s_trim(&r.get(&hn[i]).cloned().unwrap_or_default()), 50),
-                None => String::new(),
-            };
-            mn_rows.push((prd, tr));
-        }
-        let mn_count = mn_rows.len();
-        for (prd, tr) in mn_rows {
-            let key = prd.clone();
-            minor_map.entry(key).or_insert((prd, tr));
-        }
-        stats.insert("minorRows".into(), json!(mn_count));
-    }
-    let mut item_map: HashMap<String, String> = HashMap::new(); // PRDCD -> KET
-    if let Some(text) = &inp.item00 {
-        let (hi, rows) = csv_dict_kkso(text);
-        let c_ip = find_col_kkso(&hi, &["PLU", "PRDCD"]);
-        let c_ik = find_col_kkso(&hi, &["KET", "KETERANGAN"]);
-        ctx.warn_cols("ITEM00.CSV", &hi, &[("PLU", c_ip), ("KET/KETERANGAN", c_ik)]);
-        let mut it_rows: Vec<(String, String)> = Vec::new();
-        for r in &rows {
-            let prd = match c_ip {
-                Some(i) => ch(&s_trim(&r.get(&hi[i]).cloned().unwrap_or_default()), 8),
-                None => String::new(),
-            };
-            let ket = match c_ik {
-                Some(i) => ch(&s_trim(&r.get(&hi[i]).cloned().unwrap_or_default()), 15),
-                None => String::new(),
-            };
-            it_rows.push((prd, ket));
-        }
-        let it_count = it_rows.len();
-        for (prd, ket) in it_rows {
-            item_map.entry(prd).or_insert(ket);
-        }
-        stats.insert("item00Rows".into(), json!(it_count));
-    }
-    const NAKTIF_LIST: [&str; 12] = ["00", "99", "", "90", "91", "92", "93", "94", "95", "96", "97", "98"];
-    let mut l00_rows: Vec<Vec<Value>> = Vec::new();
-    for l in &line00_all {
-        let mn2 = minor_map.get(&l.prdcd);
-        let ket_lt = match mn2 {
-            Some((_, tr)) => ch(tr, 10),
-            None => {
-                if NAKTIF_LIST.contains(&l.lt.as_str()) {
-                    "NAKTIF".to_string()
-                } else {
-                    "AKTIF".to_string()
-                }
-            }
-        };
-        let pt = l.ptag.clone();
-        let kettag = if starts(&pt, "R") || starts(&pt, "N") || starts(&pt, "F") {
-            "NON AKTIF"
-        } else {
-            "AKTIF"
-        };
-        let ketorder = if starts(&pt, "E")
-            || starts(&pt, "D")
-            || starts(&pt, "S")
-            || starts(&pt, "L")
-            || pt.is_empty()
-        {
-            "AKTIF"
-        } else {
-            "NON EDSL"
-        };
-        let cat0 = l.cat_cod.chars().next().unwrap_or_default().to_string();
-        let mut type_item = if cat0.as_str() != "4" { "DRY" } else { "" }.to_string();
-        if l.prdcd == "20038946" {
-            type_item = "KONTAINER".into();
-        }
-        if cat0.as_str() == "4" {
-            type_item = "NON DRY".into();
-        }
-        if l.prdcd == "20096065" {
-            type_item = "NON DRY".into();
-        }
-        let mut ket = item_map.get(&l.prdcd).cloned().unwrap_or_default();
-        if ket.is_empty() {
-            ket = "DCI".into();
-        }
-        let rupiah_lpp = r0(l.acost * l.lpp);
-        if starts(&ket_lt, "TDKPICK")
-            && l.lpp > 0.0
-            && starts(kettag, "AKTIF")
-            && starts(&type_item, "DRY")
-        {
-            l00_rows.push(vec![
-                json!(l.prdcd),
-                json!(l.desc2),
-                json!(l.lt),
-                json!(l.lokasi),
-                json!(l.ptag),
-                json!(l.lpp),
-                json!(l.plano),
-                json!(l.putpick),
-                json!(rupiah_lpp),
-                json!(ket_lt),
-                json!(type_item),
-                json!(ketorder),
-                json!(ket),
-            ]);
-        }
-    }
-    let mut reports: Vec<(String, KksoReport)> = Vec::new();
-    reports.push((
-        "LINE00".into(),
-        KksoReport {
-            header: ["PRDCD", "DESC2", "LT", "LOKASI", "PTAG", "LPP", "PLANO", "PUTPICK", "RUPIAH", "KET_LT", "TYPE_ITEM", "KET_ORDER", "KETERANGAN"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
-            count: l00_rows.len(),
-            rows: l00_rows,
-        },
-    ));
-    if inp.minor.is_none() {
-        ctx.notes.push(
-            "MINOR.CSV tidak diunggah \u{2014} KET_LT hanya AKTIF/NAKTIF, laporan LINE00 (TDKPICK) kemungkinan kosong.".into(),
-        );
-    }
-
     /* ---- TAHAP 10: VIRTUAL ---- */
+    // v1.92: TAHAP 9 (laporan LINE00 / TDKPICK + pembacaan MINOR.CSV &
+    // ITEM00.CSV) dihapus dari fitur KKSO atas permintaan pemilik.
     ctx.step("TAHAP 10: LINEVIRTUAL & RESUME_VIR (VIRTUAL.CSV)");
+    let mut reports: Vec<(String, KksoReport)> = Vec::new();
     if let Some(text) = &inp.virtualz {
         let (hv, rows) = csv_dict_kkso(text);
         let mut c_vl = find_col_kkso(&hv, &["LOKASI"]);
@@ -958,7 +823,7 @@ fn kkso_run_inner(inp: &KksoInput, ctx: &mut Ctx) -> Result<KksoOutput, String> 
     }
 
     ctx.step(&format!(
-        "SELESAI: {} laporan dihasilkan (LINE00, LINEVIRTUAL, RESUME_VIR)",
+        "SELESAI: {} laporan dihasilkan (LINEVIRTUAL, RESUME_VIR)",
         reports.len()
     ));
 
@@ -1036,8 +901,7 @@ pub fn input_from_value(v: &Value, today_ymd: &str) -> Result<KksoInput, String>
         disp: s("disp"),
         masterdc: tab("masterdc")?.unwrap_or(TabSrc::Csv(String::new())),
         stor: tab("stor")?,
-        minor: v["minor"].as_str().map(|x| x.to_string()),
-        item00: v["item00"].as_str().map(|x| x.to_string()),
+        // v1.92: minor/item00 tidak lagi dibaca (laporan LINE00 dihapus)
         virtualz: v["virtual"].as_str().map(|x| x.to_string()),
         today_ymd: today_ymd.to_string(),
     })
