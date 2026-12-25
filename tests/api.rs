@@ -30,6 +30,21 @@ fn skenario(fx: &str, nama: &str) -> Value {
         .expect("skenario golden tidak ketemu")
 }
 
+/// Versi pembaruan uji yang SELALU lebih tinggi dari `v` (minor + 1,
+/// numerik per segmen — v1.99 -> v1.100). Dinamis sejak v1.99: nomor
+/// keras membuat uji basi setiap kali versi aplikasi naik (paket uji
+/// "v1.99" ditolak "versi sama" saat aplikasi sudah v1.99).
+fn versi_naik(v: &str) -> String {
+    let angka: Vec<&str> = v
+        .trim()
+        .trim_start_matches(|c| c == 'v' || c == 'V')
+        .split('.')
+        .collect();
+    let major: u64 = angka.first().and_then(|x| x.parse().ok()).unwrap_or(1);
+    let minor: u64 = angka.get(1).and_then(|x| x.parse().ok()).unwrap_or(0);
+    format!("v{}.{}", major, minor + 1)
+}
+
 /// Ganti nilai npb-version meta di html (meniru sed skrip lama).
 fn bump_versi(html: &str, baru: &str) -> String {
     let jarum = "npb-version\" content=\"";
@@ -331,10 +346,13 @@ fn uji_api_lengkap() {
     let upd = srv.app_dir.join("update");
     std::fs::create_dir_all(&upd).unwrap();
     // v1.82: frontend bawaan bersumber dari konstanta Rust (src/frontend.rs)
+    // v1.99: versi pembaruan DINAMIS (selalu di atas versi aktif) — nomor
+    // keras membuat uji basi setiap kali versi aplikasi naik.
     let html_asli = bli::frontend::INDEX_HTML.to_string();
+    let v_baru = versi_naik(&v0);
     std::fs::write(
-        upd.join("pembaruan-v1.99.html"),
-        bump_versi(&html_asli, "v1.99"),
+        upd.join(format!("pembaruan-{}.html", v_baru)),
+        bump_versi(&html_asli, &v_baru),
     )
     .unwrap();
     std::thread::sleep(Duration::from_millis(1100));
@@ -343,13 +361,13 @@ fn uji_api_lengkap() {
     pf.cek(
         j["status"] == json!("installed")
             && j["oldVersion"] == json!(v0)
-            && j["newVersion"] == json!("v1.99"),
+            && j["newVersion"] == json!(v_baru),
         &format!("apply terpasang = {}", r.text()),
         &format!("apply = {}", r.text()),
     );
     let terpasang = std::fs::read_to_string(srv.app_dir.join("index.html")).unwrap_or_default();
     pf.cek(
-        srv.app_dir.join("index.html").is_file() && terpasang.contains("v1.99"),
+        srv.app_dir.join("index.html").is_file() && terpasang.contains(&v_baru),
         "index.html baru aktif",
         "index.html baru",
     );
@@ -365,20 +383,20 @@ fn uji_api_lengkap() {
         "paket terpasang",
     );
     pf.cek(
-        !upd.join("pembaruan-v1.99.html").exists(),
+        !upd.join(format!("pembaruan-{}.html", v_baru)).exists(),
         "file pembaruan dikonsumsi",
         "file pembaruan masih ada",
     );
     let r = srv.get("/");
     pf.cek(
-        r.ada("v1.99"),
+        r.ada(&v_baru),
         "halaman tersaji versi baru",
         "halaman masih versi lama",
     );
     let r = srv.jpost("versions", "{}");
     let j = r.json();
     pf.cek(
-        j["current"] == json!("v1.99")
+        j["current"] == json!(v_baru)
             && j["custom"] == json!(true)
             && j["backups"]
                 .as_array()
@@ -391,7 +409,7 @@ fn uji_api_lengkap() {
     println!("== 14. update/apply: versi sama ditolak ==");
     std::fs::write(
         upd.join("duplikat.html"),
-        bump_versi(&html_asli, "v1.99"),
+        bump_versi(&html_asli, &v_baru),
     )
     .unwrap();
     let r = srv.jpost("update/apply", "{}");
@@ -422,9 +440,13 @@ fn uji_api_lengkap() {
     );
 
     println!("== 16. rollback ke cadangan bernama ==");
+    // pilih cadangan dari versi v_baru (dibuat rollback-bawaan test 15) —
+    // jangan pakai .max() polos: bandingkan teks membuat "v1-99" > "v1-100"
+    // (leksikografis) sehingga salah pilih saat minor naik jadi 3 digit.
+    let pola_versi = v_baru.replace('.', "-");
     let nama = baca_nama(&srv.app_dir.join("backup"))
         .into_iter()
-        .filter(|n| n.starts_with("app-"))
+        .filter(|n| n.starts_with("app-") && n.contains(&pola_versi))
         .max()
         .unwrap_or_default();
     let r = srv.jpost("rollback", &format!("{{\"name\":\"{}\"}}", nama));
@@ -435,7 +457,7 @@ fn uji_api_lengkap() {
     );
     let r = srv.get("/");
     pf.cek(
-        r.ada("v1.99"),
+        r.ada(&v_baru),
         "versi cadangan aktif lagi",
         "versi cadangan tidak aktif",
     );
@@ -478,16 +500,17 @@ fn uji_api_lengkap() {
         .iter()
         .filter(|n| n.starts_with("app-"))
         .count();
+    let v_baru2 = versi_naik(&v_baru);
     std::fs::write(
-        upd.join("pembaruan-v2.00.html"),
-        bump_versi(&html_asli, "v2.00"),
+        upd.join(format!("pembaruan-{}.html", v_baru2)),
+        bump_versi(&html_asli, &v_baru2),
     )
     .unwrap();
     let r = srv.jpost("update/apply", "{}");
     pf.cek(
-        r.json()["status"] == json!("installed") && r.json()["newVersion"] == json!("v2.00"),
-        "pembaruan v2.00 terpasang",
-        &format!("apply v2.00 = {}", r.text()),
+        r.json()["status"] == json!("installed") && r.json()["newVersion"] == json!(v_baru2),
+        "pembaruan {v_baru2} terpasang",
+        &format!("apply {} = {}", v_baru2, r.text()),
     );
     let sesudah = baca_nama(&srv.app_dir.join("backup"))
         .iter()
@@ -500,7 +523,7 @@ fn uji_api_lengkap() {
     );
     let r = srv.jpost("versions", "{}");
     pf.cek(
-        r.json()["current"] == json!("v2.00"),
+        r.json()["current"] == json!(v_baru2),
         "versi terakhir aktif",
         &format!("versi terakhir = {}", r.text()),
     );

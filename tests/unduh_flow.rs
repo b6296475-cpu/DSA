@@ -231,8 +231,9 @@ fn uji_unduh_sukses_dan_pasang() {
 #[test]
 fn uji_unduh_tolak_zip_basi() {
     // SKENARIO BUG v1.95: VERSION.txt sudah 9.9 tetapi zip di commit yang
-    // sama masih v1.96 (= versi aktif bawaan) — harus DITOLAK SEBELUM
-    // menyentuh update\, bukan dipasang lalu ditolak saat apply.
+    // sama masih v1.96 (lebih rendah/tidak naik dari versi aktif apa pun)
+    // — harus DITOLAK SEBELUM menyentuh update\, bukan dipasang lalu
+    // ditolak saat apply.
     let port = jalankan_tiruan(Tiruan {
         versi_txt: "9.9".into(),
         zip: zip_uji("v1.96"),
@@ -266,8 +267,8 @@ fn uji_unduh_tolak_zip_basi() {
 #[test]
 fn uji_unduh_tolak_versi_tidak_naik() {
     // versi konsisten (VERSION.txt == zip) tetapi TIDAK lebih baru dari
-    // versi aktif: sama (v1.96) dan lebih lama (v1.5).
-    for (versi, tag) in [("v1.96", "sama"), ("v1.5", "lama")] {
+    // versi aktif: tidak naik (v1.96 < versi aktif) dan lebih lama (v1.5).
+    for (versi, tag) in [("v1.96", "tidak-naik"), ("v1.5", "lama")] {
         let port = jalankan_tiruan(Tiruan {
             versi_txt: versi.trim_start_matches('v').to_string(),
             zip: zip_uji(versi),

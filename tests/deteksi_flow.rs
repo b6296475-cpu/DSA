@@ -1,6 +1,18 @@
 // Uji integrasi DETEKSI APLIKASI PENDUKUNG (v1.86) + PEMASANGAN OTOMATIS
 // (v1.87).
 //
+// v1.99 — dua laporan pengguna yang diuji di file ini:
+//   * "setiap update notife tersebut muncul terus padahal sudah
+//     tersimpan di komputer riwayatnya" -> uji
+//     uji_deteksi_notif_sekali_lintas_pembaruan: kurangBaru kosong
+//     setelah ack, TETAP kosong setelah simulasi PEMBARUAN APLIKASI
+//     (deteksi ulang terjadi tetapi daftar "sudah dilaporkan" dibawa),
+//     dan hanya alat BARU yang kurang yang memunculkan notif lagi.
+//   * "install paksa ... tidak mau menginstal otomatis" -> host kini
+//     menyalakan pemasangan otomatis SETIAP pembacaan status (dulu hanya
+//     saat deteksi baru); jalur Linux tetap menolak /api/deteksi/pasang
+//     dengan jelas (PasangWindowsSaja).
+//
 // Permintaan pengguna (v1.86): "tambahkan deteksi yang bisa memberi notif
 // yang dimana mendeteksi apk" pendukung yang dibutuhkan program seperti
 // rust, codejs atau semacamnya, saat dijalankan simpan deteksi pada
@@ -30,6 +42,9 @@
 //   5. Simpanan versi aplikasi LAMA tidak dipakai -> deteksi ulang.
 //   6. /api/deteksi/pasang di Linux -> 400 PasangWindowsSaja (tidak macet).
 //   7. /api/deteksi/pasang dengan id tak dikenal -> 400.
+//   8. (v1.99) kurangBaru + /api/deteksi/ack: notif sekali saja, TIDAK
+//      muncul lagi setelah pembaruan aplikasi (lihat uji
+//      uji_deteksi_notif_sekali_lintas_pembaruan).
 
 mod common;
 
@@ -106,6 +121,13 @@ fn uji_deteksi_sekali_saja() {
         j1["memasang"].is_object(),
         "field memasang objek (status pemasangan otomatis)",
         &format!("memasang bukan objek: {}", j1["memasang"]),
+    );
+    // v1.99: field kurangBaru (array id alat kurang yang belum pernah
+    // dilaporkan — dasar "notif sekali saja")
+    pf.cek(
+        j1["kurangBaru"].is_array(),
+        "field kurangBaru array (v1.99)",
+        &format!("kurangBaru bukan array: {}", j1["kurangBaru"]),
     );
     pf.cek(
         j1["memasang"].as_object().map(|m| m.is_empty()) == Some(true),
@@ -240,6 +262,127 @@ fn uji_deteksi_pasang_endpoint() {
             &format!("memasang terisi: {}", j["memasang"]),
         );
     }
+
+    srv.henti();
+    pf.cek(pf.ringkas(), "SEMUA LULUS", "ADA GAGAL");
+}
+
+/// v1.99: uji end-to-end perbaikan "setiap update notif muncul terus
+/// padahal riwayat sudah tersimpan di komputer":
+/// 1. simpanan versi sekarang dengan rust & git KURANG, belum pernah
+///    dilaporkan -> kurangBaru = [rust, git] (notif layak tampil SEKALI);
+/// 2. /api/deteksi/ack (frontend menandai spanduk sudah dibaca) ->
+///    tersimpan di deteksi.json;
+/// 3. pembukaan berikutnya -> kurangBaru KOSONG (notif diam);
+/// 4. SIMULASI PEMBARUAN APLIKASI (simpanan versi lama -> deteksi ulang)
+///    -> kurangBaru TETAP KOSONG — notif tidak muncul lagi setelah update;
+/// 5. alat BARU hilang -> notif muncul sekali lagi (hanya untuk yang baru);
+/// 6. ack dengan id tak dikenal -> 200, tidak menyimpan sampah.
+#[test]
+fn uji_deteksi_notif_sekali_lintas_pembaruan() {
+    let mut pf = PassFail::new();
+    let mut srv = Server::spawn("deteksilintas", &[]);
+
+    // versi aplikasi server uji (untuk menulis simpanan palsu yang sah)
+    let r1 = srv.jpost("deteksi/status", "{}");
+    pf.cek(r1.status == 200, "status 200", &format!("status {}", r1.status));
+    let j1 = r1.json();
+    let versi = j1["versiApp"].as_str().unwrap_or("").to_string();
+    pf.cek(!versi.is_empty(), "versiApp terisi", "versiApp kosong");
+
+    // helper: tulis simpanan (versi, daftar dilaporkan, rust & git KURANG)
+    let tulis_simpanan = |versi: &str, dilaporkan: &[&str]| {
+        let dil: Vec<String> = dilaporkan.iter().map(|s| s.to_string()).collect();
+        let j = serde_json::json!({
+            "versi_app": versi,
+            "waktu": "2026-12-25 00:00:00",
+            "alat": [
+                {"id":"webview2","nama":"WebView2 Runtime","ada":true,"versi":"131.0","wajib":true,"keterangan":"k"},
+                {"id":"vcredist","nama":"Visual C++ Redistributable (x64)","ada":true,"versi":"14.40","wajib":false,"keterangan":"k"},
+                {"id":"rust","nama":"Rust (cargo)","ada":false,"versi":"","wajib":false,"keterangan":"k"},
+                {"id":"git","nama":"Git","ada":false,"versi":"","wajib":false,"keterangan":"k"}
+            ],
+            "dilaporkan": dil
+        });
+        std::fs::write(srv.test_dir.join("deteksi.json"), j.to_string()).unwrap();
+    };
+
+    // 1. rust & git kurang, belum dilaporkan -> notif layak tampil SEKALI
+    tulis_simpanan(&versi, &[]);
+    let r2 = srv.jpost("deteksi/status", "{}");
+    let j2 = r2.json();
+    pf.cek(
+        j2["baru"].as_bool() == Some(false),
+        "hasil dari simpanan (baru=false)",
+        "baru != false padahal simpanan sah",
+    );
+    let kb2 = j2["kurangBaru"].as_array().cloned().unwrap_or_default();
+    let ada_rust = kb2.iter().any(|v| v == "rust");
+    let ada_git = kb2.iter().any(|v| v == "git");
+    pf.cek(
+        ada_rust && ada_git && kb2.len() == 2,
+        "kurangBaru = rust & git (notif tampil sekali)",
+        &format!("kurangBaru salah: {}", j2["kurangBaru"]),
+    );
+
+    // 2. ack — frontend menandai "spanduk sudah dibaca"
+    let ra = srv.jpost("deteksi/ack", r#"{"ids":["rust","git"]}"#);
+    pf.cek(ra.status == 200, "deteksi/ack 200", &format!("ack: {} {}", ra.status, ra.text()));
+    let teks = std::fs::read_to_string(srv.test_dir.join("deteksi.json")).unwrap();
+    let sv: serde_json::Value = serde_json::from_str(&teks).unwrap_or(serde_json::Value::Null);
+    let dil = sv["dilaporkan"].as_array().cloned().unwrap_or_default();
+    pf.cek(
+        dil.iter().any(|v| v == "rust") && dil.iter().any(|v| v == "git"),
+        "dilaporkan rust & git tersimpan di deteksi.json",
+        &format!("dilaporkan salah: {:?}", dil),
+    );
+
+    // 3. pembukaan berikutnya: kurangBaru KOSONG -> spanduk DIAM
+    let r3 = srv.jpost("deteksi/status", "{}");
+    let j3 = r3.json();
+    pf.cek(
+        j3["kurangBaru"].as_array().map(|a| a.is_empty()) == Some(true),
+        "pembukaan berikutnya: notif TIDAK muncul lagi",
+        &format!("kurangBaru: {}", j3["kurangBaru"]),
+    );
+
+    // 4. SIMULASI PEMBARUAN APLIKASI: simpanan dari versi lama -> deteksi
+    //    diulang (baru=true) TETAPI dilaporkan dibawa -> kurangBaru tetap
+    //    KOSONG — inilah bug "setiap update notif muncul terus" yang
+    //    diperbaiki. (Di CI Linux rust & git benar-benar terpasang ->
+    //    tidak kurang; di PC pengguna tanpa rust/git -> dilaporkan tetap
+    //    dibawa. Keduanya: tidak ada notif baru.)
+    tulis_simpanan("0.0.1", &["rust", "git"]);
+    let r4 = srv.jpost("deteksi/status", "{}");
+    let j4 = r4.json();
+    pf.cek(
+        j4["baru"].as_bool() == Some(true),
+        "versi beda -> deteksi ulang (baru=true)",
+        "simpanan versi lama ikut dipakai",
+    );
+    pf.cek(
+        j4["kurangBaru"].as_array().map(|a| a.is_empty()) == Some(true),
+        "SETELAH PEMBARUAN notif TIDAK muncul lagi (bug diperbaiki)",
+        &format!("kurangBaru: {}", j4["kurangBaru"]),
+    );
+
+    // 5. alat BARU hilang (git, belum pernah dilaporkan) -> notif muncul
+    //    sekali lagi HANYA untuk yang baru
+    tulis_simpanan(&versi, &["rust"]);
+    let r5 = srv.jpost("deteksi/status", "{}");
+    let j5 = r5.json();
+    let kb5 = j5["kurangBaru"].as_array().cloned().unwrap_or_default();
+    pf.cek(
+        kb5.len() == 1 && kb5.iter().any(|v| v == "git"),
+        "alat BARU kurang (git) -> notif sekali lagi",
+        &format!("kurangBaru salah: {}", j5["kurangBaru"]),
+    );
+
+    // 6. ack id tak dikenal / kosong -> tetap 200, tidak crash
+    let rb = srv.jpost("deteksi/ack", r#"{"ids":["hantu","","  "]}"#);
+    pf.cek(rb.status == 200, "ack id tak dikenal tetap 200", &format!("ack: {}", rb.status));
+    let teks = std::fs::read_to_string(srv.test_dir.join("deteksi.json")).unwrap();
+    pf.cek(!teks.contains("hantu"), "id tak dikenal tidak tersimpan", "id tak dikenal tersimpan");
 
     srv.henti();
     pf.cek(pf.ringkas(), "SEMUA LULUS", "ADA GAGAL");

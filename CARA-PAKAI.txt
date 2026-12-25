@@ -155,7 +155,7 @@ Catatan:
   - Rollback (kembalikan versi) tetap tanpa persetujuan - jalur
     darurat bila pembaruan bermasalah.
 
-DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS (v1.86-v1.88)
+DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS (v1.86-v1.99)
 -----------------------------------
 Saat aplikasi dibuka, program memeriksa sekali aplikasi pendukung
 yang DIBUTUHKAN REPO (v1.87 — daftar disesuaikan setelah program
@@ -165,27 +165,42 @@ VCRUNTIME140.dll; opsional karena Bli.exe kini mandiri), Rust/cargo
 (membangun ulang exe), dan Git (push ke GitHub). Node.js tidak
 dideteksi lagi karena repo tidak memakainya sama sekali.
 
-  - NOTIFIKASI muncul di pojok kiri bawah: hijau bila semua lengkap
-    (menutup sendiri), merah bila pendukung WAJIB kurang + saran
-    cara memasangnya.
-  - Pemeriksaan hanya berjalan SEKALI: hasilnya TERSIMPAN di
-    %LOCALAPPDATA%\Bli\deteksi.json sehingga pembukaan berikutnya
-    langsung membaca simpanan (tidak memeriksa ulang).
+  - NOTIFIKASI SEKALI SAJA (v1.99): spanduk di pojok kiri bawah
+    hanya muncul bila ada pendukung yang BARU terdeteksi kurang
+    (belum pernah dilaporkan). Riwayat "sudah dibaca" TERSIMPAN di
+    %LOCALAPPDATA%\Bli\deteksi.json dan DIBAWA LINTAS PEMBARUAN
+    APLIKASI — notifikasi TIDAK muncul terus setiap update /
+    pembukaan untuk alat yang sama. Notif muncul lagi hanya bila:
+    ada alat BARU yang kurang, alat yang tadinya terpasang lalu
+    hilang lagi, atau Anda menekan tombol CEK ULANG / tombol
+    CEK APLIKASI PENDUKUNG di jendela versi (v1.99).
+  - Pemeriksaan hanya berjalan SEKALI per versi: hasilnya
+    TERSIMPAN di %LOCALAPPDATA%\Bli\deteksi.json sehingga
+    pembukaan berikutnya langsung membaca simpanan (tidak
+    memeriksa ulang).
   - Pemeriksaan diulang otomatis hanya bila versi aplikasi berubah
     (mis. setelah pembaruan), atau manual lewat tombol CEK ULANG
-    pada notifikasi.
-  - PEMASANGAN OTOMATIS (v1.87): bila ada pendukung yang BELUM
-    TERPASANG, aplikasi mengunduh penginstal RESMINYA lalu
-    memasang sendiri secara senyap di latar belakang:
+    pada notifikasi. (Setelah pembaruan pun, notifikasi tidak
+    muncul lagi bila tidak ada alat baru yang kurang.)
+  - PEMASANGAN OTOMATIS (v1.87, diperkuat v1.99): bila ada
+    pendukung yang BELUM TERPASANG, aplikasi mengunduh penginstal
+    RESMINYA lalu memasang sendiri secara senyap di latar belakang:
       * WebView2 Runtime -> penginstal resmi Microsoft (Evergreen)
       * Visual C++ Redistributable x64 -> vc_redist.x64.exe resmi
         Microsoft (aka.ms — BUTUH hak Administrator)
       * Rust/cargo -> rustup resmi (static.rust-lang.org)
       * Git -> Git for Windows 64-bit resmi
-    Notifikasi memantau progresnya (MEMASANG OTOMATIS...).
-    Bila gagal (mis. butuh hak Administrator), muncul tombol
-    COBA PASANG LAGI pada notifikasi. Pemasangan otomatis bisa
-    dimatikan dengan variabel lingkungan BLI_DETEKSI_PASANG_OFF=1.
+    v1.99: pemasangan otomatis kini dinyalakan SETIAP aplikasi
+    dibuka untuk semua pendukung yang kurang (dulu hanya sekali
+    saat deteksi pertama). Bila upaya GAGAL (mis. koneksi mati /
+    butuh Administrator), aplikasi mengulangnya OTOMATIS dengan
+    jeda makin panjang (1 jam, 2 jam, 4 jam ... maksimum 24 jam)
+    supaya penginstal tidak diunduh berulang-ulang.
+  - TOMBOL PASANG SEKARANG (v1.99): setiap pendukung yang kurang
+    punya tombol pemasangan manual di notifikasi (tidak menunggu
+    jeda otomatis). Bila upaya gagal, tersedia tombol COBA PASANG
+    LAGI. Pemasangan otomatis bisa dimatikan dengan variabel
+    lingkungan BLI_DETEKSI_PASANG_OFF=1.
 
 BILA MUNCUL PESAN "WebView2 TIDAK DITEMUKAN"
 ---------------------------------------------

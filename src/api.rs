@@ -126,6 +126,7 @@ pub fn handle_api(
         // v1.86: deteksi aplikasi pendukung (sekali jalan, hasil tersimpan
         // di komputer — baca /api/deteksi/status di bawah).
         ("POST", "/api/deteksi/status") => api_deteksi_status(state, body),
+        ("POST", "/api/deteksi/ack") => api_deteksi_ack(state, body),
         // v1.87: pasang ULANG otomatis satu alat pendukung (tombol COBA
         // PASANG LAGI pada notifikasi deteksi).
         ("POST", "/api/deteksi/pasang") => api_deteksi_pasang(state, body),
@@ -1076,9 +1077,18 @@ fn api_otp_test(state: &AppState, body: &[u8]) -> Reply {
 /// v1.87 BARU: bila deteksi BARU menemukan alat yang belum terpasang,
 /// host OTOMATIS MENYALAKAN PEMASANGAN OTOMATIS di thread latar (hanya
 /// Windows — lihat deteksi::mulai_pemasangan_otomatis); frontend memantau
-/// lewat field `memasang`. Balasan: {ok, lengkap, baru, versiApp, waktu,
-/// alat:[{id,nama,ada,versi,wajib,keterangan}], pasangOtomatis,
-/// memasang:{id:{status,pesan,waktu}}}.
+/// lewat field `memasang`.
+/// v1.99: (a) pemasangan otomatis kini dinyalakan SETIAP pembacaan
+/// status untuk alat yang kurang (dulu hanya saat deteksi baru — akar
+/// masalah "install paksa tidak mau menginstal otomatis"); (b) respons
+/// memuat `kurangBaru` — id alat yang KURANG dan belum pernah
+/// dilaporkan; HANYA ini yang membuat spanduk tampil (riwayat
+/// dilaporkan tersimpan di deteksi.json dan DIBAWA LINTAS PEMBARUAN
+/// APLIKASI — notifikasi tidak muncul terus setiap update lagi;
+/// frontend menandai lewat /api/deteksi/ack).
+/// Balasan: {ok, lengkap, baru, versiApp, waktu,
+/// alat:[{id,nama,ada,versi,wajib,keterangan}], kurangBaru:[id],
+/// pasangOtomatis, memasang:{id:{status,pesan,waktu}}}.
 fn api_deteksi_status(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
     #[derive(Deserialize, Default)]
     struct DeteksiBody {
@@ -1089,12 +1099,13 @@ fn api_deteksi_status(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
         Ok(b) => b,
         Err(e) => return err_reply(&e),
     };
-    let (hasil, baru) = crate::deteksi::cek(state, b.paksa);
-    // v1.87: hasil deteksi BARU menemukan alat kurang -> PASANGKAN OTOMATIS
+    let (hasil, baru, kurang_baru) = crate::deteksi::cek(state, b.paksa);
+    // v1.99: pemasangan otomatis dinyalakan SETIAP KALI status dibaca
+    // (dulu hanya saat deteksi BARU — itulah sebabnya alat yang kurang
+    // tidak pernah dipasang otomatis lagi setelah hasil tersimpan).
+    // Jeda backoff setelah gagal dijaga di dalam mulai_pemasangan_otomatis
     // (di luar Windows / keran darurat BLI_DETEKSI_PASANG_OFF: senyap).
-    if baru {
-        crate::deteksi::mulai_pemasangan_otomatis(state, &hasil);
-    }
+    crate::deteksi::mulai_pemasangan_otomatis(state, &hasil);
     let ok = hasil.semua_wajib_ada();
     let lengkap = hasil.semua_ada();
     let sedang_pasang = {
@@ -1104,11 +1115,16 @@ fn api_deteksi_status(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
     state.log_line(
         "info",
         &format!(
-            "Deteksi aplikasi pendukung ({}): {} alat (WebView2 wajib; VC++ Redist, Rust, Git opsional), wajib lengkap: {}, semua lengkap: {}{}",
+            "Deteksi aplikasi pendukung ({}): {} alat (WebView2 wajib; VC++ Redist, Rust, Git opsional), wajib lengkap: {}, semua lengkap: {}{}{}",
             if baru { "baru saja dijalankan" } else { "dari simpanan komputer" },
             hasil.alat.len(),
             ok,
             lengkap,
+            if !kurang_baru.is_empty() {
+                format!(" — alat KURANG belum pernah dilaporkan: {:?} (notif tampil sekali)", kurang_baru)
+            } else {
+                String::new()
+            },
             if sedang_pasang { " — pemasangan otomatis sedang berjalan" } else { "" }
         ),
     );
@@ -1144,10 +1160,42 @@ fn api_deteksi_status(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
         "versiApp": hasil.versi_app,
         "waktu": hasil.waktu,
         "alat": alat,
+        "kurangBaru": kurang_baru,
         "pasangOtomatis": crate::deteksi::pasang_diwindows()
             && crate::deteksi::pasang_otomatis_aktif(),
         "memasang": serde_json::Value::Object(memasang),
     }))
+}
+
+/// v1.99: POST /api/deteksi/ack {ids:[...]} — tandai alat yang kurang
+/// SUDAH DILAPORKAN ke pengguna (frontend memanggil ini tepat setelah
+/// spanduk notifikasi tampil). Tersimpan ke deteksi.json (bertahan
+/// lintas pembaruan aplikasi) — spanduk tidak muncul lagi untuk alat
+/// yang sama sampai ada alat BARU yang kurang / alat terpasang lalu
+/// hilang lagi. Id tak dikenal diam-diam diabaikan.
+fn api_deteksi_ack(state: &std::sync::Arc<AppState>, body: &[u8]) -> Reply {
+    #[derive(Deserialize, Default)]
+    struct AckBody {
+        #[serde(default)]
+        ids: Vec<String>,
+    }
+    let b: AckBody = match parse_body(body) {
+        Ok(b) => b,
+        Err(e) => return err_reply(&e),
+    };
+    let bersih: Vec<String> = b
+        .ids
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let jumlah = bersih.len();
+    crate::deteksi::tandai_dilaporkan(state, &bersih);
+    state.log_line(
+        "info",
+        &format!("Notifikasi deteksi ditandai sudah dibaca: {} id", jumlah),
+    );
+    Reply::ok_json(json!({ "ok": true, "jumlah": jumlah }))
 }
 
 /// v1.87: POST /api/deteksi/pasang {id} — nyalakan ULANG pemasangan

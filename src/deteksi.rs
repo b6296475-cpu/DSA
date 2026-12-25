@@ -1,3 +1,30 @@
+// v1.99 — NOTIF SEKALI SAJA (BERTAHAN LINTAS PEMBARUAN) + PEMASANGAN
+// OTOMATIS YANG BENAR-BENAR JALAN SETIAP KALI DIBUTUHKAN.
+// Laporan pengguna: "setiap update notife tersebut muncul terus padahal
+// sudah tersimpan di komputer riwayatnya, dan untuk install paksa jika
+// tidak memiliki aplikasi yang dibutuhkan tidak bekerja / tidak mau
+// menginstal otomatis". Dua akar masalah yang diperbaiki:
+//   * AKAR 1 (notif muncul terus): simpanan deteksi.json dinyatakan
+//     basi setiap VERSI APLIKASI BERUBAH (pembaruan) -> deteksi ulang ->
+//     spanduk muncul LAGI padahal alat yang kurang sudah pernah
+//     dilaporkan. Kini simpanan memuat `dilaporkan` (daftar id alat yang
+//     kekurangannya SUDAH dinotifikasikan) yang DIBAWA LINTAS VERSI:
+//     setelah pembaruan aplikasi, deteksi diulang tetapi notif HANYA
+//     muncul bila ada alat BARU yang kurang (atau alat terpasang lalu
+//     hilang lagi). Frontend menandai "sudah dibaca" lewat endpoint
+//     baru POST /api/deteksi/ack setelah spanduk tampil.
+//   * AKAR 2 (install paksa tidak jalan): pemasangan otomatis hanya
+//     dinyalakan saat deteksi BARU (baru=true) — begitu hasil tersimpan,
+//     alat yang kurang TIDAK PERNAH dipasang otomatis lagi dan tombol
+//     pemasangan hanya muncul bila ada upaya yang GAGAL pada sesi itu.
+//     Kini: (a) pemasangan otomatis dinyalakan SETIAP kali status dibaca
+//     untuk semua alat yang kurang, dengan JEDA BACKOFF tersimpan
+//     (gagal 1x -> tunggu 1 jam, berlipat ganda, maks 24 jam — agar
+//     tidak mengunduh penginstal berulang kali tiap pembukaan saat
+//     koneksi gagal / butuh admin); (b) tombol PASANG SEKARANG tersedia
+//     untuk SETIAP alat yang kurang (manual TIDAK memakai jeda);
+//     (c) tombol COBA PASANG LAGI tetap ada untuk yang gagal.
+//
 // v1.87 — DETEKSI APLIKASI PENDUKUNG SAAT APLIKASI DIJALANKAN + PEMASANGAN
 // OTOMATIS bila ada yang belum terpasang.
 //
@@ -108,7 +135,39 @@ pub struct HasilDeteksi {
     /// Waktu deteksi "YYYY-MM-DD HH:MM:SS" (UTC).
     pub waktu: String,
     pub alat: Vec<AlatHasil>,
+    /// v1.99: id alat yang status "belum terpasang"-nya SUDAH pernah
+    /// dilaporkan ke pengguna lewat notifikasi — spanduk tidak muncul
+    /// lagi untuk alat yang sama (notif SEKALI SAJA), BERTAHAN LINTAS
+    /// PEMBARUAN APLIKASI. Alat yang kemudian TERPASANG dikeluarkan dari
+    /// daftar ini (bila suatu saat hilang lagi, notif muncul sekali
+    /// lagi). Simpanan generasi lama (v1.86-v1.98) tidak memuat field
+    /// ini -> kosong (notif dianggap belum pernah) — aman.
+    #[serde(default)]
+    pub dilaporkan: Vec<String>,
+    /// v1.99: riwayat upaya PEMASANGAN per alat — dasar jeda backoff
+    /// pengulangan otomatis setelah gagal (bertahan lintas restart).
+    #[serde(default)]
+    pub coba: std::collections::BTreeMap<String, CobaAlat>,
 }
+
+/// v1.99: catatan upaya pemasangan satu alat (tersimpan di deteksi.json).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct CobaAlat {
+    /// Waktu upaya TERAKHIR dimulai (milidetik sejak epoch Unix).
+    #[serde(default)]
+    pub waktu_ms: u64,
+    /// Upaya terakhir BERHASIL (alat terdeteksi sesudahnya).
+    #[serde(default)]
+    pub berhasil: bool,
+    /// Jumlah kegagalan BERUNTUN sejak keberhasilan terakhir.
+    #[serde(default)]
+    pub gagal_berurutan: u32,
+}
+
+/// v1.99: semua id alat yang dikenal versi aplikasi ini. Simpanan hanya
+/// dianggap SAH untuk dipakai langsung bila memuat semuanya — simpanan
+/// generasi lama yang tidak lengkap memicu deteksi ulang otomatis.
+pub const ID_ALAT: &[&str] = &["webview2", "vcredist", "rust", "git"];
 
 impl HasilDeteksi {
     /// Semua pendukung WAJIB terpasang (aplikasi aman dijalankan).
@@ -150,20 +209,36 @@ fn versi_app() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-/// Cek utama (dipanggil api.rs). Mengembalikan hasil + tanda `baru`:
-/// true = deteksi baru saja dijalankan, false = hasil dari simpanan
-/// komputer (tidak diperiksa ulang — "deteksi sekali saja").
-pub fn cek(state: &AppState, paksa: bool) -> (HasilDeteksi, bool) {
+/// Cek utama (dipanggil api.rs). Mengembalikan (hasil, tanda-baru,
+/// daftar alat KURANG yang belum pernah dilaporkan):
+/// - baru = true : deteksi baru saja dijalankan;
+/// - baru = false: hasil dari simpanan komputer (tidak diperiksa ulang —
+///   "deteksi sekali saja");
+/// - kurang_baru = id alat yang KURANG dan BELUM pernah dinotifikasikan
+///   — HANYA ini yang membuat spanduk notif muncul (v1.99: sekali saja,
+///   bertahan lintas pembaruan aplikasi).
+pub fn cek(state: &AppState, paksa: bool) -> (HasilDeteksi, bool, Vec<String>) {
     let va = versi_app();
     let path = path_simpanan(state);
     if !paksa {
         if let Some(h) = baca_simpanan(&path, &va) {
-            return (h, false);
+            let kb = kurang_baru(&h);
+            return (h, false, kb);
         }
     }
-    let hasil = deteksi_semua();
+    // simpanan lama dibaca APA ADANYA (versi berbeda pun) untuk dibawa
+    // titipannya ke hasil deteksi baru.
+    let lama = baca_simpanan_longgar(&path);
+    let mut hasil = deteksi_semua();
+    // v1.99: bawa titipan simpanan lama: daftar "sudah dilaporkan" +
+    // riwayat upaya pemasangan — inilah yang membuat notif TIDAK muncul
+    // lagi setiap pembaruan aplikasi.
+    if let Some(l) = &lama {
+        bawa_titipan(&mut hasil, l);
+    }
     simpan(&path, &hasil);
-    (hasil, true)
+    let kb = kurang_baru(&hasil);
+    (hasil, true, kb)
 }
 
 /// Jalur file simpanan: di sebelah config.json (permanen per komputer).
@@ -177,15 +252,99 @@ fn path_simpanan(state: &AppState) -> PathBuf {
         .unwrap_or_else(|| state.app_dir.join(NAMA_SIMPANAN))
 }
 
-/// Baca simpanan deteksi; None bila tidak ada / rusak / dibuat oleh
-/// versi aplikasi lain (deteksi lalu diulang sekali untuk versi baru).
-fn baca_simpanan(path: &Path, versi_sekarang: &str) -> Option<HasilDeteksi> {
+/// v1.99: baca simpanan deteksi APA ADANYA (boleh dibuat oleh versi
+/// aplikasi lain / memuat alat tidak lengkap) — dipakai untuk membawa
+/// titipan `dilaporkan` + `coba` saat deteksi ulang, dan sebagai dasar
+/// penyuntingan simpanan. None bila file tidak ada / rusak / kosong.
+fn baca_simpanan_longgar(path: &Path) -> Option<HasilDeteksi> {
     let teks = std::fs::read_to_string(path).ok()?;
     let h: HasilDeteksi = serde_json::from_str(&teks).ok()?;
-    if h.versi_app != versi_sekarang || h.alat.is_empty() {
+    if h.alat.is_empty() {
         return None;
     }
     Some(h)
+}
+
+/// v1.99: apakah simpanan SAH dipakai langsung tanpa deteksi ulang:
+/// versi aplikasi SAMA dan memuat semua alat yang dikenal versi ini.
+/// (v1.86-v1.98 hanya memeriksa versi + alat tidak kosong — simpanan
+/// hasil perbarui_simpanan_alat yang hanya memuat 1 alat bisa lolos dan
+/// membuat deteksi penuh tidak pernah dijalankan; kini ditutup.)
+fn simpanan_sah(h: &HasilDeteksi, versi_sekarang: &str) -> bool {
+    h.versi_app == versi_sekarang
+        && ID_ALAT
+            .iter()
+            .all(|id| h.alat.iter().any(|a| a.id == *id))
+}
+
+/// Baca simpanan deteksi yang SAH untuk versi sekarang (bentuk lama dari
+/// fungsi ini — kini memakai baca_simpanan_longgar + simpanan_sah).
+fn baca_simpanan(path: &Path, versi_sekarang: &str) -> Option<HasilDeteksi> {
+    baca_simpanan_longgar(path).filter(|h| simpanan_sah(h, versi_sekarang))
+}
+
+/// v1.99: id alat yang KURANG dan BELUM pernah dilaporkan ke pengguna —
+/// hanya ini yang memunculkan spanduk notifikasi (murni — diuji unit).
+pub fn kurang_baru(h: &HasilDeteksi) -> Vec<String> {
+    h.alat
+        .iter()
+        .filter(|a| !a.ada && !h.dilaporkan.iter().any(|d| d == &a.id))
+        .map(|a| a.id.clone())
+        .collect()
+}
+
+/// v1.99: bawa "titipan" dari simpanan lama ke hasil deteksi baru
+/// (dipanggil saat deteksi ulang — termasuk setelah PEMBARUAN aplikasi):
+/// - dilaporkan: hanya id yang MASIH kurang (yang sudah terpasang
+///   dibuang — bila suatu saat hilang lagi, notif muncul sekali lagi);
+/// - coba: riwayat upaya pemasangan (dasar jeda backoff otomatis).
+/// Murni — diuji unit.
+fn bawa_titipan(hasil: &mut HasilDeteksi, lama: &HasilDeteksi) {
+    hasil.dilaporkan = lama
+        .dilaporkan
+        .iter()
+        .filter(|id| hasil.alat.iter().any(|a| &a.id == *id && !a.ada))
+        .cloned()
+        .collect();
+    hasil.coba = lama.coba.clone();
+}
+
+/// v1.99: tandai alat yang kurang SUDAH DILAPORKAN ke pengguna (dipanggil
+/// endpoint /api/deteksi/ack setelah spanduk tampil) — tersimpan ke
+/// deteksi.json sehingga notif tidak muncul lagi sampai ada alat BARU
+/// yang kurang. Id tak dikenal / yang sebenarnya terpasang diabaikan.
+pub fn tandai_dilaporkan(state: &AppState, ids: &[String]) {
+    let sah: Vec<String> = ids
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| ID_ALAT.contains(&s.as_str()))
+        .collect();
+    if sah.is_empty() {
+        return;
+    }
+    ubah_simpanan(state, |h| {
+        for id in &sah {
+            let kurang = h.alat.iter().any(|a| &a.id == id && !a.ada);
+            if kurang && !h.dilaporkan.contains(id) {
+                h.dilaporkan.push(id.clone());
+            }
+        }
+    });
+}
+
+/// v1.99: ubah simpanan deteksi.json lewat penutup (baca-ubah-tulis
+/// atomik) — dipakai tandai_dilaporkan / catat_coba_*.
+fn ubah_simpanan(state: &AppState, f: impl FnOnce(&mut HasilDeteksi)) {
+    let path = path_simpanan(state);
+    let mut hasil = baca_simpanan_longgar(&path).unwrap_or_else(|| HasilDeteksi {
+        versi_app: versi_app(),
+        waktu: crate::timefmt::display(crate::timefmt::now_ms()),
+        alat: Vec::new(),
+        dilaporkan: Vec::new(),
+        coba: std::collections::BTreeMap::new(),
+    });
+    f(&mut hasil);
+    simpan(&path, &hasil);
 }
 
 /// Simpan hasil deteksi secara atomik (tulis .tmp lalu rename) — file
@@ -311,6 +470,8 @@ fn deteksi_semua() -> HasilDeteksi {
         versi_app: versi_app(),
         waktu: crate::timefmt::display(crate::timefmt::now_ms()),
         alat,
+        dilaporkan: Vec::new(),
+        coba: std::collections::BTreeMap::new(),
     }
 }
 
@@ -367,15 +528,18 @@ fn git_exe() -> &'static str {
 }
 
 /// Perbarui SATU alat di file simpanan deteksi.json (dipanggil setelah
-/// pemasangan otomatis selesai). Bila simpanan tidak ada/tidak sah untuk
-/// versi sekarang, buat baru dari deteksi satu alat itu saja — simpanan
-/// penuh akan dibuat ulang pada pembukaan berikutnya bila versi beda.
+/// pemasangan otomatis selesai). v1.99: dibaca LONGGAR (versi aplikasi
+/// apa pun) supaya alat lain + titipan dilaporkan/coba tidak hilang;
+/// alat yang kini ADA dikeluarkan dari `dilaporkan` (bila suatu saat
+/// hilang lagi, notif muncul sekali lagi).
 pub fn perbarui_simpanan_alat(state: &AppState, id: &str, ada: bool, versi: &str) {
     let path = path_simpanan(state);
-    let mut hasil = baca_simpanan(&path, &versi_app()).unwrap_or(HasilDeteksi {
+    let mut hasil = baca_simpanan_longgar(&path).unwrap_or(HasilDeteksi {
         versi_app: versi_app(),
         waktu: crate::timefmt::display(crate::timefmt::now_ms()),
         alat: Vec::new(),
+        dilaporkan: Vec::new(),
+        coba: std::collections::BTreeMap::new(),
     });
     let nama = match id {
         "webview2" => "WebView2 Runtime",
@@ -397,6 +561,11 @@ pub fn perbarui_simpanan_alat(state: &AppState, id: &str, ada: bool, versi: &str
             keterangan: String::new(),
         });
     }
+    // v1.99: alat kini terpasang -> keluarkan dari daftar "sudah
+    // dilaporkan" (status kurangnya sudah tidak berlaku).
+    if ada {
+        hasil.dilaporkan.retain(|d| d != id);
+    }
     simpan(&path, &hasil);
 }
 
@@ -412,25 +581,81 @@ pub fn pasang_otomatis_aktif() -> bool {
     std::env::var_os("BLI_DETEKSI_PASANG_OFF").is_none()
 }
 
+/// v1.99: jeda minimal sebelum PEMASANGAN OTOMATIS diulang setelah gagal:
+/// 1 jam pada kegagalan pertama, BERLIPAT GANDA per kegagalan beruntun,
+/// maksimum 24 jam — aplikasi tidak mengunduh penginstal berulang-ulang
+/// setiap pembukaan saat koneksi mati / butuh hak admin. Tombol PASANG
+/// SEKARANG / COBA PASANG LAGI (manual) TIDAK memakai jeda ini.
+const JEDA_COBA_DASAR_MS: u64 = 60 * 60 * 1000;
+const JEDA_COBA_MAKS_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// Jeda backoff untuk satu catatan upaya (murni — diuji unit).
+/// Upaya terakhir BERHASIL (alat tetap tidak terdeteksi) -> jeda 0
+/// (dicoba lagi tiap sesi — keadaan aneh yang perlu diulang).
+fn jeda_coba(c: &CobaAlat) -> u64 {
+    if c.berhasil {
+        return 0;
+    }
+    let pangkat = c.gagal_berurutan.saturating_sub(1).min(5);
+    (JEDA_COBA_DASAR_MS << pangkat).min(JEDA_COBA_MAKS_MS)
+}
+
+/// Apakah pemasangan OTOMATIS alat ini boleh dinyalakan sekarang, atau
+/// masih dalam jeda backoff karena BARU SAJA gagal (murni — diuji unit).
+fn boleh_coba_otomatis(h: &HasilDeteksi, id: &str, kini_ms: u64) -> bool {
+    match h.coba.get(id) {
+        None => true,
+        Some(c) => c.berhasil || kini_ms.saturating_sub(c.waktu_ms) >= jeda_coba(c),
+    }
+}
+
+/// v1.99: catat upaya pemasangan MULAI ke deteksi.json (waktu sekarang;
+/// dianggap "belum berhasil" sampai catat_coba_hasil menuliskan hasilnya).
+fn catat_coba_mulai(state: &AppState, id: &str) {
+    ubah_simpanan(state, |h| {
+        let c = h.coba.entry(id.to_string()).or_default();
+        c.waktu_ms = crate::timefmt::now_ms();
+        c.berhasil = false;
+    });
+}
+
+/// v1.99: catat HASIL upaya pemasangan: berhasil -> kegagalan beruntun
+/// reset; gagal -> tambah satu (jeda berikutnya makin panjang).
+fn catat_coba_hasil(state: &AppState, id: &str, berhasil: bool) {
+    ubah_simpanan(state, |h| {
+        let c = h.coba.entry(id.to_string()).or_default();
+        c.berhasil = berhasil;
+        if berhasil {
+            c.gagal_berurutan = 0;
+        } else {
+            c.gagal_berurutan = c.gagal_berurutan.saturating_add(1);
+        }
+    });
+}
+
 /// v1.87: nyalakan PEMASANGAN OTOMATIS untuk semua alat yang belum
-/// terpasang pada hasil deteksi BARU. Berjalan di THREAD LATAR per alat —
-/// pemanggil (endpoint) langsung kembali tanpa menunggu. Setiap alat hanya
-/// dicoba SEKALI per jalannya aplikasi (status dicatat di state.pasang);
-/// gagal bisa diulang lewat tombol COBA PASANG LAGI (/api/deteksi/pasang).
+/// terpasang. v1.99: dipanggil SETIAP KALI status dibaca (bukan hanya
+/// saat deteksi baru) — inilah perbaikan "tidak mau menginstal otomatis";
+/// alat yang BARU SAJA gagal diberi JEDA backoff (riwayat tersimpan di
+/// deteksi.json) supaya penginstal tidak diunduh berulang-ulang.
 pub fn mulai_pemasangan_otomatis(state: &std::sync::Arc<AppState>, hasil: &HasilDeteksi) {
     if !pasang_diwindows() || !pasang_otomatis_aktif() {
         return;
     }
+    let kini = crate::timefmt::now_ms();
     for a in &hasil.alat {
-        if !a.ada {
+        if !a.ada && boleh_coba_otomatis(hasil, &a.id, kini) {
             mulai_pemasangan_alat(state, &a.id);
         }
     }
 }
 
-/// Nyalakan pemasangan satu alat (otomatis dari deteksi ATAU tombol COBA
-/// PASANG LAGI). Kembalikan true bila pemasangan BARU dimulai, false bila
-/// alat itu sedang berjalan / sudah dicoba pada sesi ini.
+/// Nyalakan pemasangan satu alat (otomatis dari status ATAU tombol
+/// PASANG SEKARANG / COBA PASANG LAGI — manual TIDAK memakai jeda).
+/// Kembalikan true bila pemasangan BARU dimulai, false bila alat itu
+/// sedang berjalan / sudah selesai pada sesi ini.
+/// v1.99: setiap upaya TERCATAT ke deteksi.json (waktu + hasil) — dasar
+/// jeda backoff pemasangan otomatis berikutnya.
 pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool {
     let sudah = {
         let p = state.pasang.lock().unwrap();
@@ -446,6 +671,7 @@ pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool
         let mut p = state.pasang.lock().unwrap();
         p.insert(id.to_string(), InfoPasang::berjalan());
     }
+    catat_coba_mulai(state, id);
     let (st, idv) = (state.clone(), id.to_string());
     std::thread::spawn(move || {
         let nama = nama_alat(&idv);
@@ -458,6 +684,7 @@ pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool
                 let (ada, versi) = deteksi_satu(&idv);
                 if ada {
                     perbarui_simpanan_alat(&st, &idv, true, &versi);
+                    catat_coba_hasil(&st, &idv, true);
                     let mut p = st.pasang.lock().unwrap();
                     p.insert(
                         idv.clone(),
@@ -468,6 +695,7 @@ pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool
                     );
                     st.log_line("info", &format!("Pemasangan otomatis {} BERHASIL ({})", nama, versi));
                 } else {
+                    catat_coba_hasil(&st, &idv, false);
                     let mut p = st.pasang.lock().unwrap();
                     p.insert(
                         idv.clone(),
@@ -483,6 +711,7 @@ pub fn mulai_pemasangan_alat(state: &std::sync::Arc<AppState>, id: &str) -> bool
                 }
             }
             Err(e) => {
+                catat_coba_hasil(&st, &idv, false);
                 let mut p = st.pasang.lock().unwrap();
                 p.insert(idv.clone(), InfoPasang::baru("gagal", &e));
                 st.log_line("warn", &format!("Pemasangan otomatis {} GAGAL: {}", nama, e));
@@ -901,29 +1130,204 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("deteksi.json");
+        // v1.99: simpanan sah harus memuat SEMUA alat yang dikenal —
+        // fungsi bantu membuat simpanan lengkap 4 alat.
         let hasil = HasilDeteksi {
             versi_app: "1.87.0".into(),
             waktu: "2026-12-25 08:00:00".into(),
-            alat: vec![AlatHasil {
-                id: "rust".into(),
-                nama: "Rust (cargo)".into(),
-                ada: true,
-                versi: "cargo 1.83.0".into(),
-                wajib: false,
-                keterangan: "ket".into(),
-            }],
+            alat: vec![
+                AlatHasil { id: "webview2".into(), nama: "w".into(), ada: true, versi: "1".into(), wajib: true, keterangan: String::new() },
+                AlatHasil { id: "vcredist".into(), nama: "v".into(), ada: true, versi: "1".into(), wajib: false, keterangan: String::new() },
+                AlatHasil { id: "rust".into(), nama: "Rust (cargo)".into(), ada: true, versi: "cargo 1.83.0".into(), wajib: false, keterangan: "ket".into() },
+                AlatHasil { id: "git".into(), nama: "g".into(), ada: true, versi: "git 2.40".into(), wajib: false, keterangan: String::new() },
+            ],
+            dilaporkan: vec!["git".into()],
+            coba: std::collections::BTreeMap::new(),
         };
         simpan(&path, &hasil);
-        // versi sama -> terbaca (deteksi tidak diulang)
+        // versi sama + alat lengkap -> terbaca (deteksi tidak diulang)
         let baca = baca_simpanan(&path, "1.87.0").expect("simpanan sah");
         assert_eq!(baca.versi_app, "1.87.0");
-        assert_eq!(baca.alat.len(), 1);
-        assert_eq!(baca.alat[0].versi, "cargo 1.83.0");
+        assert_eq!(baca.alat.len(), 4);
+        assert_eq!(baca.alat[2].versi, "cargo 1.83.0");
+        // v1.99: titipan dilaporkan ikut tersimpan/terbaca
+        assert_eq!(baca.dilaporkan, vec!["git".to_string()]);
         // versi aplikasi berubah -> simpanan tidak dipakai (deteksi ulang)
         assert!(baca_simpanan(&path, "1.88.0").is_none());
         // isi rusak -> tidak dipakai
         std::fs::write(&path, "bukan json").unwrap();
         assert!(baca_simpanan(&path, "1.87.0").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_simpanan_versi_lama_tanpa_field_baru_terbaca() {
+        // v1.99: simpanan generasi v1.86-v1.98 (TANPA dilaporkan/coba)
+        // harus tetap terbaca longgar — serde default field kosong.
+        let dir = std::env::temp_dir().join(format!("bli-dtk9-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("deteksi.json");
+        std::fs::write(
+            &path,
+            r#"{"versi_app":"1.98.0","waktu":"x","alat":[{"id":"rust","nama":"Rust (cargo)","ada":false,"versi":"","wajib":false,"keterangan":"k"}]}"#,
+        )
+        .unwrap();
+        let h = baca_simpanan_longgar(&path).expect("simpanan lama terbaca");
+        assert_eq!(h.versi_app, "1.98.0");
+        assert!(h.dilaporkan.is_empty());
+        assert!(h.coba.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_simpanan_alat_tidak_lengkap_tidak_sah() {
+        // v1.99: simpanan versi SAMA tetapi hanya memuat 1 alat (bisa
+        // terjadi generasi lama dari perbarui_simpanan_alat) TIDAK sah —
+        // deteksi penuh harus dijalankan ulang.
+        let dir = std::env::temp_dir().join(format!("bli-dtk10-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("deteksi.json");
+        let satu = HasilDeteksi {
+            versi_app: "1.87.0".into(),
+            waktu: "x".into(),
+            alat: vec![AlatHasil {
+                id: "rust".into(),
+                nama: "Rust (cargo)".into(),
+                ada: true,
+                versi: "v".into(),
+                wajib: false,
+                keterangan: String::new(),
+            }],
+            dilaporkan: Vec::new(),
+            coba: std::collections::BTreeMap::new(),
+        };
+        simpan(&path, &satu);
+        assert!(baca_simpanan(&path, "1.87.0").is_none());
+        // longgar tetap terbaca (untuk titipan / penyuntingan)
+        assert!(baca_simpanan_longgar(&path).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_kurang_baru_dan_bawa_titipan() {
+        // v1.99: inti "notif sekali saja + bertahan lintas pembaruan".
+        let mut lama = HasilDeteksi {
+            versi_app: "1.98.0".into(),
+            waktu: "x".into(),
+            alat: vec![
+                AlatHasil { id: "webview2".into(), nama: "w".into(), ada: true, versi: "1".into(), wajib: true, keterangan: String::new() },
+                AlatHasil { id: "vcredist".into(), nama: "v".into(), ada: true, versi: "1".into(), wajib: false, keterangan: String::new() },
+                AlatHasil { id: "rust".into(), nama: "r".into(), ada: false, versi: String::new(), wajib: false, keterangan: String::new() },
+                AlatHasil { id: "git".into(), nama: "g".into(), ada: false, versi: String::new(), wajib: false, keterangan: String::new() },
+            ],
+            dilaporkan: vec!["rust".into(), "git".into()],
+            coba: std::collections::BTreeMap::new(),
+        };
+        lama.coba.insert(
+            "rust".into(),
+            CobaAlat { waktu_ms: 1000, berhasil: false, gagal_berurutan: 2 },
+        );
+        // belum ada laporan -> semua yang kurang dianggap BARU
+        lama.dilaporkan.clear();
+        assert_eq!(kurang_baru(&lama), vec!["rust".to_string(), "git".to_string()]);
+        // sudah dilaporkan -> kosong (notif tidak muncul lagi)
+        lama.dilaporkan = vec!["rust".into(), "git".into()];
+        assert!(kurang_baru(&lama).is_empty());
+
+        // bawa_titipan: pembaruan aplikasi -> deteksi ulang; git kini
+        // TERPASANG (dibuarkan dari dilaporkan), rust masih kurang
+        // (dilaporkan dibawa — notif tidak muncul lagi untuk rust).
+        let mut baru = HasilDeteksi {
+            versi_app: "1.99.0".into(),
+            waktu: "y".into(),
+            alat: vec![
+                AlatHasil { id: "webview2".into(), nama: "w".into(), ada: true, versi: "1".into(), wajib: true, keterangan: String::new() },
+                AlatHasil { id: "vcredist".into(), nama: "v".into(), ada: true, versi: "1".into(), wajib: false, keterangan: String::new() },
+                AlatHasil { id: "rust".into(), nama: "r".into(), ada: false, versi: String::new(), wajib: false, keterangan: String::new() },
+                AlatHasil { id: "git".into(), nama: "g".into(), ada: true, versi: "git 2.50".into(), wajib: false, keterangan: String::new() },
+            ],
+            dilaporkan: Vec::new(),
+            coba: std::collections::BTreeMap::new(),
+        };
+        bawa_titipan(&mut baru, &lama);
+        assert_eq!(baru.dilaporkan, vec!["rust".to_string()]);
+        assert!(kurang_baru(&baru).is_empty(), "setelah pembaruan tidak ada notif baru");
+        // riwayat upaya pemasangan ikut dibawa (dasar jeda backoff)
+        assert_eq!(baru.coba.get("rust").unwrap().gagal_berurutan, 2);
+        // rust kemudian TERPASANG (mis. lewat pemasangan otomatis — di
+        // jalur nyata perbarui_simpanan_alat membersihkan dilaporkan)
+        baru.alat[2].ada = true;
+        baru.dilaporkan.retain(|d| d != "rust");
+        assert!(kurang_baru(&baru).is_empty());
+        // ...lalu HILANG lagi -> dianggap BARU -> notif sekali lagi
+        baru.alat[2].ada = false;
+        assert_eq!(kurang_baru(&baru), vec!["rust".to_string()]);
+    }
+
+    #[test]
+    fn test_jeda_coba_dan_boleh_coba_otomatis() {
+        let jam = 60 * 60 * 1000u64;
+        // gagal ke-1 -> jeda 1 jam; ke-2 -> 2 jam; ke-6+ -> maks 24 jam
+        assert_eq!(jeda_coba(&CobaAlat { waktu_ms: 0, berhasil: false, gagal_berurutan: 1 }), jam);
+        assert_eq!(jeda_coba(&CobaAlat { waktu_ms: 0, berhasil: false, gagal_berurutan: 2 }), 2 * jam);
+        assert_eq!(jeda_coba(&CobaAlat { waktu_ms: 0, berhasil: false, gagal_berurutan: 6 }), 24 * jam);
+        // upaya terakhir BERHASIL -> tidak ada jeda (boleh tiap sesi)
+        assert_eq!(jeda_coba(&CobaAlat { waktu_ms: 0, berhasil: true, gagal_berurutan: 0 }), 0);
+
+        let mut h = HasilDeteksi {
+            versi_app: "1".into(),
+            waktu: String::new(),
+            alat: Vec::new(),
+            dilaporkan: Vec::new(),
+            coba: std::collections::BTreeMap::new(),
+        };
+        let kini: u64 = 10_000_000_000;
+        // tanpa riwayat -> boleh
+        assert!(boleh_coba_otomatis(&h, "rust", kini));
+        // baru saja gagal (30 menit lalu, jeda 1 jam) -> TIDAK boleh otomatis
+        h.coba.insert(
+            "rust".into(),
+            CobaAlat { waktu_ms: kini - 30 * 60 * 1000, berhasil: false, gagal_berurutan: 1 },
+        );
+        assert!(!boleh_coba_otomatis(&h, "rust", kini));
+        // sudah lewat jeda -> boleh lagi
+        assert!(boleh_coba_otomatis(&h, "rust", kini + 31 * 60 * 1000));
+    }
+
+    #[test]
+    fn test_tandai_dilaporkan() {
+        // v1.99: endpoint /api/deteksi/ack hanya menandai alat yang
+        // memang sedang KURANG; id tak dikenal / alat terpasang diabaikan.
+        let dir = std::env::temp_dir().join(format!("bli-dtk11-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = crate::state::AppState::new(
+            "t".into(),
+            dir.clone(),
+            dir.join("config.json"),
+        );
+        let awal = HasilDeteksi {
+            versi_app: versi_app(),
+            waktu: "x".into(),
+            alat: vec![
+                AlatHasil { id: "webview2".into(), nama: "w".into(), ada: true, versi: "1".into(), wajib: true, keterangan: String::new() },
+                AlatHasil { id: "vcredist".into(), nama: "v".into(), ada: true, versi: "1".into(), wajib: false, keterangan: String::new() },
+                AlatHasil { id: "rust".into(), nama: "r".into(), ada: false, versi: String::new(), wajib: false, keterangan: String::new() },
+                AlatHasil { id: "git".into(), nama: "g".into(), ada: false, versi: String::new(), wajib: false, keterangan: String::new() },
+            ],
+            dilaporkan: Vec::new(),
+            coba: std::collections::BTreeMap::new(),
+        };
+        simpan(&path_simpanan(&state), &awal);
+        tandai_dilaporkan(&state, &["rust".into(), "git".into(), "hantu".into(), "webview2".into()]);
+        let baca = baca_simpanan_longgar(&path_simpanan(&state)).unwrap();
+        assert_eq!(baca.dilaporkan, vec!["rust".to_string(), "git".to_string()]);
+        // tandai ulang tidak mendobel
+        tandai_dilaporkan(&state, &["rust".into()]);
+        let baca = baca_simpanan_longgar(&path_simpanan(&state)).unwrap();
+        assert_eq!(baca.dilaporkan.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -936,6 +1340,8 @@ mod tests {
                 AlatHasil { id: "webview2".into(), nama: "w".into(), ada: true, versi: "1".into(), wajib: true, keterangan: String::new() },
                 AlatHasil { id: "rust".into(), nama: "r".into(), ada: false, versi: String::new(), wajib: false, keterangan: String::new() },
             ],
+            dilaporkan: Vec::new(),
+            coba: std::collections::BTreeMap::new(),
         };
         assert!(h.semua_wajib_ada()); // wajib ada, opsional kurang -> ok
         assert!(!h.semua_ada());
@@ -1051,7 +1457,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let state = crate::state::AppState::new("t".into(), dir.clone(), dir.join("config.json"));
-        // simpanan awal: rust tidak ada
+        // simpanan awal: rust tidak ada, SUDAH dilaporkan kurang
         let awal = HasilDeteksi {
             versi_app: versi_app(),
             waktu: "x".into(),
@@ -1063,17 +1469,21 @@ mod tests {
                 wajib: false,
                 keterangan: "k".into(),
             }],
+            dilaporkan: vec!["rust".into()],
+            coba: std::collections::BTreeMap::new(),
         };
         simpan(&path_simpanan(&state), &awal);
-        // setelah pemasangan otomatis: rust terpasang
+        // setelah pemasangan otomatis: rust terpasang (+ keluar dari
+        // dilaporkan — v1.99: bila suatu saat hilang lagi, notif sekali lagi)
         perbarui_simpanan_alat(&state, "rust", true, "cargo 1.101.0");
-        let baca = baca_simpanan(&path_simpanan(&state), &versi_app()).unwrap();
+        let baca = baca_simpanan_longgar(&path_simpanan(&state)).unwrap();
         let rust = baca.alat.iter().find(|a| a.id == "rust").unwrap();
         assert!(rust.ada);
         assert_eq!(rust.versi, "cargo 1.101.0");
+        assert!(!baca.dilaporkan.contains(&"rust".to_string()));
         // alat baru (belum ada di simpanan) ditambahkan, webview2 = wajib
         perbarui_simpanan_alat(&state, "webview2", true, "131.0.2903.63");
-        let baca = baca_simpanan(&path_simpanan(&state), &versi_app()).unwrap();
+        let baca = baca_simpanan_longgar(&path_simpanan(&state)).unwrap();
         let wv = baca.alat.iter().find(|a| a.id == "webview2").unwrap();
         assert!(wv.ada);
         assert!(wv.wajib);
@@ -1103,6 +1513,8 @@ mod tests {
                     wajib: false,
                     keterangan: "k".into(),
                 }],
+                dilaporkan: Vec::new(),
+                coba: std::collections::BTreeMap::new(),
             };
             mulai_pemasangan_otomatis(&state, &hasil);
             let p = state.pasang.lock().unwrap();

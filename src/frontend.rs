@@ -31,7 +31,7 @@ use std::path::PathBuf;
 pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 <html lang="id">
 <head>
-<meta name="npb-version" content="v1.98">
+<meta name="npb-version" content="v1.99">
 <script id="npbNative">
 /* NPB NYELL: jembatan file LANGSUNG ke folder data (aktif hanya di NPB NYELL.exe; di browser biasa tidak berbuat apa-apa).
    Meniru FileSystemDirectoryHandle sehingga seluruh kode aplikasi tetap sama, tanpa dialog izin. */
@@ -194,6 +194,11 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       h+="<h4 style='margin:14px 0 4px'>Pembaruan otomatis dari repo GitHub</h4>";
       h+="<div style='margin:4px 0'><input id='npbGhRepo' placeholder='mis. https://github.com/USER/Bli' value='"+esc(gr)+"' style='width:70%;padding:5px 8px;border:1px solid #bbb;border-radius:6px;font:13px system-ui'></div>";
       h+="<div style='margin:4px 0'><button class='s' id='npbGhCheck'>CEK PEMBARUAN GITHUB</button> <span style='font-size:12px;color:#555'>repo PUBLIC; versi dari dist/VERSION.txt; paket dari dist/Bli-update.zip</span></div>";
+      /* v1.99: pintu manual ke pemeriksaan APLIKASI PENDUKUNG — spanduk
+         deteksi otomatis hanya muncul saat ada alat BARU yang kurang, maka
+         butuh tempat membukanya lagi kapan pun (cek ulang / pasang alat
+         yang kurang lewat tombol PASANG SEKARANG). */
+      h+="<div style='margin:4px 0'><button class='s' id='npbDetCek'>CEK APLIKASI PENDUKUNG</button> <span style='font-size:12px;color:#555'>WebView2 / VC++ Redist / Rust / Git</span></div>";
       h+="<h4 style='margin:14px 0 4px'>Kembalikan versi sebelumnya</h4>";
       if(!v.backups.length&&!v.custom)h+="<div>Belum ada cadangan versi.</div>";else{
         h+="<table>";
@@ -248,6 +253,10 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       /* v1.74: tombol CEK PEMBARUAN GITHUB */
       var gc=c.querySelector("#npbGhCheck");
       if(gc)gc.onclick=function(){ghCheck();};
+      /* v1.99: tombol CEK APLIKASI PENDUKUNG — buka spanduk deteksi
+         (paksa=true: pemeriksaan ulang + tampil apa pun hasilnya). */
+      var dc=c.querySelector("#npbDetCek");
+      if(dc)dc.onclick=function(){close();if(window.__NPB_DETEKSI_CEK__)window.__NPB_DETEKSI_CEK__();};
     }
     var NPB_KEEP=10;
     /* v1.16: inti pembatasan cadangan — SEYAP 100%. Dijalankan otomatis TEPAT
@@ -916,7 +925,30 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
 })();
 </script>
 <script id="npbDeteksi">
-/* ==================== NPB NYELL v1.88 — DETEKSI APLIKASI PENDUKUNG + PEMASANGAN OTOMATIS ====================
+/* ==================== NPB NYELL v1.99 — NOTIF DETEKSI SEKALI SAJA (LINTAS PEMBARUAN) + PASANG SEKARANG ====================
+   Laporan pengguna: "setiap update notife tersebut muncul terus padahal
+   sudah tersimpan di komputer riwayatnya, dan untuk install paksa jika
+   tidak memiliki aplikasi yang dibutuhkan tidak bekerja / tidak mau
+   menginstal otomatis". Perbaikan v1.99:
+   - NOTIF SEKALI SAJA: spanduk deteksi kini hanya muncul bila ada alat
+     BARU yang kurang (belum pernah dilaporkan). Setelah tampil, frontend
+     memanggil /api/deteksi/ack — riwayat "sudah dibaca" TERSIMPAN di
+     deteksi.json dan DIBAWA LINTAS PEMBARUAN APLIKASI, sehingga notif
+     TIDAK muncul lagi setiap update / pembukaan untuk alat yang sama.
+     (Dulu spanduk muncul kapan pun `!ok || !lengkap` — di PC tanpa
+     rust/git berarti SETIAP pembukaan + setiap ganti versi.)
+   - PEMASANGAN OTOMATIS YANG BENAR-BENAR JALAN: host kini menyalakan
+     pemasangan otomatis SETIAP kali status dibaca untuk alat yang kurang
+     (dulu hanya saat deteksi baru); upaya yang gagal diulang otomatis
+     dengan jeda backoff (1 jam -> 24 jam, tersimpan di komputer).
+   - TOMBOL PASANG SEKARANG: setiap alat yang kurang kini punya tombol
+     pemasangan manual (dulu hanya "COBA PASANG LAGI" setelah gagal pada
+     sesi berjalan — alat kurang dari simpanan tidak punya tombol sama
+     sekali). Tombol manual tidak memakai jeda backoff.
+   - TOMBOL CEK APLIKASI PENDUKUNG di jendela versi: membuka kembali
+     spanduk deteksi kapan pun (pemeriksaan ulang paksa).
+
+   ==================== (v1.86-v1.88 — deteksi aplikasi pendukung) ====================
    Permintaan pengguna (v1.88): "muncul keterangan ketika aplikasi dibuka
    di PC yang tidak punya aplikasi pendukung seperti rust dll, harusnya
    fitur deteksi dipakai untuk hal semacam ini" (galat sistem
@@ -978,10 +1010,15 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
       var statusTeks=ip?ip.teks:esc(a.ada?(a.versi||"terpasang"):"TIDAK terpasang");
       h+="<div style='margin:3px 0'><b style='color:"+warn+"'>"+ikon+"</b> <b>"+esc(a.nama)+"</b> — "+statusTeks+(a.wajib?" <span style='color:#a33;font-weight:700'>(WAJIB)</span>":"")+"</div>";
       if(!a.ada&&!ip)h+="<div style='font:11px system-ui;color:#777;margin:0 0 4px 18px;line-height:1.45'>"+esc(a.keterangan||"")+"</div>";
+      /* v1.99: tombol PASANG SEKARANG untuk SETIAP alat yang kurang
+         (dulu hanya "COBA PASANG LAGI" muncul bila ada upaya GAGAL pada
+         sesi ini — alat yang kurang dari simpanan komputer tidak punya
+         tombol apa pun: "install paksa tidak bekerja"). */
+      if(!a.ada&&!ip&&d.pasangOtomatis)h+="<div style='margin:2px 0 6px 18px'><button data-pasang='"+esc(a.id)+"' style='font:600 11px system-ui;border:0;background:#1f3b63;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer'>PASANG SEKARANG</button></div>";
       if(ip&&ip.warna==="#a33")h+="<div style='margin:2px 0 6px 18px'><button data-pasang='"+esc(a.id)+"' style='font:600 11px system-ui;border:0;background:#a33;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer'>COBA PASANG LAGI</button></div>";
     });
     h+="</div>";
-    h+="<div style='font:11px system-ui;color:#999;margin-top:6px;line-height:1.4'>Hasil deteksi TERSIMPAN di komputer ini — pemeriksaan hanya sekali per versi aplikasi."+(d.pasangOtomatis?" Alat yang belum terpasang DIPASANG OTOMATIS oleh aplikasi (penginstal resmi, mode senyap).":" Pemasangan otomatis hanya berjalan di Windows.")+"</div>";
+    h+="<div style='font:11px system-ui;color:#999;margin-top:6px;line-height:1.4'>Hasil deteksi TERSIMPAN di komputer ini — notifikasi hanya muncul SEKALI untuk alat yang BARU terdeteksi kurang (riwayat tersimpan &amp; dibawa lintas pembaruan aplikasi — tidak muncul terus setiap update)."+(d.pasangOtomatis?" Alat yang belum terpasang DIPASANG OTOMATIS oleh aplikasi (penginstal resmi, mode senyap; bila gagal diulang otomatis dengan jeda makin panjang).":" Pemasangan otomatis hanya berjalan di Windows.")+"</div>";
     var box=document.createElement("div");
     box.id="npbDeteksiBox";
     /* v1.86: kiri-bawah + z-index di atas gerbang login (#npbGate 999999) dan
@@ -1022,17 +1059,39 @@ pub const INDEX_HTML: &str = r####"<!DOCTYPE html>
     try{
       var d=await window.__NPB.post("deteksi/status",{paksa:!!paksa});
       if(!d||!d.alat)return;
-      var masalah=!d.ok||!d.lengkap;
       var sedang=false;
       for(var k in (d.memasang||{})){if(d.memasang[k]&&d.memasang[k].status==="berjalan")sedang=true;}
-      if(!d.baru&&!masalah&&!sedang)return;   /* simpanan oke: pernah dinotifasikan — diam */
+      /* v1.99: host baru membalas kurangBaru (alat kurang yang belum
+         pernah dilaporkan). Spanduk HANYA muncul bila ada alat BARU yang
+         kurang — riwayat tersimpan di komputer dan DIBAWA LINTAS
+         PEMBARUAN APLIKASI — atau sedang memasang / pengguna menekan
+         CEK ULANG. TIDAK LAGI muncul terus di setiap update/pembukaan
+         hanya karena ada alat opsional yang kurang (dulu: `!d.ok||
+         !d.lengkap` selalu true di PC tanpa rust/git -> spanduk muncul
+         terus). Host lama (exe belum v1.99): pakai perilaku lama. */
+      var hostLama=!Array.isArray(d.kurangBaru);
+      var kb=hostLama?[]:(d.kurangBaru||[]);
+      var masalah=!d.ok||!d.lengkap;
+      if(hostLama){
+        if(!paksa&&!d.baru&&!masalah&&!sedang)return;
+      }else if(!paksa&&!sedang&&kb.length===0){
+        return;
+      }
       tampil(d);
+      /* v1.99: tandai "sudah dibaca" ke host (deteksi/ack) — pembukaan &
+         pembaruan berikutnya tidak menampilkan notif yang sama lagi. */
+      if(!hostLama&&kb.length){try{await window.__NPB.post("deteksi/ack",{ids:kb});}catch(e2){}}
     }catch(e){/* host lama tanpa endpoint deteksi: diam — aplikasi tetap jalan */}
   }
   function mulai(){
     if(!window.__NPB||!window.__NPB.post)return;   /* hanya di dalam aplikasi (exe) */
     cek(false);
   }
+  /* v1.99: pintu manual — tombol "CEK APLIKASI PENDUKUNG" di jendela
+     versi memanggil ini untuk membuka kembali pemeriksaan & notifikasi
+     deteksi kapan pun (spanduk otomatis hanya muncul saat ada alat BARU
+     yang kurang / pemasangan berjalan). */
+  window.__NPB_DETEKSI_CEK__=function(){cek(true);};
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mulai);else mulai();
 })();
 </script>
