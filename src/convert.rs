@@ -330,6 +330,173 @@ pub fn read_csv_auto(text: &str, name: &str) -> Result<CsvTable, String> {
     }
 }
 
+// ================= CSV STREAMING (v2.4) =================
+//
+// read_csv_auto menahan SELURUH isi file dalam memori sekaligus:
+// Vec<Vec<String>> intermediate + Vec<HashMap<String, Option<String>>>
+// per baris — untuk file 300 ribu baris itu ~300 MB transien per file.
+// Dengan 26 file prdDD.csv dibaca berurutan, alokasi kecil yang sudah
+// dibebaskan tidak selalu dikembalikan OS -> RSS menetap di puncak
+// (dihitung di mesin uji: 300 ribu PLU -> RSS 1,9 GB) dan di PC Windows
+// 4 GB (masih menjalankan WebView2) proses DIBUNUH OS = aplikasi close
+// sendiri saat proses minor berjalan (laporan pemilik).
+//
+// CsvRowIter/CsvDictIter mem-parse baris DEMI BARIS dengan semantik
+// PERSIS parse_csv/parse_csv_dict (mesin status yang sama), jadi pemakaian
+// memori konstan kecil berapa pun besar file-nya. Semantik akses sel via
+// pstr_idx/nstr_idx meniru pstr_get/nstr_get (kolom tak ada / baris
+// pendek -> "None" / "").
+
+/// Iterator baris CSV dengan semantik persis parse_csv: quote hanya di awal
+/// field, escape "" di dalam kutip, newline di dalam kutip ikut terbaca,
+/// baris benar-benar kosong tidak menghasilkan baris.
+pub struct CsvRowIter<'a> {
+    ch: std::iter::Peekable<std::str::Chars<'a>>,
+    delim: char,
+}
+
+impl<'a> CsvRowIter<'a> {
+    pub fn new(text: &'a str, delim: char) -> Self {
+        CsvRowIter {
+            ch: text.chars().peekable(),
+            delim,
+        }
+    }
+}
+
+impl<'a> Iterator for CsvRowIter<'a> {
+    type Item = Vec<String>;
+
+    fn next(&mut self) -> Option<Vec<String>> {
+        let mut row: Vec<String> = Vec::new();
+        let mut field = String::new();
+        let mut in_q = false;
+        let mut any = false;
+        while let Some(c) = self.ch.next() {
+            if in_q {
+                if c == '"' {
+                    if self.ch.peek() == Some(&'"') {
+                        field.push('"');
+                        let _ = self.ch.next();
+                    } else {
+                        in_q = false;
+                    }
+                } else {
+                    field.push(c);
+                }
+                continue;
+            }
+            if c == '"' && field.is_empty() {
+                in_q = true;
+                any = true;
+                continue;
+            }
+            if c == '\n' || c == '\r' {
+                if c == '\r' && self.ch.peek() == Some(&'\n') {
+                    let _ = self.ch.next();
+                }
+                if any || !row.is_empty() || !field.is_empty() {
+                    row.push(std::mem::take(&mut field));
+                    return Some(row);
+                }
+                row.clear();
+                field.clear();
+                any = false;
+                continue;
+            }
+            if c == self.delim {
+                row.push(std::mem::take(&mut field));
+                any = true;
+                continue;
+            }
+            field.push(c);
+            any = true;
+        }
+        // akhir teks: baris terakhir tanpa newline
+        if any || !row.is_empty() || !field.is_empty() {
+            row.push(field);
+            Some(row)
+        } else {
+            None
+        }
+    }
+}
+
+/// DictReader streaming: baris pertama = header (seperti parse_csv_dict);
+/// find_col mengembalikan INDEKS kolom dengan semantik find_col_js
+/// (trim+lowercase, kandidat berurutan, nama duplikat: kemunculan
+/// TERAKHIR menang — persis insert-terakhir-menang HashMap).
+pub struct CsvDictIter<'a> {
+    rows: CsvRowIter<'a>,
+    pub headers: Vec<String>,
+    hidx: HashMap<String, usize>,
+}
+
+impl<'a> CsvDictIter<'a> {
+    pub fn new(text: &'a str, delim: char) -> Option<Self> {
+        let mut rows = CsvRowIter::new(text, delim);
+        let headers = rows.next()?;
+        // peta nama (trim+lower ala find_col_js) -> indeks; duplikat: terakhir
+        let mut hidx: HashMap<String, usize> = HashMap::new();
+        for (i, h) in headers.iter().enumerate() {
+            hidx.insert(crate::jsutil::js_trim(h).to_lowercase(), i);
+        }
+        Some(CsvDictIter {
+            rows,
+            headers,
+            hidx,
+        })
+    }
+
+    /// Semantik find_col_js: kandidat pertama yang cocok (trim+lowercase).
+    pub fn find_col(&self, candidates: &[&str]) -> Option<usize> {
+        for c in candidates {
+            if let Some(i) = self.hidx.get(&crate::jsutil::js_trim(c).to_lowercase()) {
+                return Some(*i);
+            }
+        }
+        None
+    }
+}
+
+impl<'a> Iterator for CsvDictIter<'a> {
+    type Item = Vec<String>;
+
+    fn next(&mut self) -> Option<Vec<String>> {
+        self.rows.next()
+    }
+}
+
+/// PStr-by-index JS: kolom tak ada / baris pendek -> "None" (str(None) Python).
+pub fn pstr_idx(row: &[String], idx: Option<usize>) -> String {
+    match idx {
+        Some(i) if i < row.len() => row[i].clone(),
+        _ => "None".to_string(),
+    }
+}
+
+/// NStr-by-index JS: kolom tak ada / baris pendek -> "".
+pub fn nstr_idx(row: &[String], idx: Option<usize>) -> String {
+    match idx {
+        Some(i) if i < row.len() => row[i].clone(),
+        _ => String::new(),
+    }
+}
+
+/// Versi streaming read_csv_auto: delimiter dideteksi dari 8192 karakter
+/// pertama (sama), baris diparsing satu per satu. Error bila tak ada header.
+pub fn read_csv_stream<'a>(text: &'a str, name: &str) -> Result<CsvDictIter<'a>, String> {
+    let sample: String = text.chars().take(8192).collect();
+    let delim = detect_delim(&sample);
+    match CsvDictIter::new(text, delim) {
+        Some(t) => Ok(t),
+        None => Err(format!(
+            "Tidak dapat membaca file {}: Tidak ada header di {}",
+            name, name
+        )),
+    }
+}
+
 /// api.findCol JS: cocokkan nama kolom case-insensitive (trim); kandidat
 /// berurutan; nama header ASLI yang dikembalikan.
 pub fn find_col(headers: &[String], candidates: &[&str]) -> Option<String> {
@@ -1222,6 +1389,106 @@ fn format_js_qty(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// v2.4: parser streaming WAJIB setia 1:1 dengan parser memori lama
+    /// (read_csv_auto) pada semua jenis teks aneh: quote, escape "", CRLF,
+    /// LF, baris kosong, baris pendek/panjang, kolom duplikat, delimiter
+    /// non-koma, BOM di header, baris terakhir tanpa newline. Diferensial
+    /// penuh: hasil akses sel lama (HashMap) vs baru (indeks) harus identik.
+    #[test]
+    fn test_parser_streaming_identik_memori() {
+        let teks_uji: Vec<&str> = vec![
+            "a,b,c\r\n1,2,3\r\n4,5,6",
+            "a,b,c\n1,2,3\n",
+            "\r\n\r\na,b\r\nx,y",
+            "a;b;c\r\n1;2;3\r\n",
+            "a\tb\r\n1\t2",
+            "\"plu\",\"ket\"\r\n\"12\",\"a\"\"b\"\r\n",
+            "\"multi\nline\",b\r\nval,2\r\n",
+            "a,a,b\r\n1,2,3\r\n",
+            "\u{FEFF}plu,frac\r\n12,3\r\n",
+            "a,b,c\r\nshort\r\n",
+            "a,b,c\r\n1,2,3,4,5\r\n",
+            "a,b\r\n\"\",x\r\n",
+            "a,b\r\n\"quoted,,with\",x\r\n",
+            "a,b\r\n\r\n1,2\r\n\r\n",
+            "a,b\r\nv,\"end\"",
+            "\"a\",\"b\"\r\n\"1\",\"2\"",
+        ];
+        for t in teks_uji {
+            // parser lama (memori penuh)
+            let old = match read_csv_auto(t, "uji") {
+                Ok(o) => o,
+                Err(e) => panic!("parser lama gagal: {} | teks: {:?}", e, t),
+            };
+            // parser baru (streaming)
+            let new = match read_csv_stream(t, "uji") {
+                Ok(o) => o,
+                Err(e) => panic!("parser baru gagal: {} | teks: {:?}", e, t),
+            };
+            assert_eq!(old.headers, new.headers, "header beda: {:?}", t);
+            // semua pasangan nama-kolom (termasuk duplikat) dari header
+            let mut cols: Vec<String> = old.headers.clone();
+            cols.push("tak_ada".to_string());
+            // kumpulkan baris kedua mesin (header streaming disalin dulu)
+            let old_rows: Vec<HashMap<String, Option<String>>> = old.rows.clone();
+            let new_headers = new.headers.clone();
+            let new_rows: Vec<Vec<String>> = new.collect();
+            assert_eq!(
+                old_rows.len(),
+                new_rows.len(),
+                "jumlah baris beda: {:?}",
+                t
+            );
+            // peta nama -> indeks TERAKHIR (semantik dup: nilai terakhir menang)
+            let mut hidx: HashMap<String, usize> = HashMap::new();
+            for (i, h) in new_headers.iter().enumerate() {
+                hidx.insert(h.clone(), i);
+            }
+            for (ri, orow) in old_rows.iter().enumerate() {
+                let nrow = &new_rows[ri];
+                for c in &cols {
+                    // akses lama
+                    let old_pstr = match orow.get(c) {
+                        Some(Some(v)) => v.clone(),
+                        _ => "None".to_string(),
+                    };
+                    let old_nstr = match orow.get(c) {
+                        Some(Some(v)) => v.clone(),
+                        _ => String::new(),
+                    };
+                    // akses baru
+                    let idx = hidx.get(c).copied();
+                    let new_pstr = pstr_idx(nrow, idx);
+                    let new_nstr = nstr_idx(nrow, idx);
+                    assert_eq!(
+                        old_pstr, new_pstr,
+                        "PStr beda kolom '{}' baris {}: {:?}",
+                        c, ri, t
+                    );
+                    assert_eq!(
+                        old_nstr, new_nstr,
+                        "NStr beda kolom '{}' baris {}: {:?}",
+                        c, ri, t
+                    );
+                }
+            }
+            // find_col kandidat harus sepakat (nama asli vs indeks)
+            for c in ["A", "a", "b", "PLU", "tak_ada"] {
+                let o = find_col(&old.headers, &[c]);
+                let n = new_rows_header_find(&new_headers, c);
+                assert_eq!(o.is_some(), n.is_some(), "find_col beda utk {}: {:?}", c, t);
+            }
+        }
+    }
+
+    fn new_rows_header_find(headers: &[String], cand: &str) -> Option<usize> {
+        let mut hidx: HashMap<String, usize> = HashMap::new();
+        for (i, h) in headers.iter().enumerate() {
+            hidx.insert(h.trim().to_lowercase(), i);
+        }
+        hidx.get(&cand.trim().to_lowercase()).copied()
+    }
 
     #[test]
     fn test_js_round() {

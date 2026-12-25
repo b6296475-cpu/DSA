@@ -10,8 +10,46 @@ use tiny_http::{Header, Response};
 
 const WORKERS: usize = 6;
 
+/// v2.4: jaga RSS jangka panjang di Linux/glibc.
+/// Tiap thread pekerja punya arena malloc sendiri; endpoint convert berat
+/// (300 ribu PLU -> ratusan MB) yang mendarat di thread berbeda meninggalkan
+/// arena "bebas tapi tak dikembalikan OS" -> RSS membengkak LINIER antar
+/// proses (terukur 4 run: 0,37 -> 0,75 -> 1,13 -> 1,51 GB). Dua penawar:
+///   1. M_ARENA_MAX=2 sejak awal (arena dibagi, bukan digandakan), dan
+///   2. malloc_trim(0) setelah tiap permintaan /api/convert/* — halaman
+///      bebas di arena dikembalikan ke OS.
+/// Di Windows heap proses dibagi semua thread (LFH) sehingga pola ini tidak
+/// terjadi; kedua fungsi menjadi no-op di sana.
+#[cfg(target_os = "linux")]
+mod heap_linux {
+    // M_ARENA_MAX (glibc malloc.h) = -8
+    const M_ARENA_MAX: i32 = -8;
+    extern "C" {
+        fn mallopt(param: i32, value: i32) -> i32;
+        fn malloc_trim(pad: usize) -> i32;
+    }
+    pub fn pasang_batas_arena() {
+        // aman dipanggil sebelum thread lain hidup
+        unsafe {
+            mallopt(M_ARENA_MAX, 2);
+        }
+    }
+    pub fn trim() {
+        unsafe {
+            malloc_trim(0);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod heap_linux {
+    pub fn pasang_batas_arena() {}
+    pub fn trim() {}
+}
+
 /// Jalankan server pada listener yang sudah dibuat. Mengembalikan port.
 pub fn start(state: Arc<AppState>, listener: TcpListener) -> std::io::Result<u16> {
+    heap_linux::pasang_batas_arena();
     let port = listener.local_addr()?.port();
     let server = tiny_http::Server::from_listener(listener, None)
         .map_err(|e| std::io::Error::other(format!("{}", e)))?;
@@ -60,7 +98,16 @@ fn handle_request(state: &Arc<AppState>, mut req: tiny_http::Request) {
         Reply::Json(500, serde_json::json!({ "error": "Kesalahan internal", "code": "UnknownError" }))
     });
 
+    let berat = raw_url.starts_with("/api/convert/") || raw_url.starts_with("/api/perubahan");
     let _ = req.respond(build_response(reply));
+
+    // v2.4: endpoint convert memproses data besar (puluhan-ratusan MB);
+    // kembalikan halaman heap yang sudah bebas ke OS supaya aplikasi
+    // jangka panjang (proses minor berkali-kali) tidak membengkak
+    // (no-op di Windows — heap LFH di sana memang dibagi antar thread).
+    if berat {
+        heap_linux::trim();
+    }
 }
 
 fn too_large() -> Response<std::io::Cursor<Vec<u8>>> {

@@ -1655,73 +1655,17 @@ fn api_convert_perubahan(state: &AppState, body: &[u8]) -> Reply {
         }
     };
 
-    // tulis hasil: tabel & hasil CSV ber-BOM (sama dengan saveOutputs JS
-    // withBom); history XLSX sudah ditulis mesin streaming (v2.2)
-    let main = inp.main;
-    let mut written: Vec<String> = Vec::new();
-    let targets: Vec<(&str, &String, Vec<u8>, bool)> = vec![
-        ("tabel", &out.table_path, {
-            let mut v = "\u{FEFF}".as_bytes().to_vec();
-            v.extend_from_slice(out.table_csv.as_bytes());
-            v
-        }, false),
-        ("hasil", &out.hasil_path, {
-            let mut v = "\u{FEFF}".as_bytes().to_vec();
-            v.extend_from_slice(out.hasil_csv.as_bytes());
-            v
-        }, false),
+    // v2.4: SELURUH file hasil (tabel data\*.csv + laporan Perubahan *.csv
+    // ber-BOM + History_*.xlsx streaming v2.2) kini ditulis LANGSUNG oleh
+    // mesin perubahan saat proses berjalan — endpoint tidak lagi menerima
+    // salinan isi CSV utuh di RAM (28-45 MB per salinan pada data 300 ribu
+    // PLU = pemicu sisa kehabisan memori / aplikasi close sendiri di PC
+    // Windows 4 GB). Cukup catat path file yang tersimpan.
+    let written: Vec<String> = vec![
+        out.table_path.clone(),
+        out.hasil_path.clone(),
+        out.history_path.clone(),
     ];
-    for (label, disp, data, _bin) in &targets {
-        // disp = "NAMA_MAIN\data\frac.csv" -> rel = data/frac.csv
-        let parts: Vec<&str> = disp.split('\\').collect();
-        let rel = if parts.len() >= 2 {
-            parts[parts.len() - 2..].join("/")
-        } else {
-            (*disp).replace('\\', "/")
-        };
-        let rel_path = match crate::paths::sanitize_rel_path(&rel) {
-            Ok(r) => r,
-            Err(e) => {
-                return Reply::Json(
-                    500,
-                    json!({
-                        "error": format!("File {} ({}) gagal disimpan: {}", label, rel, e.message),
-                        "code": "PerubahanError",
-                        "log": out.log,
-                    }),
-                )
-            }
-        };
-        let full = main.join(&rel_path);
-        if let Some(parent) = full.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                return Reply::Json(
-                    500,
-                    json!({
-                        "error": format!("File {} ({}): menyiapkan folder tujuan gagal: {}", label, rel, e),
-                        "code": "PerubahanError",
-                        "log": out.log,
-                    }),
-                );
-            }
-        }
-        if let Err(e) = std::fs::write(&full, data) {
-            return Reply::Json(
-                500,
-                json!({
-                    "error": format!("File {} ({}): menulis gagal: {}", label, rel, e),
-                    "code": "PerubahanError",
-                    "log": out.log,
-                }),
-            );
-        }
-        written.push((*disp).clone());
-    }
-    // v2.2: History_*.xlsx tidak lagi melewati endpoint — mesin sudah
-    // menulisnya secara STREAMING ke main\output\ saat proses berjalan
-    // (dulu: out.xlsx.clone() utuh di memori = pemicu aplikasi close
-    // sendiri untuk data besar). Cukup dicatat ke daftar "written".
-    written.push(out.history_path.clone());
 
     Reply::ok_json(json!({
         "ok": true,

@@ -718,6 +718,32 @@ fn run_perubahan_case(c: &KasusPerubahan, fx_root: &Path) -> Result<Value, Strin
     let xlsx_bytes = std::fs::read(main_dir.join("output").join(history_name))
         .map_err(|e| format!("history xlsx tidak terbaca: {}", e))?;
 
+    // v2.4: tabel & hasil CSV juga ditulis mesin LANGSUNG ke file
+    // (data\*.csv & laporan\Perubahan *.csv ber-BOM); baca balik dari sana
+    // dan buang BOM agar golden tetap membandingkan isi (tanpa BOM) seperti
+    // generator JS dulu (engine tableCsv/hasilCsv tanpa BOM).
+    let table_name = match c.mod_key {
+        "kdsb" => "kdsb.csv",
+        "minor" => "minor.csv",
+        _ => "frac.csv",
+    };
+    let hasil_name = match c.mod_key {
+        "kdsb" => "Perubahan Kdsb.csv",
+        "minor" => "Perubahan Minor.csv",
+        _ => "Perubahan Frac.csv",
+    };
+    let strip_bom = |b: &mut Vec<u8>| {
+        if b.starts_with("\u{FEFF}".as_bytes()) {
+            b.drain(0..3);
+        }
+    };
+    let mut tabel_b = std::fs::read(main_dir.join("data").join(table_name))
+        .map_err(|e| format!("tabel csv tidak terbaca: {}", e))?;
+    strip_bom(&mut tabel_b);
+    let mut hasil_b = std::fs::read(main_dir.join("laporan").join(hasil_name))
+        .map_err(|e| format!("hasil csv tidak terbaca: {}", e))?;
+    strip_bom(&mut hasil_b);
+
     let written = vec![
         out.table_path.clone(),
         out.hasil_path.clone(),
@@ -746,8 +772,8 @@ fn run_perubahan_case(c: &KasusPerubahan, fx_root: &Path) -> Result<Value, Strin
         "log": out.log,
         "result": rv,
         "files": {
-            "tabel": b64enc(out.table_csv.as_bytes()),
-            "hasil": b64enc(out.hasil_csv.as_bytes()),
+            "tabel": b64enc(&tabel_b),
+            "hasil": b64enc(&hasil_b),
             "xlsx": b64enc(&xlsx_bytes)
         }
     }))

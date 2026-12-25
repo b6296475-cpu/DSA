@@ -21,10 +21,12 @@
 //   untuk data ratusan ribu baris — dulu seluruh isi ditahan di RAM ~4x ukuran
 //   file sehingga aplikasi bisa kehabisan memori dan CLOSE SENDIRI saat proses).
 
-use crate::convert::{csv_join, csv_line, folder_bulan, read_csv_auto, Tgl};
+use crate::convert::{
+    csv_line, folder_bulan, nstr_idx, pstr_idx, read_csv_stream, Tgl,
+};
 use crate::jsutil::{js_num_string, js_tofix};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -283,12 +285,69 @@ pub struct PerubahanOutput {
     pub table_path: String,
     pub hasil_path: String,
     pub history_path: String,
-    pub table_csv: String,
-    pub hasil_csv: String,
     pub total_time: String,
 }
 
 // ================= meta PLU =================
+
+/// Penyimpanan 31 kolom harian HEMAT MEMORI (v2.4).
+/// Dulu `days: [String; 31]`: 744 byte/PLU inline + ~26 alokasi heap
+/// terpisah per PLU — untuk 300 ribu PLU artinya ~1 GB hanya untuk days,
+/// salah satu pemicu aplikasi CLOSE SENDIRI saat proses minor di PC
+/// Windows 4 GB. Kini seluruh nilai hari digabung dalam SATU blob
+/// dengan offset [u32; 32] (1 alokasi kecil per PLU, ~20x lebih hemat).
+struct Days {
+    blob: String,
+    offs: [u32; 32], // hari i = blob[offs[i]..offs[i+1]] (offset byte)
+}
+
+impl Days {
+    fn new() -> Self {
+        Days {
+            blob: String::new(),
+            offs: [0; 32],
+        }
+    }
+
+    fn get(&self, i: usize) -> String {
+        if i + 1 >= 32 {
+            return String::new();
+        }
+        let a = self.offs[i] as usize;
+        let b = self.offs[i + 1] as usize;
+        if a <= b && b <= self.blob.len() {
+            self.blob[a..b].to_string()
+        } else {
+            String::new()
+        }
+    }
+
+    fn set(&mut self, i: usize, val: &str) {
+        if i + 1 >= 32 {
+            return;
+        }
+        let a = self.offs[i] as usize;
+        let b = self.offs[i + 1] as usize;
+        if a > b || b > self.blob.len() {
+            return; // offset rusak (tak mungkin) — abaikan seperti nilai kosong
+        }
+        let old = b - a;
+        // nilai sama persis -> tanpa kerja apa pun (dipakai loop pengisian
+        // kosong yang set("") berulang kali)
+        if val.len() == old && self.blob[a..b] == *val {
+            return;
+        }
+        let mut nb = String::with_capacity(self.blob.len() - old + val.len());
+        nb.push_str(&self.blob[..a]);
+        nb.push_str(val);
+        nb.push_str(&self.blob[b..]);
+        self.blob = nb;
+        let delta = val.len() as i64 - old as i64;
+        for j in (i + 1)..32 {
+            self.offs[j] = (self.offs[j] as i64 + delta) as u32;
+        }
+    }
+}
 
 struct Meta {
     plu: String,
@@ -300,7 +359,7 @@ struct Meta {
     lpp: String,
     frac: String,
     keterangan: String,
-    days: [String; 31],
+    days: Days,
 }
 
 impl Meta {
@@ -315,7 +374,7 @@ impl Meta {
             lpp: String::new(),
             frac: String::new(),
             keterangan: String::new(),
-            days: std::array::from_fn(|_| String::new()),
+            days: Days::new(),
         }
     }
 
@@ -333,7 +392,7 @@ impl Meta {
             "keterangan" => self.keterangan.clone(),
             other => {
                 if let Some(d) = day_index(other, prefix) {
-                    self.days[d].clone()
+                    self.days.get(d)
                 } else {
                     String::new()
                 }
@@ -354,7 +413,7 @@ impl Meta {
             "keterangan" => self.keterangan = val,
             other => {
                 if let Some(d) = day_index(other, prefix) {
-                    self.days[d] = val;
+                    self.days.set(d, &val);
                 }
             }
         }
@@ -978,38 +1037,38 @@ fn base_name(p: &str) -> String {
 }
 
 // ================= akses sel (PStr/NStr JS) =================
+// v2.4: akses berbasis indeks (pstr_idx/nstr_idx di convert.rs) dipakai oleh
+// parser streaming; pstr_get/nstr_get/find_col_js versi HashMap dipensiunkan
+// bersama read_csv_auto (tidak lagi dipakai mesin native).
 
-/// PStr JS: sel hilang -> "None" (str(None) Python).
-fn pstr_get(row: &HashMap<String, Option<String>>, col: &str) -> String {
-    match row.get(col) {
-        None => "None".to_string(),
-        Some(None) => "None".to_string(),
-        Some(Some(v)) => v.clone(),
-    }
+// ================= penulis CSV file streaming (v2.4) =================
+
+/// Tulis CSV ber-BOM baris demi baris — byte-identik dengan pola lama
+/// "\u{FEFF}" + csv_join(lines): BOM lalu tiap baris diakhiri CRLF.
+/// Dipakai tabel data\*.csv & laporan hasil CSV agar tidak menahan
+/// seluruh isi file dalam memori (memori konstan, berapa pun jumlah baris).
+struct CsvFileWriter {
+    w: std::io::BufWriter<std::fs::File>,
 }
 
-/// NStr JS: sel hilang -> "".
-fn nstr_get(row: &HashMap<String, Option<String>>, col: &str) -> String {
-    match row.get(col) {
-        None => String::new(),
-        Some(None) => String::new(),
-        Some(Some(v)) => v.clone(),
+impl CsvFileWriter {
+    fn create(path: &Path) -> std::io::Result<Self> {
+        let f = std::fs::File::create(path)?;
+        let mut w = std::io::BufWriter::with_capacity(64 * 1024, f);
+        w.write_all("\u{FEFF}".as_bytes())?;
+        Ok(CsvFileWriter { w })
     }
-}
 
-// ================= find_col / normPlu versi JS (trim hapus BOM) =================
+    fn line(&mut self, s: &str) -> std::io::Result<()> {
+        self.w.write_all(s.as_bytes())?;
+        self.w.write_all(b"\r\n")
+    }
 
-fn find_col_js(headers: &[String], candidates: &[&str]) -> Option<String> {
-    let mut norm: HashMap<String, String> = HashMap::new();
-    for h in headers {
-        norm.insert(js_trim(h).to_lowercase(), h.clone());
+    fn done(mut self) -> std::io::Result<()> {
+        self.w.flush()?;
+        let _ = self.w.get_ref().sync_data(); // fsync terbaik-effort (error diabaikan)
+        Ok(())
     }
-    for c in candidates {
-        if let Some(orig) = norm.get(&js_trim(c).to_lowercase()) {
-            return Some(orig.clone());
-        }
-    }
-    None
 }
 
 fn norm_plu_js(s: &str) -> String {
@@ -1029,25 +1088,25 @@ fn norm_plu_js(s: &str) -> String {
 /// ketFromLine00Text JS (best-effort; error diabaikan).
 fn ket_from_line00_text(text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let parsed = match read_csv_auto(text, "line00.csv") {
+    let parsed = match read_csv_stream(text, "line00.csv") {
         Ok(p) => p,
         Err(_) => return out,
     };
-    let plu_col = match find_col_js(&parsed.headers, &["PLU"]) {
+    let plu_col = match parsed.find_col(&["PLU"]) {
         Some(c) => c,
         None => return out,
     };
-    let ket_col = match find_col_js(&parsed.headers, &["KETERANGAN", "KET"]) {
+    let ket_col = match parsed.find_col(&["KETERANGAN", "KET"]) {
         Some(c) => c,
         None => return out,
     };
-    for row in &parsed.rows {
-        let raw = js_trim(&nstr_get(row, &plu_col));
+    for row in parsed {
+        let raw = js_trim(&nstr_idx(&row, Some(plu_col)));
         if raw.is_empty() {
             continue;
         }
         let k = norm_plu_js(&raw);
-        let ket = js_trim(&nstr_get(row, &ket_col));
+        let ket = js_trim(&nstr_idx(&row, Some(ket_col)));
         if !k.is_empty() && !out.contains_key(&k) {
             out.insert(k, ket);
         }
@@ -1249,20 +1308,17 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                         .unwrap_or_else(|| "Minor.csv".to_string())
                 ),
             );
-            match read_csv_auto(mtext, inp.minor_name.as_deref().unwrap_or("Minor.csv")) {
+            match read_csv_stream(mtext, inp.minor_name.as_deref().unwrap_or("Minor.csv")) {
                 Ok(mn) => {
-                    let m_plu = find_col_js(&mn.headers, &["PLU"]);
-                    let m_desc = find_col_js(
-                        &mn.headers,
-                        &["DESKRIPSI", "DESC", "DESCRIPTION", "DESC2"],
-                    );
+                    let m_plu = mn.find_col(&["PLU"]);
+                    let m_desc = mn.find_col(&["DESKRIPSI", "DESC", "DESCRIPTION", "DESC2"]);
                     if let (Some(mp), Some(md)) = (m_plu, m_desc) {
-                        for row in &mn.rows {
-                            let mk = norm_plu_js(&nstr_get(row, &mp));
+                        for row in mn {
+                            let mk = norm_plu_js(&nstr_idx(&row, Some(mp)));
                             if mk.is_empty() {
                                 continue;
                             }
-                            let mv = js_trim(&pstr_get(row, &md));
+                            let mv = js_trim(&pstr_idx(&row, Some(md)));
                             if !mv.is_empty() && !minor_desc_dict.contains_key(&mk) {
                                 minor_desc_dict.insert(mk, mv);
                             }
@@ -1320,11 +1376,11 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                 )
             }
         };
-        let last = match read_csv_auto(&last_text, &last_file.name) {
+        let last = match read_csv_stream(&last_text, &last_file.name) {
             Ok(t) => t,
             Err(e) => return err(&mut log, e),
         };
-        let l_frac = match find_col_js(&last.headers, &["FRAC", "FRACTION"]) {
+        let l_frac = match last.find_col(&["FRAC", "FRACTION"]) {
             Some(c) => c,
             None => {
                 return err(
@@ -1336,10 +1392,7 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                 )
             }
         };
-        if last.rows.is_empty() {
-            return err(&mut log, format!("File terakhir kosong: {}", last_file.display));
-        }
-        let l_plu = match find_col_js(&last.headers, &["PLU"]) {
+        let l_plu = match last.find_col(&["PLU"]) {
             Some(c) => c,
             None => {
                 return err(
@@ -1348,15 +1401,17 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                 )
             }
         };
-        let l_desc2 = find_col_js(&last.headers, &["DESKRIPSI", "DESC2", "DESC"]);
-        let l_lok = find_col_js(&last.headers, &["LOKASI", "PLANOGRAM"]);
-        let l_type = find_col_js(&last.headers, &["TYPE", "TYPE_RAK"]);
-        let l_qty2 = find_col_js(&last.headers, &["QTY_LPP", "QTY"]);
+        let l_desc2 = last.find_col(&["DESKRIPSI", "DESC2", "DESC"]);
+        let l_lok = last.find_col(&["LOKASI", "PLANOGRAM"]);
+        let l_type = last.find_col(&["TYPE", "TYPE_RAK"]);
+        let l_qty2 = last.find_col(&["QTY_LPP", "QTY"]);
         let mut desc_from_minor = 0i64;
         let mut desc_from_sumber = 0i64;
         let mut qty_from_sumber = 0i64;
-        for row in &last.rows {
-            let plu_asli = js_trim(&pstr_get(row, &l_plu));
+        let mut ada_baris = false;
+        for row in last {
+            ada_baris = true;
+            let plu_asli = js_trim(&pstr_idx(&row, Some(l_plu)));
             if plu_asli.is_empty() {
                 continue;
             }
@@ -1364,8 +1419,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             if plu_meta.contains_key(&key) {
                 continue;
             }
-            let mut deskripsi = match &l_desc2 {
-                Some(c) => js_trim(&pstr_get(row, c)),
+            let mut deskripsi = match l_desc2 {
+                Some(c) => js_trim(&pstr_idx(&row, Some(c))),
                 None => String::new(),
             };
             if deskripsi.is_empty() {
@@ -1384,8 +1439,8 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                     }
                 }
             }
-            let mut qty_v = match &l_qty2 {
-                Some(c) => js_trim(&pstr_get(row, c)),
+            let mut qty_v = match l_qty2 {
+                Some(c) => js_trim(&pstr_idx(&row, Some(c))),
                 None => String::new(),
             };
             if qty_v.is_empty() {
@@ -1408,18 +1463,21 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             let mut m = Meta::new();
             m.plu = plu_asli;
             m.diskripsi = deskripsi;
-            m.lokasi = match &l_lok {
-                Some(c) => js_trim(&pstr_get(row, c)),
+            m.lokasi = match l_lok {
+                Some(c) => js_trim(&pstr_idx(&row, Some(c))),
                 None => String::new(),
             };
-            m.ttype = match &l_type {
-                Some(c) => js_trim(&pstr_get(row, c)),
+            m.ttype = match l_type {
+                Some(c) => js_trim(&pstr_idx(&row, Some(c))),
                 None => String::new(),
             };
             m.qty_lpp = qty_v;
             let _ = &l_frac;
             plu_meta.insert(key.clone(), m);
             plu_order.push(key);
+        }
+        if !ada_baris {
+            return err(&mut log, format!("File terakhir kosong: {}", last_file.display));
         }
         if plu_order.is_empty() {
             return err(
@@ -1487,19 +1545,15 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                     continue;
                 }
             };
-            let frows = match read_csv_auto(&ftext, &f_obj.name) {
+            let frows = match read_csv_stream(&ftext, &f_obj.name) {
                 Ok(r) => r,
                 Err(e) => {
                     log.push(format!("   [PERINGATAN] Gagal baca {}: {}", f_obj.name, e));
                     continue;
                 }
             };
-            if frows.rows.is_empty() {
-                continue;
-            }
-            let fh = &frows.headers;
-            let fp = find_col_js(fh, &["PLU"]);
-            let ff = find_col_js(fh, &["FRAC", "FRACTION"]);
+            let fp = frows.find_col(&["PLU"]);
+            let ff = frows.find_col(&["FRAC", "FRACTION"]);
             if fp.is_none() || ff.is_none() {
                 log.push(format!(
                     "   [PERINGATAN] {} tidak punya kolom PLU/FRAC - dilewati",
@@ -1509,13 +1563,13 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             }
             let fp = fp.unwrap();
             let ff = ff.unwrap();
-            for row in &frows.rows {
-                let fk = norm_plu_js(&nstr_get(row, &fp));
+            for row in frows {
+                let fk = norm_plu_js(&nstr_idx(&row, Some(fp)));
                 if fk.is_empty() {
                     continue;
                 }
                 if let Some(m) = plu_meta.get_mut(&fk) {
-                    let fval = js_trim(&pstr_get(row, &ff));
+                    let fval = js_trim(&pstr_idx(&row, Some(ff)));
                     if m.get(&col_name, prefix).is_empty() {
                         m.set(&col_name, prefix, fval);
                     }
@@ -1597,14 +1651,11 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                     )
                 }
             };
-            let prev_parsed = match read_csv_auto(&prev_text, &prev_obj.name) {
+            let prev_parsed = match read_csv_stream(&prev_text, &prev_obj.name) {
                 Ok(p) => p,
                 Err(e) => return err(&mut log, e),
             };
-            if prev_parsed.rows.is_empty() {
-                return err(&mut log, format!("File h-1 kosong: {}", prev_path_disp));
-            }
-            let pp = match find_col_js(&prev_parsed.headers, &["PLU"]) {
+            let pp = match prev_parsed.find_col(&["PLU"]) {
                 Some(c) => c,
                 None => {
                     return err(
@@ -1616,7 +1667,7 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                     )
                 }
             };
-            let pf = match find_col_js(&prev_parsed.headers, &["FRAC", "FRACTION"]) {
+            let pf = match prev_parsed.find_col(&["FRAC", "FRACTION"]) {
                 Some(c) => c,
                 None => {
                     return err(
@@ -1628,14 +1679,19 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                     )
                 }
             };
-            for row in &prev_parsed.rows {
-                let pk = norm_plu_js(&pstr_get(row, &pp));
+            let mut prev_ada_baris = false;
+            for row in prev_parsed {
+                prev_ada_baris = true;
+                let pk = norm_plu_js(&pstr_idx(&row, Some(pp)));
                 if pk.is_empty() {
                     continue;
                 }
                 if !prev_dict.contains_key(&pk) {
-                    prev_dict.insert(pk, js_trim(&pstr_get(row, &pf)));
+                    prev_dict.insert(pk, js_trim(&pstr_idx(&row, Some(pf))));
                 }
+            }
+            if !prev_ada_baris {
+                return err(&mut log, format!("File h-1 kosong: {}", prev_path_disp));
             }
             use_prev_dict = true;
         }
@@ -1669,26 +1725,19 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                 )
             }
         };
-        let h_parsed = match read_csv_auto(&h_text, &h_obj.name) {
+        let h_parsed = match read_csv_stream(&h_text, &h_obj.name) {
             Ok(p) => p,
             Err(e) => return err(&mut log, e),
         };
-        if h_parsed.rows.is_empty() {
-            return err(
-                &mut log,
-                format!("File H kosong (tidak ada baris): {}", h_file_display),
-            );
-        }
-        let hh = &h_parsed.headers;
         let need_keys: &[&str] = if inp.mod_key == "kdsb" {
             &["plu", "diskripsi", "ptag", "lokasi", "type", "kdsb", "qty_lpp"]
         } else {
             &["plu", "diskripsi", "ptag", "lokasi", "type", "minor", "frac", "qty_lpp"]
         };
-        let mut col_map: BTreeMap<&str, String> = BTreeMap::new();
+        let mut col_map: BTreeMap<&str, usize> = BTreeMap::new();
         let mut missing_cols: Vec<&str> = Vec::new();
         for nk in need_keys {
-            match find_col_js(hh, kandidat(nk)) {
+            match h_parsed.find_col(kandidat(nk)) {
                 Some(c) => {
                     col_map.insert(nk, c);
                 }
@@ -1717,8 +1766,10 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                 ),
             );
         }
-        for row in &h_parsed.rows {
-            let hplu = js_trim(&nstr_get(row, &col_map["plu"]));
+        let mut h_ada_baris = false;
+        for row in h_parsed {
+            h_ada_baris = true;
+            let hplu = js_trim(&nstr_idx(&row, Some(col_map["plu"])));
             if hplu.is_empty() {
                 continue;
             }
@@ -1728,16 +1779,22 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             }
             let mut m = Meta::new();
             m.plu = hplu;
-            m.diskripsi = nstr_get(row, &col_map["diskripsi"]);
-            m.ptag = nstr_get(row, &col_map["ptag"]);
-            m.lokasi = nstr_get(row, &col_map["lokasi"]);
-            m.ttype = nstr_get(row, &col_map["type"]);
-            m.lpp = nstr_get(row, &col_map["qty_lpp"]);
+            m.diskripsi = nstr_idx(&row, Some(col_map["diskripsi"]));
+            m.ptag = nstr_idx(&row, Some(col_map["ptag"]));
+            m.lokasi = nstr_idx(&row, Some(col_map["lokasi"]));
+            m.ttype = nstr_idx(&row, Some(col_map["type"]));
+            m.lpp = nstr_idx(&row, Some(col_map["qty_lpp"]));
             if inp.mod_key == "minor" {
-                m.frac = nstr_get(row, &col_map["frac"]);
+                m.frac = nstr_idx(&row, Some(col_map["frac"]));
             }
             plu_meta.insert(hk2.clone(), m);
             plu_order.push(hk2);
+        }
+        if !h_ada_baris {
+            return err(
+                &mut log,
+                format!("File H kosong (tidak ada baris): {}", h_file_display),
+            );
         }
         if plu_order.is_empty() {
             return err(
@@ -1771,53 +1828,48 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             match std::fs::read(&f_obj.path) {
                 Ok(b) => {
                     let lt = decode_buf(&b);
-                    match read_csv_auto(&lt, &f_obj.name) {
+                    match read_csv_stream(&lt, &f_obj.name) {
                         Ok(lrows) => {
-                            if !lrows.rows.is_empty() {
-                                let lph = &lrows.headers;
-                                let lp = find_col_js(lph, kandidat("plu"));
-                                let lv = find_col_js(lph, val_candidates);
-                                let lf2 = if inp.mod_key == "minor" {
-                                    find_col_js(lph, kandidat("frac"))
-                                } else {
-                                    None
-                                };
-                                if lp.is_none() || lv.is_none() {
-                                    log.push(format!(
-                                        "   [PERINGATAN] {} tidak punya kolom plu/{} - {} dilewati. Bila kolom {} tidak ada, jalankan ulang proses Line00 untuk tanggal tersebut.",
-                                        f_obj.name,
-                                        if inp.mod_key == "kdsb" { "kdsb" } else { "minor_toko" },
-                                        col_name,
-                                        if inp.mod_key == "kdsb" { "kdsb" } else { "minor_toko" }
-                                    ));
-                                    lookup = None;
-                                } else {
-                                    let lp = lp.unwrap();
-                                    let lv = lv.unwrap();
-                                    let mut lk_map: BTreeMap<String, Vec<String>> =
-                                        BTreeMap::new();
-                                    for row in &lrows.rows {
-                                        let lk = norm_plu_js(&nstr_get(row, &lp));
-                                        if lk.is_empty() || lk_map.contains_key(&lk) {
-                                            continue;
-                                        }
-                                        let entry = if inp.mod_key == "minor" {
-                                            vec![
-                                                nstr_get(row, &lv),
-                                                match &lf2 {
-                                                    Some(c) => nstr_get(row, c),
-                                                    None => String::new(),
-                                                },
-                                            ]
-                                        } else {
-                                            vec![nstr_get(row, &lv)]
-                                        };
-                                        lk_map.insert(lk, entry);
-                                    }
-                                    lookup = Some(lk_map);
-                                }
+                            let lp = lrows.find_col(kandidat("plu"));
+                            let lv = lrows.find_col(val_candidates);
+                            let lf2 = if inp.mod_key == "minor" {
+                                lrows.find_col(kandidat("frac"))
                             } else {
-                                lookup = Some(BTreeMap::new());
+                                None
+                            };
+                            if lp.is_none() || lv.is_none() {
+                                log.push(format!(
+                                    "   [PERINGATAN] {} tidak punya kolom plu/{} - {} dilewati. Bila kolom {} tidak ada, jalankan ulang proses Line00 untuk tanggal tersebut.",
+                                    f_obj.name,
+                                    if inp.mod_key == "kdsb" { "kdsb" } else { "minor_toko" },
+                                    col_name,
+                                    if inp.mod_key == "kdsb" { "kdsb" } else { "minor_toko" }
+                                ));
+                                lookup = None;
+                            } else {
+                                let lp = lp.unwrap();
+                                let lv = lv.unwrap();
+                                let mut lk_map: BTreeMap<String, Vec<String>> =
+                                    BTreeMap::new();
+                                for row in lrows {
+                                    let lk = norm_plu_js(&nstr_idx(&row, Some(lp)));
+                                    if lk.is_empty() || lk_map.contains_key(&lk) {
+                                        continue;
+                                    }
+                                    let entry = if inp.mod_key == "minor" {
+                                        vec![
+                                            nstr_idx(&row, Some(lv)),
+                                            match lf2 {
+                                                Some(c) => nstr_idx(&row, Some(c)),
+                                                None => String::new(),
+                                            },
+                                        ]
+                                    } else {
+                                        vec![nstr_idx(&row, Some(lv))]
+                                    };
+                                    lk_map.insert(lk, entry);
+                                }
+                                lookup = Some(lk_map);
                             }
                         }
                         Err(e) => {
@@ -1973,19 +2025,16 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                     )
                 }
             };
-            let pp2 = match read_csv_auto(&prev_text, &prev_obj.name) {
+            let pp2 = match read_csv_stream(&prev_text, &prev_obj.name) {
                 Ok(p) => p,
                 Err(e) => return err(&mut log, e),
             };
-            let p_plu = find_col_js(&pp2.headers, kandidat("plu"));
-            let p_val = find_col_js(
-                &pp2.headers,
-                if inp.mod_key == "kdsb" {
-                    kandidat("kdsb")
-                } else {
-                    kandidat("minor")
-                },
-            );
+            let p_plu = pp2.find_col(kandidat("plu"));
+            let p_val = pp2.find_col(if inp.mod_key == "kdsb" {
+                kandidat("kdsb")
+            } else {
+                kandidat("minor")
+            });
             if p_plu.is_none() || p_val.is_none() {
                 return err(
                     &mut log,
@@ -1999,12 +2048,12 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             }
             let p_plu = p_plu.unwrap();
             let p_val = p_val.unwrap();
-            for row in &pp2.rows {
-                let pk2 = norm_plu_js(&nstr_get(row, &p_plu));
+            for row in pp2 {
+                let pk2 = norm_plu_js(&nstr_idx(&row, Some(p_plu)));
                 if pk2.is_empty() || prev_dict.contains_key(&pk2) {
                     continue;
                 }
-                prev_dict.insert(pk2, nstr_get(row, &p_val));
+                prev_dict.insert(pk2, nstr_idx(&row, Some(p_val)));
             }
             use_prev_dict = true;
         }
@@ -2022,7 +2071,12 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
     };
 
     // ====== filter perubahan + baris final ======
-    let mut final_rows: Vec<BTreeMap<String, String>> = Vec::new();
+    // ====== filter perubahan + tulis hasil CSV STREAMING (v2.4) ======
+    // Dulu: final_rows: Vec<BTreeMap<String,String>> menahan seluruh baris
+    // hasil di memori (~700 byte/baris; 300 ribu PLU -> ~200 MB) sebelum
+    // diserialisasi. Kini baris hasil ditulis LANGSUNG ke file laporan
+    // satu per satu (isi & urutan byte identik, memori konstan).
+    let mut final_count: usize = 0;
     let mut same_count: i64 = 0;
     let mut tdk_count: i64 = 0;
     let mut ket_breakdown: BTreeMap<String, i64> = BTreeMap::new();
@@ -2030,6 +2084,52 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
     ket_breakdown.insert("Pindah Bulky Karton".to_string(), 0);
     ket_breakdown.insert("Pindah Frac".to_string(), 0);
     ket_breakdown.insert("Perubahan Minor".to_string(), 0);
+    // ====== STEP 9: siapkan file hasil CSV (laporan\) ======
+    let mut hasil_cols: Vec<String> = cfg.hasil_base.iter().map(|s| s.to_string()).collect();
+    hasil_cols.push(prev_col.clone());
+    hasil_cols.push(h_col.clone());
+    hasil_cols.push("keterangan".to_string());
+    let idx_lpp = hasil_cols.iter().position(|c| c == "lpp");
+    let idx_frac = hasil_cols.iter().position(|c| c == "frac");
+    let idx_prev = hasil_cols.iter().position(|c| *c == prev_col);
+    let idx_h = hasil_cols.iter().position(|c| *c == h_col);
+    let laporan_file = inp.main.join("laporan").join(cfg.hasil_csv);
+    if let Some(par) = laporan_file.parent() {
+        if let Err(e) = std::fs::create_dir_all(par) {
+            return err(
+                &mut log,
+                format!(
+                    "File hasil ({}\\{}): menyiapkan folder tujuan gagal: {}",
+                    laporan_dir_disp, cfg.hasil_csv, e
+                ),
+            );
+        }
+    }
+    let mut hasil_w = match CsvFileWriter::create(&laporan_file) {
+        Ok(w) => w,
+        Err(e) => {
+            return err(
+                &mut log,
+                format!(
+                    "File hasil ({}\\{}): menulis gagal: {}",
+                    laporan_dir_disp, cfg.hasil_csv, e
+                ),
+            )
+        }
+    };
+    if let Err(e) = hasil_w.line(&csv_line(
+        &hasil_cols.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        ',',
+    )) {
+        return err(
+            &mut log,
+            format!(
+                "File hasil ({}\\{}): menulis gagal: {}",
+                laporan_dir_disp, cfg.hasil_csv, e
+            ),
+        );
+    }
+
     for mkey in &plu_order {
         let meta = &plu_meta[mkey];
         let v_h = meta.get(&h_col, prefix);
@@ -2055,67 +2155,20 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         } else {
             cfg.ket_fixed.to_string()
         };
-        let mut out_row: BTreeMap<String, String> = BTreeMap::new();
+        // susun nilai baris urut sesuai hasil_cols (persis serialisasi lama
+        // yang membaca out_row per hasil_cols — kini tanpa BTreeMap)
+        let mut vals: Vec<String> = Vec::with_capacity(hasil_cols.len());
         for bc in cfg.hasil_base {
             let v = if *bc == "frac" {
                 meta.frac.clone()
             } else {
                 meta.get(bc, prefix)
             };
-            out_row.insert(bc.to_string(), v);
+            vals.push(v);
         }
-        out_row.insert(prev_col.clone(), v_prev);
-        out_row.insert(h_col.clone(), v_h);
-        out_row.insert("keterangan".to_string(), ket);
-        final_rows.push(out_row);
-    }
-    match inp.mod_key.as_str() {
-        "frac" => {
-            log.push(format!("   Dihapus karena frac sama : {}", ribu(same_count as usize)));
-            log.push(format!("   Dihapus karena TDKPICK  : {}", ribu(tdk_count as usize)));
-            log.push(format!("   Baris final perubahan   : {}", ribu(final_rows.len())));
-        }
-        "kdsb" => {
-            log.push(format!("   Dihapus karena kdsb sama: {}", ribu(same_count as usize)));
-            log.push(format!("   Dihapus karena TDKPICK  : {}", ribu(tdk_count as usize)));
-            log.push(format!("   Baris final perubahan   : {}", ribu(final_rows.len())));
-        }
-        _ => {
-            log.push(format!(
-                "   Dihapus karena minor sama: {}",
-                ribu(same_count as usize)
-            ));
-            log.push(format!("   Dihapus karena TDKPICK  : {}", ribu(tdk_count as usize)));
-            log.push(format!("   Baris final perubahan   : {}", ribu(final_rows.len())));
-            log.push(format!(
-                "   Keterangan breakdown    : Normal={}, Pindah Bulky Karton={}, Pindah Frac={}, Lainnya={}",
-                ket_breakdown["Normal"],
-                ket_breakdown["Pindah Bulky Karton"],
-                ket_breakdown["Pindah Frac"],
-                ket_breakdown["Perubahan Minor"]
-            ));
-        }
-    }
-
-    // ====== STEP 9: simpan hasil CSV ======
-    let mut hasil_cols: Vec<String> = cfg.hasil_base.iter().map(|s| s.to_string()).collect();
-    hasil_cols.push(prev_col.clone());
-    hasil_cols.push(h_col.clone());
-    hasil_cols.push("keterangan".to_string());
-    let idx_lpp = hasil_cols.iter().position(|c| c == "lpp");
-    let idx_frac = hasil_cols.iter().position(|c| c == "frac");
-    let idx_prev = hasil_cols.iter().position(|c| *c == prev_col);
-    let idx_h = hasil_cols.iter().position(|c| *c == h_col);
-    let mut hasil_lines: Vec<String> = Vec::new();
-    hasil_lines.push(csv_line(
-        &hasil_cols.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
-        ',',
-    ));
-    for fr2 in &final_rows {
-        let mut vals: Vec<String> = Vec::new();
-        for hc in &hasil_cols {
-            vals.push(fr2.get(hc).cloned().unwrap_or_default());
-        }
+        vals.push(v_prev);
+        vals.push(v_h);
+        vals.push(ket);
         if cfg.hasil_fmt_lpp {
             if let Some(i) = idx_lpp {
                 vals[i] = fmt_lpp(&vals[i]);
@@ -2134,12 +2187,57 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
                 vals[i] = fmt_num_maybe(&vals[i]);
             }
         }
-        hasil_lines.push(csv_line(
+        if let Err(e) = hasil_w.line(&csv_line(
             &vals.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             ',',
-        ));
+        )) {
+            return err(
+                &mut log,
+                format!(
+                    "File hasil ({}\\{}): menulis gagal: {}",
+                    laporan_dir_disp, cfg.hasil_csv, e
+                ),
+            );
+        }
+        final_count += 1;
     }
-    let hasil_csv = csv_join(&hasil_lines);
+    if let Err(e) = hasil_w.done() {
+        return err(
+            &mut log,
+            format!(
+                "File hasil ({}\\{}): menulis gagal: {}",
+                laporan_dir_disp, cfg.hasil_csv, e
+            ),
+        );
+    }
+    match inp.mod_key.as_str() {
+        "frac" => {
+            log.push(format!("   Dihapus karena frac sama : {}", ribu(same_count as usize)));
+            log.push(format!("   Dihapus karena TDKPICK  : {}", ribu(tdk_count as usize)));
+            log.push(format!("   Baris final perubahan   : {}", ribu(final_count)));
+        }
+        "kdsb" => {
+            log.push(format!("   Dihapus karena kdsb sama: {}", ribu(same_count as usize)));
+            log.push(format!("   Dihapus karena TDKPICK  : {}", ribu(tdk_count as usize)));
+            log.push(format!("   Baris final perubahan   : {}", ribu(final_count)));
+        }
+        _ => {
+            log.push(format!(
+                "   Dihapus karena minor sama: {}",
+                ribu(same_count as usize)
+            ));
+            log.push(format!("   Dihapus karena TDKPICK  : {}", ribu(tdk_count as usize)));
+            log.push(format!("   Baris final perubahan   : {}", ribu(final_count)));
+            log.push(format!(
+                "   Keterangan breakdown    : Normal={}, Pindah Bulky Karton={}, Pindah Frac={}, Lainnya={}",
+                ket_breakdown["Normal"],
+                ket_breakdown["Pindah Bulky Karton"],
+                ket_breakdown["Pindah Frac"],
+                ket_breakdown["Perubahan Minor"]
+            ));
+        }
+    }
+
     step(
         &mut log,
         9,
@@ -2149,18 +2247,51 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         "   \u{2713} Tersimpan: {}\\{} ({} baris)",
         laporan_dir_disp,
         cfg.hasil_csv,
-        ribu(final_rows.len())
+        ribu(final_count)
     ));
 
     // ====== tabel CSV (data\*.csv) - keterangan kondisi saat ini ======
+    // (v2.4: ditulis STREAMING baris demi baris — dulu seluruh isi ditahan
+    // sebagai Vec<String> + String gabungan ~2x ukuran file di memori.)
     let mut table_cols: Vec<String> = cfg.table_base.iter().map(|s| s.to_string()).collect();
     table_cols.extend(day_cols(prefix));
     table_cols.push("keterangan".to_string());
-    let mut table_lines: Vec<String> = Vec::new();
-    table_lines.push(csv_line(
+    let table_file = inp.main.join("data").join(cfg.table_csv);
+    if let Some(par) = table_file.parent() {
+        if let Err(e) = std::fs::create_dir_all(par) {
+            return err(
+                &mut log,
+                format!(
+                    "File tabel ({}\\{}): menyiapkan folder tujuan gagal: {}",
+                    data_dir_disp, cfg.table_csv, e
+                ),
+            );
+        }
+    }
+    let mut table_w = match CsvFileWriter::create(&table_file) {
+        Ok(w) => w,
+        Err(e) => {
+            return err(
+                &mut log,
+                format!(
+                    "File tabel ({}\\{}): menulis gagal: {}",
+                    data_dir_disp, cfg.table_csv, e
+                ),
+            )
+        }
+    };
+    if let Err(e) = table_w.line(&csv_line(
         &table_cols.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
         ',',
-    ));
+    )) {
+        return err(
+            &mut log,
+            format!(
+                "File tabel ({}\\{}): menulis gagal: {}",
+                data_dir_disp, cfg.table_csv, e
+            ),
+        );
+    }
     for key in &plu_order {
         let meta = &plu_meta[key];
         let mut tarr: Vec<String> = Vec::new();
@@ -2174,12 +2305,28 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
             }
             tarr.push(v);
         }
-        table_lines.push(csv_line(
+        if let Err(e) = table_w.line(&csv_line(
             &tarr.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
             ',',
-        ));
+        )) {
+            return err(
+                &mut log,
+                format!(
+                    "File tabel ({}\\{}): menulis gagal: {}",
+                    data_dir_disp, cfg.table_csv, e
+                ),
+            );
+        }
     }
-    let table_csv = csv_join(&table_lines);
+    if let Err(e) = table_w.done() {
+        return err(
+            &mut log,
+            format!(
+                "File tabel ({}\\{}): menulis gagal: {}",
+                data_dir_disp, cfg.table_csv, e
+            ),
+        );
+    }
 
     // ====== STEP 10: history xlsx (keterangan diisi utk kdsb/minor) ======
     if inp.mod_key == "kdsb" || inp.mod_key == "minor" {
@@ -2257,7 +2404,7 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         plu_count: plu_order.len(),
         same_count,
         tdkpick_count: tdk_count,
-        final_count: final_rows.len(),
+        final_count,
         ket_breakdown,
         h_col,
         prev_col,
@@ -2265,8 +2412,6 @@ pub fn run(inp: &PerubahanInput) -> Result<PerubahanOutput, PerubahanError> {
         table_path: format!("{}\\{}", data_dir_disp, cfg.table_csv),
         hasil_path: format!("{}\\{}", laporan_dir_disp, cfg.hasil_csv),
         history_path: format!("{}\\{}", out_dir_disp, cfg.history_xlsx),
-        table_csv,
-        hasil_csv,
         total_time: total,
     })
 }
@@ -2454,15 +2599,32 @@ mod tests {
             }
             assert_eq!(rv, c["result"], "result beda untuk {}", name);
 
-            // 3. file CSV byte-exact
+            // 3. file CSV byte-exact — v2.4: tabel & hasil ditulis mesin
+            //    LANGSUNG ke data\ & laporan\ (ber-BOM); baca balik dari
+            //    file dan buang BOM agar membandingkan isi seperti dulu.
+            let cfg_x = cfg_for(&inp.mod_key).unwrap();
+            let strip_bom = |mut b: Vec<u8>| -> Vec<u8> {
+                if b.starts_with("\u{FEFF}".as_bytes()) {
+                    b.drain(0..3);
+                }
+                b
+            };
+            let tabel_disk = strip_bom(
+                std::fs::read(main_dir.join("data").join(&cfg_x.table_csv))
+                    .unwrap_or_default(),
+            );
             assert_eq!(
-                out.table_csv.as_bytes(),
+                tabel_disk,
                 b64dec(c["files"]["tabel"].as_str().unwrap()),
                 "tabel beda untuk {}",
                 name
             );
+            let hasil_disk = strip_bom(
+                std::fs::read(main_dir.join("laporan").join(&cfg_x.hasil_csv))
+                    .unwrap_or_default(),
+            );
             assert_eq!(
-                out.hasil_csv.as_bytes(),
+                hasil_disk,
                 b64dec(c["files"]["hasil"].as_str().unwrap()),
                 "hasil beda untuk {}",
                 name
@@ -2470,7 +2632,6 @@ mod tests {
 
             // 4. XLSX byte-exact (ZIP STORE port) — v2.2: file ditulis mesin
             //    secara STREAMING ke main\output\, baca kembali dari sana.
-            let cfg_x = cfg_for(&inp.mod_key).unwrap();
             let xlsx_disk = std::fs::read(main_dir.join("output").join(&cfg_x.history_xlsx))
                 .unwrap_or_default();
             assert_eq!(

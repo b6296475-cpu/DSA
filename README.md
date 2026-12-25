@@ -103,6 +103,16 @@ Sejak **v1.98** pemeriksaan berjalan **OTOMATIS saat aplikasi dibuka** — bila 
 
 Alur SHA-pinned inilah yang memperbaiki bug v1.95: dulu halaman web mengunduh `raw/HEAD/dist/Bli-update.zip` sendiri, sehingga saat `VERSION.txt` sudah baru tetapi zip masih lama (CI belum selesai / cache CDN), zip basi ditolak host dengan pesan "versi sama dengan yang sedang aktif".
 
+### v2.4 — PERUBAHAN MINOR: proses kini hemat memori ~5x (RSS puncak 1,9 GB → 0,4 GB) — tidak akan kehabisan memori/close sendiri di PC 4 GB
+
+Laporan pemilik: *"untuk proses fitur minor tetap terkendala close sendiri"* — meski History XLSX sudah ditulis streaming sejak v2.2, sisa jalur proses masih memuat seluruh data di RAM: RSS puncak terukur **1.916 MB** untuk data uji 300 ribu PLU × 26 file prdDD — di PC Windows 4-8 GB (dengan WebView2 berjalan) proses masih bisa dibunuh OS = jendela tertutup sendiri. Perbaikan menyeluruh dengan **hasil file tetap BYTE-IDENTIK** (md5 data\minor.csv, laporan\Perubahan Minor.csv, output\History_minor.xlsx identik sebelum/sesudah):
+
+- **Parser CSV streaming (`CsvRowIter`/`CsvDictIter`)** — pengganti `read_csv_auto` untuk semua file besar proses perubahan (26 file prdDD.csv, file H, file H-1, Minor.csv, line00.csv). Dulu tiap file 300 ribu baris menahan `Vec<Vec<String>>` + `Vec<HashMap>` ≈ 300 MB transien per file; kini baris diparse satu per satu (semantik parser lama 1:1 — dibuktikan uji diferensial `test_parser_streaming_identik_memori` pada 16 jenis teks aneh: quote, escape `""`, newline dalam kutip, CRLF/LF, kolom duplikat, BOM, baris pendek/panjang, delimiter `;`/tab).
+- **Meta PLU kompak (`Days` blob)** — 31 kolom harian per PLU digabung dalam **satu blob + offset [u32; 32]** menggantikan `[String; 31]` (744 B + ~26 alokasi heap per PLU; 300 ribu PLU ≈ 1 GB hanya untuk days) → kini ~1 alokasi kecil per PLU (~20x lebih hemat).
+- **Tabel & hasil CSV ditulis LANGSUNG ke file baris demi baris** — `final_rows` (`Vec<BTreeMap>` ~700 B/baris ≈ 200 MB untuk 297 ribu baris) dan `table_lines`+`hasil_csv` (String gabungan ~2× ukuran file + salinan `Vec<u8>` di endpoint) dihapus seluruhnya; mesin menulis sendiri `data\*.csv` dan `laporan\Perubahan *.csv` ber-BOM ke folder utama (endpoint hanya mencatat path).
+- **Penjaga heap jangka panjang** — di Linux/glibc arena malloc tiap thread pekerja membuat RSS membengkak LINIER antar proses berulang (terukur 4×: 0,37→0,75→1,13→1,51 GB); kini `M_ARENA_MAX=2` + `malloc_trim(0)` setelah endpoint convert (terukur 6 proses berturut-turut: RSS stabil ~330 MB, tidak lagi membengkak). Di Windows heap LFH dibagi antar thread sehingga kedua panggilan menjadi no-op.
+- **Hasil terukur (mesin uji, data 300 ribu PLU):** RSS puncak 1.916 MB → **408 MB** (frac 310 MB, kdsb 705 MB), durasi 47 s → **22 s**, server tetap hidup; seluruh 151 uji lulus (150 + 1 baru), golden-vector konsisten, apply-bridges idempoten.
+
 ### v2.3 — LAPORAN CETAK: hasil EXPDISPLAY, EXPSTORAGE & LINEVIRTUAL kini punya folder sendiri `cetak\`
 
 Laporan pemilik: *"tolong untuk hasil exp display, exp storage, line virtual dibuatkan folder sendiri ketika fitur di proses yang dimana nanti akan membuat folder sendiri bernama cetak"* — tiga laporan yang biasa dicetak kini otomatis terkumpul di satu folder siap-cetak tersendiri.
