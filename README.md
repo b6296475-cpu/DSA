@@ -103,6 +103,17 @@ Sejak **v1.98** pemeriksaan berjalan **OTOMATIS saat aplikasi dibuka** — bila 
 
 Alur SHA-pinned inilah yang memperbaiki bug v1.95: dulu halaman web mengunduh `raw/HEAD/dist/Bli-update.zip` sendiri, sehingga saat `VERSION.txt` sudah baru tetapi zip masih lama (CI belum selesai / cache CDN), zip basi ditolak host dengan pesan "versi sama dengan yang sedang aktif".
 
+### v2.7 — TAHAN BERHARI-HARI: aplikasi tidak lagi close sendiri saat dibiarkan terbuka lama + RAM ringan + ATURAN OWNERSHIP repo
+
+Permintaan pemilik: *"tolong untuk isi pada repo diberi aturan owner ship dan tolong upgrade lagi isinya soalnya ketika program dibiarkan terbuka lama dan dipakai kembali aplikasi close sendiri buat agar aplikasi bisa terbuka sampai berhari-hari dan masih bisa terpakai akan tetapi masih ringan ram"*.
+
+- **Akar "close sendiri" #1 — server lokal MATI DIAM-DIAM** (`src/server.rs`): thread *accept* pustaka tiny_http **berhenti permanen pada galat socket pertama** yang ditemuinya (biasa terjadi sesudah komputer tidur/bangun atau aplikasi lama menganggur). Galat itu masuk antrean; pekerja lama membacanya sebagai `Err` lalu keluar — server lokal mati tanpa jejak: halaman masih tampil tetapi semua API gagal, aplikasi tampak rusak / tutup sendiri begitu dipakai lagi. **Perbaikan dua lapis**: (1) tiap pekerja memakai `recv_timeout` 15 dtk — galat palsu ("thread unblocked") diabaikan, galat nyata dari thread accept menandai server mati; (2) **PENGAWAS (supervisor)** membangun ulang server secara otomatis — port diikat ulang + pekerja baru dimulai sendiri (paling lama rehat ±15 detik). Server kini tidak bisa mati permanen — aplikasi tetap terpakai walaupun dibiarkan terbuka berhari-hari.
+- **Akar "close sendiri" #2 — proses WebView2 berhenti** (`src/winapp.rs`): saat aplikasi lama menganggur / komputer tidur-bangun, proses WebView2 bisa berhenti dan efeknya menutup jendela. **DENYUT JANTUNG** tiap 20 detik kini memeriksa kesehatan WebView2 (`evaluate_script`): bila dua denyut berturut-turut tidak merespons, tampilan **dipulihkan otomatis** — WebView2 yang mati dibuang lalu dibangun ulang dengan URL yang sama (halaman dimuat ulang, data pengguna di WebViewData tetap aman). Permintaan tutup jendela yang datang saat WebView2 sedang mati bukan lagi dianggap penutupan pengguna — tampilan dipulihkan dan **aplikasi tetap terbuka**.
+- **Anti-panic**: satu kepanikan di loop jendela kini DITANGKAP (`catch_unwind`) — dicatat ke `error-log.txt` dan aplikasi tetap terbuka, bukan menutup jendela.
+- **RAM TETAP RINGAN** saat terbuka lama: target memori WebView2 diturunkan ke **LOW** otomatis saat jendela tanpa fokus/diminimalkan (WebView2 memangkas memori penampilnya jauh lebih hemat — API resmi `MemoryUsageTargetLevel`) dan kembali **NORMAL** begitu jendela dipakai lagi (dipakai penuh, tetap responsif). Runtime WebView2 lebih lama dari 114 mengabaikannya dengan aman.
+- **ATURAN OWNERSHIP repo**: berkas baru **`.github/CODEOWNERS`** — semua jalur (`*`) diwajibkan ditinjau/disetujui pemilik `@b6296475-cpu` sebelum digabung; berkas baru **`LICENSE`** — seluruh isi repo milik pemilik, semua hak dilindungi (All rights reserved), perubahan isi repo hanya lewat persetujuan pemilik; bagian **Lisensi** README diperbarui menjelaskan aturan ini.
+- **Uji**: pola kode Windows (denyut jantung, pemulihan WebView2, level memori, anti-panic) tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc`; seluruh uji Linux lama tetap hijau (`cargo test` penuh — unit + integrasi API + pembaruan + jembatan + alur ITB/cache/OTP/deteksi/unduh).
+
 ### v2.6 — ITEM TIDAK BERGERAK: upload ketplu LANGSUNG di fitur + kolom depo kini berisi NILAI KET (struktur plu,ket)
 
 Koreksi pemilik: *"buat untuk fitur item tidak bergerak bisa uploud file ketplu soalnya hanya tertulis y dan n di kolom depo sedangkan program aslinya ada, buat agar aplikasi membaca sesuai struktur berikut plu,ket"*.
@@ -494,8 +505,8 @@ Bli/
 ## Cara kerja singkat
 
 1. Saat dibuka, aplikasi mengikat port **tetap** `127.0.0.1:39271` (agar asal halaman tidak berubah — localStorage/IndexedDB dan izin WebView2 tetap teringat). Bila port dipakai instansi Bli lain, jendela instansi lama difokuskan dan instansi baru menutup sendiri (satu aplikasi saja).
-2. Server lokal menyajikan `index.html` di `http://127.0.0.1:39271/?npb=<port>:<token>` dan menyediakan endpoint API (token acak per-jalannya aplikasi).
-3. Jendela aplikasi memuat URL tersebut dengan **WebView2** (mesin render yang tertanam di dalam aplikasi — bukan browser).
+2. Server lokal menyajikan `index.html` di `http://127.0.0.1:39271/?npb=<port>:<token>` dan menyediakan endpoint API (token acak per-jalannya aplikasi). Sejak **v2.7** server diawasi **PENGAWAS (supervisor)**: bila thread accept berhenti karena galat socket sementara (mis. sesudah komputer tidur/bangun), port diikat ulang + pekerja baru dimulai otomatis — server tidak bisa mati permanen, aplikasi tetap terpakai berhari-hari.
+3. Jendela aplikasi memuat URL tersebut dengan **WebView2** (mesin render yang tertanam di dalam aplikasi — bukan browser). Sejak **v2.7** ada **denyut jantung tiap 20 detik**: bila proses WebView2 berhenti saat lama menganggur, tampilan dipulihkan otomatis (WebView2 dibangun ulang, data pengguna aman) dan aplikasi **tidak lagi close sendiri**; kepanikan di loop jendela ditangkap, aplikasi tetap terbuka. Target memori WebView2 otomatis **LOW saat jendela idle** (RAM tetap ringan) dan **NORMAL saat dipakai lagi**.
 4. Skrip jembatan `npbNative` di dalam index.html mendeteksi parameter `npb` dan otomatis memakai API aplikasi untuk semua operasi file.
 
 ### Endpoint API yang diimplementasikan
@@ -544,6 +555,11 @@ Lima lapis uji otomatis — semuanya `cargo test`, tanpa dependensi eksternal (c
 
 Kode Windows tervalidasi type-check penuh terhadap target `x86_64-pc-windows-msvc` (dipakai CI) dan `x86_64-pc-windows-gnu`.
 
-## Lisensi
+## Lisensi & aturan kepemilikan (ownership)
 
 Aplikasi web NPB NYELL adalah milik pembuatnya. Kode host Bli dibuat untuk keperluan pengguna aplikasi tersebut.
+
+Sejak **v2.7** (permintaan pemilik: "tolong untuk isi pada repo diberi aturan owner ship") kepemilikan repo ditulis menjadi aturan resmi:
+
+- **`.github/CODEOWNERS`** — seluruh jalur (`*`) diwajibkan ditinjau/disetujui pemilik `@b6296475-cpu` sebelum perubahan bisa digabung; komit CI hanya menulis paket pembaruan (dist/, Bli.exe, frontend sinkron versi).
+- **`LICENSE`** — seluruh isi repo (kode host Rust, frontend NPB NYELL, alur CI, paket pembaruan, dokumentasi, konfigurasi build) adalah milik pemilik repo; semua hak dilindungi (All rights reserved); tidak boleh dipakai/disalin/diubah/dibagikan pihak lain tanpa izin tertulis pemilik.

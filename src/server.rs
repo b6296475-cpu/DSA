@@ -5,10 +5,135 @@ use crate::api::{self, Reply};
 use crate::state::AppState;
 use std::io::Read;
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::Arc;
+use std::time::Duration;
 use tiny_http::{Header, Response};
 
 const WORKERS: usize = 6;
+
+/// v2.7 — DENYUT PEKERJA: tiap pekerja memanggil recv_timeout dengan jeda
+/// ini sehingga (a) pekerja yang terjaga palsu ("thread unblocked") hanya
+/// menunggu sebentar lalu cek bendera hidup lagi, dan (b) saat server
+/// mati, semua pekerja keluar paling lama satu jeda -> pemulihan cepat.
+const DENYUT_PEKERJA: Duration = Duration::from_secs(15);
+
+/// v2.7 — TAHAN BERHARI-HARI (laporan pemilik: "ketika program dibiarkan
+/// terbuka lama dan dipakai kembali aplikasi close sendiri; buat agar
+/// aplikasi bisa terbuka sampai berhari-hari"):
+///   AKAR: thread accept tiny_http BERHENTI PERMANEN pada galat pertama
+///   yang ditemuinya (galat socket sementara — biasa terjadi setelah
+///   komputer tidur/bangun atau lama menganggur). Galat itu masuk antrean
+///   pesan; pekerja kita dulu membacanya sebagai `Err` lalu `break` —
+///   server lokal MATI DIAM-DIAM (halaman masih tampil tapi semua API
+///   gagal; aplikasi tampak rusak/tutup sendiri saat dipakai lagi).
+///   PERBAIKAN dua lapis:
+///   1. Pekerja memakai recv_timeout: galat "thread unblocked" (palsu)
+///      diabaikan; galat NYATA dari thread accept menandai server mati.
+///   2. PENGAWAS (supervisor) membangun ULANG server: port diikat ulang
+///      + pekerja baru dimulai otomatis — server tidak bisa mati permanen
+///      lagi; paling lama rehat satu jeda denyut sebelum hidup kembali.
+pub fn start(state: Arc<AppState>, listener: TcpListener) -> std::io::Result<u16> {
+    heap_linux::pasang_batas_arena();
+    let port = listener.local_addr()?.port();
+    std::thread::Builder::new()
+        .name("bli-pengawas-server".into())
+        .spawn(move || pengawas(state, listener))
+        .map_err(|e| std::io::Error::other(format!("{}", e)))?;
+    Ok(port)
+}
+
+/// Pengawas: jalankan server beserta pekerjanya; bila galat nyata
+/// mematikan thread accept (server mati), ikat ulang port dan jalankan
+/// lagi — selamanya. Hanya berhenti bila aplikasi ditutup.
+fn pengawas(state: Arc<AppState>, listener: TcpListener) {
+    let port = listener
+        .local_addr()
+        .map(|a| a.port())
+        .unwrap_or(crate::FIXED_PORT);
+    let mut listener = listener;
+    loop {
+        jalan_server(&state, listener);
+        // tiba di sini = server mati (galat nyata dari thread accept).
+        // catat + tunggu port bebas (socket ditutup oleh thread accept
+        // yang berhenti; pekerja lama keluar paling lama satu jeda
+        // denyut) lalu mulai server baru.
+        state.log_line(
+            "warn",
+            "Server lokal mati (galat accept) — memulihkan server otomatis (v2.7)",
+        );
+        listener = loop {
+            match TcpListener::bind(("127.0.0.1", port)) {
+                Ok(l) => break l,
+                Err(_) => std::thread::sleep(Duration::from_millis(250)),
+            }
+        };
+        state.log_line("info", "Server lokal hidup kembali (v2.7)");
+    }
+}
+
+/// Jalankan satu "generasi" server sampai mati (blocking).
+fn jalan_server(state: &Arc<AppState>, listener: TcpListener) {
+    let server = match tiny_http::Server::from_listener(listener, None) {
+        Ok(s) => Arc::new(s),
+        Err(e) => {
+            // nyaris mustahil (port valid); jangan biarkan pengawas berputar panas
+            state.log_line("error", &format!("Gagal menjalankan server: {}", e));
+            std::thread::sleep(Duration::from_millis(250));
+            return;
+        }
+    };
+    let hidup = Arc::new(AtomicBool::new(true));
+    let (tx_galat, rx_galat) = mpsc::channel::<String>();
+    let (tx_selesai, rx_selesai) = mpsc::channel::<()>();
+    for _ in 0..WORKERS {
+        let server = Arc::clone(&server);
+        let state = Arc::clone(state);
+        let hidup = Arc::clone(&hidup);
+        let tx_galat = tx_galat.clone();
+        let tx_selesai = tx_selesai.clone();
+        std::thread::spawn(move || {
+            loop {
+                if !hidup.load(Ordering::Relaxed) {
+                    break;
+                }
+                match server.recv_timeout(DENYUT_PEKERJA) {
+                    Ok(Some(req)) => handle_request(&state, req),
+                    Ok(None) => continue, // jeda denyut — cek bendera hidup lagi
+                    Err(e) => {
+                        if galat_palsu(&e) {
+                            continue; // terjaga palsu ("thread unblocked") — bukan galat nyata
+                        }
+                        // galat nyata dari thread accept -> server mati.
+                        hidup.store(false, Ordering::Relaxed);
+                        let _ = tx_galat.send(format!("{}", e));
+                        break;
+                    }
+                }
+            }
+            let _ = tx_selesai.send(());
+        });
+    }
+    // blok sampai pekerja pertama melaporkan galat nyata (normalnya:
+    // tidak pernah — recv() mengembalikan Ok selamanya).
+    if let Ok(desc) = rx_galat.recv() {
+        state.log_line(
+            "error",
+            &format!("Thread accept server berhenti ({}); pekerja ditarik keluar", desc),
+        );
+    }
+    // tunggu semua pekerja generasi ini selesai (paling lama satu jeda)
+    for _ in 0..WORKERS {
+        let _ = rx_selesai.recv();
+    }
+    drop(server);
+}
+
+/// Galat "thread unblocked" buatan tiny_http (bukan galat socket nyata).
+fn galat_palsu(e: &std::io::Error) -> bool {
+    e.to_string().contains("thread unblocked")
+}
 
 /// v2.4: jaga RSS jangka panjang di Linux/glibc.
 /// Tiap thread pekerja punya arena malloc sendiri; endpoint convert berat
@@ -45,26 +170,6 @@ mod heap_linux {
 mod heap_linux {
     pub fn pasang_batas_arena() {}
     pub fn trim() {}
-}
-
-/// Jalankan server pada listener yang sudah dibuat. Mengembalikan port.
-pub fn start(state: Arc<AppState>, listener: TcpListener) -> std::io::Result<u16> {
-    heap_linux::pasang_batas_arena();
-    let port = listener.local_addr()?.port();
-    let server = tiny_http::Server::from_listener(listener, None)
-        .map_err(|e| std::io::Error::other(format!("{}", e)))?;
-    let server = Arc::new(server);
-    for _ in 0..WORKERS {
-        let server = Arc::clone(&server);
-        let state = Arc::clone(&state);
-        std::thread::spawn(move || loop {
-            match server.recv() {
-                Ok(req) => handle_request(&state, req),
-                Err(_) => break,
-            }
-        });
-    }
-    Ok(port)
 }
 
 fn handle_request(state: &Arc<AppState>, mut req: tiny_http::Request) {

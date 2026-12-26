@@ -1,0 +1,33 @@
+HAK CIPTA & ATURAN KEPEMILIKAN (OWNERSHIP) REPO "Bli / DSA"
+================================================================
+Pemilik: b6296475-cpu (akun pemilik repo ini)
+Berlaku untuk: seluruh isi repo ini, termasuk (tanpa terbatas pada)
+kode host Rust (src/), frontend aplikasi NPB NYELL (src/frontend.rs),
+alur CI (.github/), paket pembaruan (dist/), skrip uji (tests/),
+dokumentasi (README.md, CARA-PAKAI.txt), dan konfigurasi build.
+
+Semua hak dilindungi (All rights reserved).
+
+1. SELURUH isi repo ini adalah milik pemilik akun repo (owner).
+   Tidak dibagikan dengan lisensi terbuka; tidak boleh dipakai,
+   disalin, diubah, atau dibagikan ulang oleh pihak lain tanpa izin
+   tertulis dari pemilik.
+
+2. ATURAN PERUBAHAN (ownership):
+   a. Setiap perubahan isi repo wajib ditinjau dan disetujui oleh
+      pemilik — diterapkan lewat berkas .github/CODEOWNERS yang
+      menuntut persetujuan @b6296475-cpu untuk semua jalur.
+   b. Komit dari CI ("dist: paket pembaruan ...") hanya menulis paket
+      pembaruan (dist/, Bli.exe, src/frontend.rs sinkron versi) dan
+      tidak boleh diubah secara manual.
+   c. Pihak lain (kolaborator/operator) tidak berhak menambah, mengubah,
+      atau menghapus isi repo tanpa persetujuan pemilik.
+
+3. APLIKASI untuk pengguna akhir dibeberkan sebagaimana adanya untuk
+   keperluan penggunaan aplikasi NPB NYELL oleh pemilik dan pengguna
+   yang diizinkannya; kode sumber tetap milik pemilik.
+
+4. Pemegang hak aplikasi web NPB NYELL (frontend) tetap pembuatnya;
+   kode host Bli dibuat untuk keperluan pengguna aplikasi tersebut.
+
+Kontak perizinan: lewat GitHub — pemilik repo b6296475-cpu.

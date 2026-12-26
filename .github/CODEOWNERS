@@ -1,0 +1,29 @@
+# ATURAN KEPEMILIKAN (CODEOWNERS) — repo Bli/DSA
+# v2.7, atas permintaan pemilik: "tolong untuk isi pada repo diberi aturan
+# owner ship". Setiap perubahan pada isi repo di bawah ini memerlukan
+# peninjauan/disetujui oleh pemilik (owner) akun repo sebelum bisa digabung.
+#
+# Pemilik utama: seluruh isi repo — kode host Rust, frontend NPB NYELL
+# (src/frontend.rs), alur CI (.github/workflows), paket pembaruan (dist/),
+# dokumentasi, dan konfigurasi build.
+
+* @b6296475-cpu
+
+# Kode inti host + frontend — pemilik repo wajib meninjau:
+/src/        @b6296475-cpu
+/src/frontend.rs @b6296475-cpu
+/tests/      @b6296475-cpu
+/build.rs    @b6296475-cpu
+/Cargo.toml  @b6296475-cpu
+/Cargo.lock  @b6296475-cpu
+
+# Alur build & uji CI:
+/.github/    @b6296475-cpu
+
+# Paket pembaruan yang diambil aplikasi (CI menulis; jangan diubah tangan):
+/dist/       @b6296475-cpu
+
+# Dokumentasi & aturan kepemilikan itu sendiri:
+/README.md   @b6296475-cpu
+/LICENSE     @b6296475-cpu
+/CARA-PAKAI.txt @b6296475-cpu

@@ -9,10 +9,16 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use tao::dpi::LogicalSize;
-use tao::event::{Event, WindowEvent};
+use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Icon, WindowBuilder};
-use wry::{webview_version, NewWindowResponse, WebContext, WebViewBuilder};
+use wry::{webview_version, MemoryUsageLevel, NewWindowResponse, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
+
+/// v2.7 — jeda denyut jantung penjaga: loop bangun tiap 20 detik untuk
+/// (a) memastikan WebView2 masih hidup (bila mati: dipulihkan otomatis)
+/// dan (b) menurunkan target memori saat jendela idle — cukup sering
+/// untuk pulih cepat, cukup jarang untuk tetap ringan.
+const DENYUT: Duration = Duration::from_secs(20);
 
 /// Perintah dari thread server ke event loop utama.
 pub enum UserEvent {
@@ -138,52 +144,225 @@ pub fn run() {
 
     let url = format!("http://127.0.0.1:{}/?npb={}:{}", port, port, state.token);
     let mut web_context = WebContext::new(Some(webview_data_dir));
-    let builder = WebViewBuilder::new_with_web_context(&mut web_context)
-        .with_url(url)
-        .with_navigation_handler(|uri| uri.starts_with("http"))
-        .with_new_window_req_handler(|_uri, _feat| NewWindowResponse::Deny)
-        .with_initialization_script(BLOCK_JS);
-    #[cfg(debug_assertions)]
-    let builder = builder.with_devtools(true);
-    let webview = match builder.build(&window) {
-        Ok(wv) => wv,
+    let mut webview = match bangun_webview(&window, &mut web_context, &url) {
+        Ok(wv) => Some(wv),
         Err(e) => {
             fatal_box(&format!("Gagal menyiapkan tampilan aplikasi (WebView2): {}", e));
             return;
         }
     };
 
+    // v2.7 — keadaan penjaga (lihat denyut_jantung).
+    let mut galat_beruntun: u32 = 0; // denyut "WebView2 tidak merespons" berturut-turut
+    let mut jendela_fokus = true; // terakhir diketahui jendela aktif/di-depan
+
     let win_id = window.id();
     event_loop.run(move |event, _, control_flow| {
         // jaga objek tetap hidup selama aplikasi berjalan
-        let _ = &webview;
         let _ = &web_context;
 
-        *control_flow = ControlFlow::Wait;
-        match event {
-            Event::UserEvent(UserEvent::PickFolder(tx)) => {
-                // dialog folder Windows asli, menempel ke jendela utama
-                let picked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    rfd::FileDialog::new().set_parent(&window).pick_folder()
-                }))
-                .ok()
-                .flatten();
-                let _ = tx.send(picked);
-            }
-            Event::UserEvent(UserEvent::Focus) => {
-                window.set_minimized(false);
-                window.set_focus();
-            }
-            Event::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                window_id,
-                ..
-            } if window_id == win_id => {
-                *control_flow = ControlFlow::Exit;
-            }
-            _ => {}
+        // v2.7: bangun lagi tiap DENYUT (bukan Wait tanpa batas) — loop
+        // selalu tahu keadaan WebView2 dan bisa memulihkan sendiri.
+        *control_flow = ControlFlow::WaitUntil(Instant::now() + DENYUT);
+
+        // v2.7: satu kepanikan di loop TIDAK BOLEH menutup aplikasi —
+        // tangkap, catat ke error-log.txt, aplikasi tetap terbuka.
+        let hasil = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            layani_event(
+                &event,
+                &state,
+                &window,
+                &win_id,
+                &url,
+                &mut web_context,
+                &mut webview,
+                &mut galat_beruntun,
+                &mut jendela_fokus,
+            )
+        }));
+        match hasil {
+            Ok(true) => *control_flow = ControlFlow::Exit, // keluar diminta pengguna
+            Ok(false) => {}
+            Err(_) => state.log_line(
+                "error",
+                "PANIK di loop jendela ditangkap — aplikasi tetap terbuka (v2.7)",
+            ),
         }
     });
+}
+
+/// Layani satu event loop. true = keluar aplikasi (permintaan tutup ASLI
+/// dari pengguna); false = lanjut berjalan.
+#[allow(clippy::too_many_arguments)]
+fn layani_event(
+    event: &Event<'_, UserEvent>,
+    state: &AppState,
+    window: &tao::window::Window,
+    win_id: &tao::window::WindowId,
+    url: &str,
+    web_context: &mut WebContext,
+    webview: &mut Option<WebView>,
+    galat_beruntun: &mut u32,
+    jendela_fokus: &mut bool,
+) -> bool {
+    match event {
+        Event::UserEvent(UserEvent::PickFolder(tx)) => {
+            // dialog folder Windows asli, menempel ke jendela utama
+            let picked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                rfd::FileDialog::new().set_parent(window).pick_folder()
+            }))
+            .ok()
+            .flatten();
+            let _ = tx.send(picked);
+        }
+        Event::UserEvent(UserEvent::Focus) => {
+            window.set_minimized(false);
+            window.set_focus();
+        }
+        Event::WindowEvent {
+            event: WindowEvent::Focused(ada),
+            ..
+        } => {
+            *jendela_fokus = *ada;
+            atur_level_memori(webview.as_ref(), *jendela_fokus, window);
+        }
+        // v2.7 — DENYUT JANTUNG: cek kesehatan WebView2 + atur memori.
+        Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+            denyut_jantung(
+                state,
+                window,
+                url,
+                web_context,
+                webview,
+                galat_beruntun,
+                jendela_fokus,
+            );
+        }
+        Event::WindowEvent {
+            event: WindowEvent::CloseRequested,
+            window_id,
+            ..
+        } if window_id == win_id => {
+            // v2.7: bila WebView2 sudah MATI, "permintaan tutup" ini bukan
+            // dari pengguna — itu efek proses WebView2 yang berhenti saat
+            // lama menganggur. PULIHKAN tampilan, jangan keluar: aplikasi
+            // tetap terbuka berhari-hari seperti permintaan pemilik.
+            let hidup = cek_hidup(webview.as_ref());
+            if hidup {
+                return true; // penutupan asli oleh pengguna
+            }
+            state.log_line(
+                "warn",
+                "Tutup-jendela terdeteksi saat WebView2 mati — dipulihkan otomatis, aplikasi tetap terbuka (v2.7)",
+            );
+            pulihkan(state, window, url, web_context, webview, galat_beruntun);
+        }
+        _ => {}
+    }
+    false
+}
+
+/// Bangun WebView2 baru dengan opsi standar (dipakai saat mulai dan saat
+/// pemulihan setelah proses WebView2 mati).
+fn bangun_webview(
+    window: &tao::window::Window,
+    web_context: &mut WebContext,
+    url: &str,
+) -> wry::Result<WebView> {
+    let builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_url(url)
+        .with_navigation_handler(|uri| uri.starts_with("http"))
+        .with_new_window_req_handler(|_uri, _feat| NewWindowResponse::Deny)
+        .with_initialization_script(BLOCK_JS);
+    #[cfg(debug_assertions)]
+    let builder = builder.with_devtools(true);
+    builder.build(window)
+}
+
+/// Apakah WebView2 masih hidup (probe skrip ringan; galat berarti proses
+/// WebView2 sudah tidak bisa menerima perintah).
+fn cek_hidup(webview: Option<&WebView>) -> bool {
+    match webview {
+        Some(wv) => wv.evaluate_script("void 0").is_ok(),
+        None => false,
+    }
+}
+
+/// v2.7 — RAM RINGAN saat aplikasi dibiarkan terbuka lama: turunkan target
+/// memori WebView2 ke LOW saat jendela tanpa fokus/diminimalkan (WebView2
+/// memangkas memori penampil jauh lebih hemat), kembali NORMAL begitu
+/// jendela dipakai lagi. Runtime WebView2 lama (<114) mengabaikannya.
+fn atur_level_memori(webview: Option<&WebView>, fokus: bool, window: &tao::window::Window) {
+    if let Some(wv) = webview {
+        let idle = !fokus || window.is_minimized();
+        let _ = wv.set_memory_usage_level(if idle {
+            MemoryUsageLevel::Low
+        } else {
+            MemoryUsageLevel::Normal
+        });
+    }
+}
+
+/// v2.7 — DENYUT JANTUNG (tiap 20 dtk): bila WebView2 dua denyut berturut-
+/// turut tidak merespons (prosesnya mati — biasa setelah komputer
+/// tidur/bangun atau menganggur berhari-hari), pulihkan otomatis.
+#[allow(clippy::too_many_arguments)]
+fn denyut_jantung(
+    state: &AppState,
+    window: &tao::window::Window,
+    url: &str,
+    web_context: &mut WebContext,
+    webview: &mut Option<WebView>,
+    galat_beruntun: &mut u32,
+    jendela_fokus: &mut bool,
+) {
+    if let Some(wv) = webview.as_ref() {
+        if wv.evaluate_script("void 0").is_ok() {
+            *galat_beruntun = 0;
+        } else {
+            *galat_beruntun += 1;
+            if *galat_beruntun >= 2 {
+                state.log_line(
+                    "warn",
+                    "WebView2 tidak merespons (denyut jantung) — pulihkan tampilan otomatis (v2.7)",
+                );
+                pulihkan(state, window, url, web_context, webview, galat_beruntun);
+            }
+        }
+    } else {
+        // belum ada webview (pemulihan sebelumnya gagal) — coba lagi
+        pulihkan(state, window, url, web_context, webview, galat_beruntun);
+    }
+    atur_level_memori(webview.as_ref(), *jendela_fokus, window);
+}
+
+/// Ganti WebView2 yang mati dengan yang baru (URL sama — halaman dimuat
+/// ulang, data pengguna tersimpan tetap aman di WebViewData).
+#[allow(clippy::too_many_arguments)]
+fn pulihkan(
+    state: &AppState,
+    window: &tao::window::Window,
+    url: &str,
+    web_context: &mut WebContext,
+    webview: &mut Option<WebView>,
+    galat_beruntun: &mut u32,
+) {
+    *webview = None; // buang yang lama (prosesnya sudah mati)
+    match bangun_webview(window, web_context, url) {
+        Ok(wv) => {
+            *webview = Some(wv);
+            *galat_beruntun = 0;
+        }
+        Err(e) => {
+            state.log_line(
+                "error",
+                &format!(
+                    "Gagal memulihkan tampilan WebView2: {} — coba lagi tiap denyut (v2.7)",
+                    e
+                ),
+            );
+        }
+    }
 }
 
 /// Ikon jendela sederhana yang dibuat lewat kode (lingkaran biru + pita putih).
