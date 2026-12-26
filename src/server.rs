@@ -262,7 +262,7 @@ fn route(state: &Arc<AppState>, method: &str, raw_url: &str, token: &str, body: 
 
     match (method, path.as_str()) {
         // halaman utama — HTML aktif (versi terpasang / bawaan exe)
-        ("GET", "/") | ("GET", "//index.html") | ("GET", "/index.htm") => {
+        ("GET", "/") | ("GET", "/index.html") | ("GET", "/index.htm") => {
             // v1.76: html aktif dari cache (bawaan/kustom) — satu salin kecil
             // untuk jawaban, tanpa dekompresi/baca ulang per permintaan.
             let html = state.active_html();

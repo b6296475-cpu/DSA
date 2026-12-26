@@ -42,7 +42,7 @@ impl DenyutBersama {
         self.detak.load(Ordering::Relaxed)
     }
 
-    /// Tandai dialog modal terbuka/tertutup (loop sengaja berhenti berdetak
+    /// Tandai dialog modal terbupa/tertutup (loop sengaja berhenti berdetak
     /// selama dialog terbuka).
     pub fn dialog(&self, buka: bool) {
         self.dialog_buka.store(buka, Ordering::Relaxed);
