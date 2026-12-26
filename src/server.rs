@@ -47,14 +47,49 @@ pub fn start(state: Arc<AppState>, listener: TcpListener) -> std::io::Result<u16
 /// Pengawas: jalankan server beserta pekerjanya; bila galat nyata
 /// mematikan thread accept (server mati), ikat ulang port dan jalankan
 /// lagi — selamanya. Hanya berhenti bila aplikasi ditutup.
+/// v2.8: ANTI-PANIK — kepanikan di dalam pengawas/generasi server pun
+/// ditangkap (catat ke error-log.txt lalu generasi baru dimulai);
+/// pengawas tidak mungkin mati diam-diam, jadi server lokal tidak bisa
+/// mati permanen lagi (itu salah satu wujud "close sendiri" saat aplikasi
+/// lama menganggur lalu dipakai lagi).
 fn pengawas(state: Arc<AppState>, listener: TcpListener) {
     let port = listener
         .local_addr()
         .map(|a| a.port())
         .unwrap_or(crate::FIXED_PORT);
-    let mut listener = listener;
+    let mut slot = Some(listener);
     loop {
-        jalan_server(&state, listener);
+        let hasil = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            loop_generasi(&state, &mut slot, port);
+        }));
+        if hasil.is_err() {
+            state.log_line(
+                "error",
+                "PANIK di pengawas server ditangkap — generasi server dimulai ulang (v2.8)",
+            );
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        // pengawas selalu mengulang — apa pun yang terjadi di dalamnya.
+    }
+}
+
+/// Ikat port kembali (menunggu sampai bebas — pekerja generasi lama
+/// paling lama keluar dalam satu jeda denyut).
+fn ikat_port(port: u16) -> TcpListener {
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(l) => return l,
+            Err(_) => std::thread::sleep(Duration::from_millis(250)),
+        }
+    }
+}
+
+/// Loop generasi server: jalankan sampai mati, ikat ulang, ulangi —
+/// selamanya (di jalur normal tidak pernah kembali).
+fn loop_generasi(state: &Arc<AppState>, slot: &mut Option<TcpListener>, port: u16) {
+    loop {
+        let listener = slot.take().unwrap_or_else(|| ikat_port(port));
+        jalan_server(state, listener);
         // tiba di sini = server mati (galat nyata dari thread accept).
         // catat + tunggu port bebas (socket ditutup oleh thread accept
         // yang berhenti; pekerja lama keluar paling lama satu jeda
@@ -63,12 +98,7 @@ fn pengawas(state: Arc<AppState>, listener: TcpListener) {
             "warn",
             "Server lokal mati (galat accept) — memulihkan server otomatis (v2.7)",
         );
-        listener = loop {
-            match TcpListener::bind(("127.0.0.1", port)) {
-                Ok(l) => break l,
-                Err(_) => std::thread::sleep(Duration::from_millis(250)),
-            }
-        };
+        *slot = Some(ikat_port(port));
         state.log_line("info", "Server lokal hidup kembali (v2.7)");
     }
 }
@@ -232,7 +262,7 @@ fn route(state: &Arc<AppState>, method: &str, raw_url: &str, token: &str, body: 
 
     match (method, path.as_str()) {
         // halaman utama — HTML aktif (versi terpasang / bawaan exe)
-        ("GET", "/") | ("GET", "/index.html") | ("GET", "/index.htm") => {
+        ("GET", "/") | ("GET", "//index.html") | ("GET", "/index.htm") => {
             // v1.76: html aktif dari cache (bawaan/kustom) — satu salin kecil
             // untuk jawaban, tanpa dekompresi/baca ulang per permintaan.
             let html = state.active_html();
