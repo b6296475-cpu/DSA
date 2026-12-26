@@ -7,7 +7,10 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+// (dipakai hanya mode uji Linux)
+#[cfg(not(windows))]
 use std::path::PathBuf;
+#[cfg(not(windows))]
 use std::sync::Arc;
 
 fn main() {

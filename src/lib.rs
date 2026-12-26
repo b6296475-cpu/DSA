@@ -8,6 +8,7 @@
 pub mod api;
 pub mod cache;
 pub mod deteksi;
+pub mod guard;
 pub mod itb;
 pub mod jsutil;
 pub mod kkso;

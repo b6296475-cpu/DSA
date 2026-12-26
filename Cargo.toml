@@ -1,6 +1,6 @@
 [package]
 name = "bli"
-version = "2.7.0"
+version = "2.8.0"
 edition = "2021"
 description = "Bli - aplikasi desktop native (host) untuk aplikasi NPB NYELL"
 authors = ["Bli"]
@@ -29,6 +29,10 @@ raw-window-handle = "0.6"
 windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_Foundation",
+    # v2.8: watchdog loop-macet menghentikan proses WebView2 anak sendiri
+    # (enumerasi proses + hentikan) supaya loop yang menggantung lepas.
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
 ] }
 
 # build.rs: kompres frontend (konstanta Rust src/frontend.rs) -> gzip agar
